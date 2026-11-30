@@ -42,6 +42,13 @@ function invoiceFor(db) {
     return invoices.createFromQuote(db, { ...row, items: JSON.parse(row.items_json), details: JSON.parse(row.details_json) }, {}, 'سارة');
 }
 const wait = () => new Promise((r) => setTimeout(r, 60));
+// The templates webhook answers 200 first and records what it did afterwards (the reply to the
+// customer may take a while on a slow runner): wait until every event it took has its status.
+async function settled(db, ms = 5000) {
+    const end = Date.now() + ms;
+    const pending = () => db.prepare("SELECT 1 FROM inbound_events WHERE source = 'mazbot_templates' AND status IS NULL").get();
+    while (pending() && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+}
 const logOf = (db, id) => db.prepare('SELECT text FROM work_order_events WHERE order_id = ? ORDER BY id').all(id).map((e) => e.text);
 
 test('appointment → on the way → started → done: each a template with the tracking link; logged', async (t) => {
@@ -121,7 +128,7 @@ test('«إيقاف الإشعارات 48 ساعة» from the templates account m
     assert.equal((await post(press, false)).status, 401, 'signed only');
     assert.equal((await fetch(`${base}/webhooks/mazbot-templates/wrong-secret-0123456789`, { method: 'POST' })).status, 404);
     assert.equal((await post(press)).status, 200);
-    await wait();
+    await settled(db);
     assert.ok(notify.isMuted(db, '91234567'), 'muted for 48 hours');
     // The panel lists it under the templates account (not the main one), with what happened
     const list = async (q) => (await (await fetch(`${base}/api/admin/mazbot/inbound${q}`, { headers: { Authorization: 'Bearer ' + OWNER } })).json());
@@ -204,7 +211,7 @@ test('«تتبع» finds the quotes not invoiced yet and the customer\'s second 
     const raw = JSON.stringify({ type: 'message.received', data: { contact: { id: 5, phone: '96890000000' }, message: { id: 'z9', value: 'تتبع' } } });
     const sig = 'sha256=' + crypto.createHmac('sha256', TPL.MAZBOT_TEMPLATES_SIGNING_SECRET).update(raw).digest('hex');
     await fetch(`${base}/webhooks/mazbot-templates/${TPL.MAZBOT_TEMPLATES_WEBHOOK_SECRET}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Mazbot-Signature': sig }, body: raw });
-    await wait();
+    await settled(db);
     const ev = db.prepare("SELECT status, reply_json FROM inbound_events WHERE source = 'mazbot_templates' ORDER BY id DESC LIMIT 1").get();
     assert.match(ev.status, /^track_none/);
     assert.match(JSON.parse(ev.reply_json).text, /لم نجد طلبات/);
