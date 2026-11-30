@@ -199,16 +199,14 @@ test('with OPENAI_API_KEY the agent runs on OpenAI (same tools and prices) and r
     const { motors } = overhead.loadOverhead(db);
     const nizwa = db.prepare("SELECT id FROM regions WHERE name = 'نزوى'").get().id;
     const requests = [];
-    const client = { chat: { completions: { create: async (params) => {
+    const client = { responses: { create: async (params) => {
         requests.push(structuredClone(params));
         if (requests.length === 1) {
-            return { choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: null, tool_calls: [{
-                id: 'call_1', type: 'function',
-                function: { name: 'calculate_overhead_price', arguments: JSON.stringify({ gate_type: 'Type A', width_cm: 415, height_cm: 250, motor_id: motors[0].id, region_id: nizwa }) }
-            }] } }] };
+            return { output: [{ type: 'reasoning', id: 'rs_1', summary: [] }, { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'calculate_overhead_price',
+                arguments: JSON.stringify({ gate_type: 'Type A', width_cm: 415, height_cm: 250, motor_id: motors[0].id, region_id: nizwa }) }] };
         }
-        return { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'السعر من 609 إلى 630 ر.ع' } }] };
-    } } } };
+        return { output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'السعر من 609 إلى 630 ر.ع' }] }] };
+    } } };
 
     const event = incoming('كم سعر الأوفرهيد؟');
     const id = store(db, event);
@@ -216,12 +214,16 @@ test('with OPENAI_API_KEY the agent runs on OpenAI (same tools and prices) and r
 
     assert.strictEqual(statusOf(db, id), 'replied');
     assert.strictEqual(fake.sent.at(-1).message, 'السعر من 609 إلى 630 ر.ع');
-    // The system prompt and every tool are sent in OpenAI's format
-    assert.strictEqual(requests[0].messages[0].role, 'system');
-    assert.ok(requests[0].tools.every((x) => x.type === 'function' && x.function.strict === true));
-    assert.ok(requests[0].tools.some((x) => x.function.name === 'create_overhead_quote'));
-    const toolMsg = requests[1].messages.find((m) => m.role === 'tool');
-    assert.strictEqual(JSON.parse(toolMsg.content).total_with_vat_to, 630);
+    // The Responses API: the prompt as instructions, every tool flat and strict, reasoning low by default
+    assert.match(requests[0].instructions, /معلومات الشركة/);
+    assert.deepEqual(requests[0].reasoning, { effort: 'low' });
+    assert.ok(requests[0].tools.every((x) => x.type === 'function' && x.strict === true && !('function' in x)));
+    assert.ok(requests[0].tools.some((x) => x.name === 'create_overhead_quote'));
+    // The next round sends back the reasoning and the call as returned, then the tool's result
+    assert.deepEqual(requests[1].input.slice(-3).map((x) => x.type), ['reasoning', 'function_call', 'function_call_output']);
+    const toolOut = requests[1].input.at(-1);
+    assert.strictEqual(toolOut.call_id, 'call_1');
+    assert.strictEqual(JSON.parse(toolOut.output).total_with_vat_to, 630);
     // History is stored per provider
     assert.ok(db.prepare("SELECT 1 FROM agent_conversations WHERE conversation_key = 'oa:mz:96899887897'").get());
 });

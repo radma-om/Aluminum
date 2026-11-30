@@ -2811,6 +2811,8 @@ function createApp(db, { agentClient } = {}) {
         configured: agent.isConfigured(),
         provider: agent.provider(),
         model: agent.modelName(),
+        // OpenAI's reasoning effort (OPENAI_REASONING_EFFORT, default low); not used by Claude
+        reasoning_effort: agent.provider() === 'openai' ? agent.reasoningEffort() : null,
         whatsapp_configured: whatsapp.isConfigured()
     }));
 
@@ -3071,7 +3073,7 @@ function start() {
         console.log(`  • لوحة الإدارة:   /admin`);
         if (!process.env.ADMIN_TOKEN) console.warn('  ! ADMIN_TOKEN غير مضبوط — لوحة الإدارة مقفلة');
         console.log(`  • واتساب: ${whatsapp.isConfigured() ? 'مفعّل' : 'غير مفعّل'}`);
-        console.log(`  • المساعد الذكي: ${agent.isConfigured() ? `مفعّل (${agent.provider()} — ${agent.modelName()})` : 'غير مفعّل (OPENAI_API_KEY أو ANTHROPIC_API_KEY)'}`);
+        console.log(`  • المساعد الذكي: ${agent.isConfigured() ? `مفعّل (${agent.provider()} — ${agent.modelName()}${agent.provider() === 'openai' ? ` — الاستدلال: ${agent.reasoningEffort()}` : ''})` : 'غير مفعّل (OPENAI_API_KEY أو ANTHROPIC_API_KEY)'}`);
     });
 }
 
