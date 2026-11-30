@@ -78,7 +78,8 @@ const toolCall = (name, input, id = 'tu1') => ({ stop_reason: 'tool_use', conten
 test('mode 0: the tools and prompt are those before the task; no router, no Panorama, the same model calls', async (t) => {
     withEnv(t, { PANORAMA_TOOLS_ENABLED: '0', ...ENV });
     assert.deepEqual(JSON.parse(JSON.stringify(agent.TOOLS)), BEFORE.tools);
-    assert.deepEqual(JSON.parse(JSON.stringify(agent.OPENAI_TOOLS)), BEFORE.openai_tools);
+    // OpenAI's tools: the same tools (names, descriptions, schemas, strict) in the Responses API's flat shape (3.66.0)
+    assert.deepEqual(JSON.parse(JSON.stringify(agent.OPENAI_TOOLS)), BEFORE.openai_tools.map((x) => ({ type: 'function', ...x.function })));
     const db = openDatabase(':memory:');
     assert.equal(dateless(agent.systemPrompt(getSettings(db), db)), dateless(BEFORE.prompt));
     const net = fakePanorama();

@@ -6,6 +6,11 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.66.0', date: '2026-11-30',
+        ar: ['المساعد الذكي يعمل الآن مع نموذج OpenAI الجديد gpt-6.1-terra بأدواته كاملة (الأسعار، عروض الأسعار، المواعيد…) ومستوى استدلال منخفض — كان يتوقف بخطأ 400', '«تجربة المساعد» تعرض النموذج ومستوى الاستدلال، ويمكن تغيير المستوى بالمتغير OPENAI_REASONING_EFFORT (none / low / medium / high)', 'الرجوع إلى نموذج أقدم مثل gpt-4.1-mini يعمل بتغيير OPENAI_MODEL وحده'],
+        en: ['The AI assistant now works with OpenAI\'s new gpt-6.1-terra model with all its tools (prices, quotes, appointments…) and low reasoning effort — it used to stop with a 400 error', '«Assistant test» shows the model and the reasoning effort, which can be changed with OPENAI_REASONING_EFFORT (none / low / medium / high)', 'Going back to an older model such as gpt-4.1-mini works by changing OPENAI_MODEL alone']
+    },
+    {
         version: '3.65.0', date: '2026-11-28',
         ar: ['أوامر العمل: الجدولة من نافذة «تعديل / جدولة» (فني وموعد) تُبلغ الأنظمة المرتبطة مثل بانوراما بأن الأمر صار «مجدولاً» فوراً', 'حدث جديد للـ Webhooks: تغيير موعد أمر العمل أو فنيه (work_order.updated)، يُعاد تلقائياً عند الفشل — أضفه إلى اشتراك بانوراما من «الربط»', 'زيارة الخدمة المنجزة في الموقع تُبلغ الأنظمة المرتبطة أيضاً'],
         en: ['Work orders: scheduling from the «Edit / Schedule» window (technician and date) tells linked systems such as Panorama at once that the order is scheduled', 'A new webhook event: a work order\'s appointment or technician changed (work_order.updated), retried on failure — add it to Panorama\'s subscription in «Integrations»', 'A service visit done on site is reported to linked systems too']

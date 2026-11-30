@@ -181,17 +181,18 @@ test('speech-to-text calls OpenAI with the file and the model; the OpenAI agent 
     assert.equal(got[0].model, 'gpt-4o-mini-transcribe');
     assert.equal(got[0].file.name, '1451188720437751.ogg');
 
-    // The OpenAI agent path: the image goes as an image_url data URL
+    // The OpenAI agent path (Responses API): the image goes as an input_image data URL
     const agent = require('../src/agent');
     const db = setup();
     const seen = [];
     process.env.AI_PROVIDER = 'openai';
     t.after(() => { delete process.env.AI_PROVIDER; });
-    const client = { chat: { completions: { create: async (p) => { seen.push(p); return { choices: [{ message: { content: 'رأيت الصورة' } }] }; } } } };
+    const client = { responses: { create: async (p) => { seen.push(p); return { output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'رأيت الصورة' }] }] }; } } };
     const r = await agent.chat({ db, key: 'mz:1', channel: 'mazbot', phone: '1', text: '', images: [{ media_type: 'image/jpeg', data: 'QUJD' }], createQuote: () => {}, notifyHuman: async () => {}, client });
     assert.equal(r.reply, 'رأيت الصورة');
-    const parts = seen[0].messages.at(-1).content;
-    assert.equal(parts[1].type, 'image_url');
-    assert.equal(parts[1].image_url.url, 'data:image/jpeg;base64,QUJD');
+    const parts = seen[0].input.at(-1).content;
+    assert.equal(parts[0].type, 'input_text');
+    assert.equal(parts[1].type, 'input_image');
+    assert.equal(parts[1].image_url, 'data:image/jpeg;base64,QUJD');
     assert.ok(!db.prepare('SELECT messages_json FROM agent_conversations').get().messages_json.includes('QUJD'));
 });
