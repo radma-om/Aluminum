@@ -15,10 +15,10 @@ test('the agent answers general questions from the company information set in th
     saveSettings(db, { agent_knowledge: 'أوقات العمل: من السبت إلى الخميس، 8 صباحاً – 6 مساءً.', company_address: 'نزوى – سعال' });
 
     let system = '';
-    const client = { chat: { completions: { create: async (params) => {
-        system = params.messages[0].content;
-        return { choices: [{ message: { role: 'assistant', content: 'نعمل من السبت إلى الخميس، 8 صباحاً – 6 مساءً.' } }] };
-    } } } };
+    const client = { responses: { create: async (params) => {
+        system = params.instructions;
+        return { output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'نعمل من السبت إلى الخميس، 8 صباحاً – 6 مساءً.' }] }] };
+    } } };
     const r = await agent.chat({ db, key: 'test:1', channel: 'mazbot', phone: '96899887766', text: 'ما أوقات العمل؟',
         createQuote: () => null, notifyHuman: async () => {}, client });
 

@@ -19,7 +19,8 @@ const provider = () => {
     return process.env.OPENAI_API_KEY && !hasAnthropicKey() ? 'openai' : 'anthropic';
 };
 const MODEL = () => process.env.AGENT_MODEL || 'claude-opus-5';
-const OPENAI_MODEL = () => process.env.OPENAI_MODEL || 'gpt-4.1-mini';
+const aiConfig = require('./ai-config');
+const OPENAI_MODEL = () => aiConfig.openaiModel();
 const modelName = () => (provider() === 'openai' ? OPENAI_MODEL() : MODEL());
 const EFFORT = () => process.env.AGENT_EFFORT || 'medium';
 const MAX_TOOL_ROUNDS = 8;
@@ -618,8 +619,7 @@ async function toolsetFor(route, db, { channel = null, phone = null } = {}) {
 
 /* OpenAI's shape: Radma's tools strict as before; Panorama's not (optional fields) */
 const toOpenAI = (tools) => tools.map((t) => ({
-    type: 'function',
-    function: { name: t.name, description: t.description, parameters: t.input_schema, strict: t.strict === true }
+    type: 'function', name: t.name, description: t.description, parameters: t.input_schema, strict: t.strict === true
 }));
 
 function summarizePrice(r) {
@@ -832,91 +832,117 @@ async function chatAnthropic({ db, key, channel, phone, text, images = [], creat
     return { reply: reply || '…', events: ctx.events };
 }
 
-/* ------------------------- OpenAI (Chat Completions) ------------------------- */
+/* ------------------------- OpenAI (Responses API) ------------------------- */
 
-/* Minimal client with the same shape as the official SDK: client.chat.completions.create(params) */
+/* Minimal client with the same shape as the official SDK: client.responses.create(params). An error keeps the form the
+   admin panel and the alerts show: «OpenAI <status>: <message>» (the key never in it). */
 function defaultOpenAIClient() {
-    const base = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
     return {
-        chat: {
-            completions: {
-                create: async (params) => {
-                    const res = await fetch(base + '/chat/completions', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.OPENAI_API_KEY },
-                        body: JSON.stringify(params),
-                        signal: AbortSignal.timeout(90_000)
-                    });
-                    const data = await res.json().catch(() => ({}));
-                    if (!res.ok) throw new Error(`OpenAI ${res.status}: ${(data.error && data.error.message) || 'request failed'}`);
-                    return data;
-                }
+        responses: {
+            create: async (params) => {
+                const res = await fetch(aiConfig.openaiBaseUrl() + '/responses', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.OPENAI_API_KEY },
+                    body: JSON.stringify(params),
+                    signal: AbortSignal.timeout(90_000)
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw Object.assign(new Error(`OpenAI ${res.status}: ${(data.error && data.error.message) || 'request failed'}`), { status: res.status });
+                return data;
             }
         }
     };
 }
 
-const OPENAI_TOOLS = TOOLS.map((t) => ({
-    type: 'function',
-    function: { name: t.name, description: t.description, parameters: t.input_schema, strict: true }
-}));
+/* Radma's tools in the Responses API's shape (flat, strict as before) */
+const OPENAI_TOOLS = TOOLS.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.input_schema, strict: true }));
+
+/* The stored conversation stays plain text turns ({role, content}): what goes to the model is built from it. Turns
+   saved before (Chat Completions: tool calls, tool results) are left out — the replies the customer read are kept. */
+const textTurns = (messages) => messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim());
+
+/* The reply's text: the message items' output_text parts (or the SDK's output_text) */
+function outputText(response) {
+    if (typeof response.output_text === 'string' && response.output_text) return response.output_text.trim();
+    return (response.output || []).filter((o) => o.type === 'message')
+        .flatMap((o) => (Array.isArray(o.content) ? o.content : []))
+        .filter((c) => c.type === 'output_text').map((c) => c.text).join('\n').trim();
+}
+const refused = (response) => (response.output || []).some((o) => o.type === 'message' && Array.isArray(o.content) && o.content.some((c) => c.type === 'refusal'));
+
+/* One request; a model that takes no reasoning setting (e.g. back to gpt-4.1-mini) is asked again without it */
+async function respond(client, params) {
+    try {
+        return await client.responses.create(params);
+    } catch (err) {
+        if (params.reasoning && err.status === 400 && /reasoning/i.test(err.message)) {
+            const { reasoning, ...rest } = params;
+            return client.responses.create(rest);
+        }
+        throw err;
+    }
+}
 
 async function chatOpenAI({ db, key, channel, phone, text, images = [], createQuote, notifyHuman, client, toolset = null, exec = executeTool, persist = true, history = null, panoramaMode = '0', routeKey = null }) {
     const settings = getSettings(db);
-    const messages = history ? structuredClone(history) : loadConversation(db, key);
-    const startLength = messages.length;
-    messages.push({
+    const stored = textTurns(history ? structuredClone(history) : loadConversation(db, key));
+    const userItem = {
         role: 'user',
         content: images.length
-            ? [{ type: 'text', text: text || 'أرسل العميل هذه الصورة دون تعليق.' },
-                ...images.map((im) => ({ type: 'image_url', image_url: { url: `data:${im.media_type};base64,${im.data}` } }))]
+            ? [{ type: 'input_text', text: text || 'أرسل العميل هذه الصورة دون تعليق.' },
+                ...images.map((im) => ({ type: 'input_image', image_url: `data:${im.media_type};base64,${im.data}` }))]
             : text
-    });
+    };
+    // What goes to the model this turn: the earlier turns, the message, then each round's output (reasoning items and
+    // function calls as returned) with the tools' results
+    const input = [...stored.map((m) => ({ role: m.role, content: m.content })), userItem];
     const ctx = { db, phone, channel, createQuote, notifyHuman, events: [], ...(toolset ? { key: routeKey, panoramaMode, dryRun: !persist } : {}) };
     const tools = toolset ? toOpenAI(toolset.tools) : OPENAI_TOOLS;
+    const effort = aiConfig.reasoningEffort();
 
     let reply = '';
+    let answered = false;
+    let keep = true;
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-        const response = await client.chat.completions.create({
+        const response = await respond(client, {
             model: OPENAI_MODEL(),
-            messages: [{ role: 'system', content: toolset ? toolset.system(settings, db) : systemPrompt(settings, db) }, ...messages],
+            instructions: toolset ? toolset.system(settings, db) : systemPrompt(settings, db),
+            input,
             tools,
-            tool_choice: 'auto'
+            tool_choice: 'auto',
+            ...(effort !== 'none' ? { reasoning: { effort } } : {})
         });
-        const choice = (response.choices || [])[0] || {};
-        const msg = choice.message || {};
-        if (msg.refusal) {
-            messages.length = startLength;
+        if (refused(response)) {
+            keep = false;
             reply = 'عذراً، لا أستطيع المساعدة في هذا الطلب. سيتواصل معك أحد موظفينا قريباً.';
+            answered = true;
             break;
         }
-        const calls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
-        messages.push({ role: 'assistant', content: msg.content ?? null, ...(calls.length ? { tool_calls: calls } : {}) });
-        reply = String(msg.content || '').trim();
-        if (!calls.length) break;
+        const output = Array.isArray(response.output) ? response.output : [];
+        const calls = output.filter((o) => o.type === 'function_call');
+        reply = outputText(response);
+        if (!calls.length) { answered = true; break; }
 
+        input.push(...output);
         for (const call of calls) {
             let content;
             try {
-                const input = JSON.parse((call.function && call.function.arguments) || '{}');
-                content = JSON.stringify(await exec(call.function.name, input, ctx));
+                content = JSON.stringify(await exec(call.name, JSON.parse(call.arguments || '{}'), ctx));
             } catch (err) {
                 content = JSON.stringify({ error: err.message });
             }
-            messages.push({ role: 'tool', tool_call_id: call.id, content });
+            input.push({ type: 'function_call_output', call_id: call.call_id, output: content });
         }
     }
 
-    // Never store a turn that ends with unanswered tool results
-    if (messages.length && messages[messages.length - 1].role === 'tool') {
-        messages.length = startLength;
+    // Never store a turn whose tool results got no answer
+    if (!answered) {
+        keep = false;
         reply = reply || 'عذراً، حدث خطأ. سيتواصل معك فريقنا قريباً.';
     }
-    if (images.length && messages[startLength] && messages[startLength].role === 'user') {
-        messages[startLength] = { role: 'user', content: userText(text, images) };
-    }
+    const messages = keep && reply ? [...stored, { role: 'user', content: userText(text, images) }, { role: 'assistant', content: reply }] : stored;
     if (persist) saveConversation(db, key, channel, messages);
     return { reply: reply || '…', events: ctx.events };
 }
 
-module.exports = { chat, executeTool, TOOLS, OPENAI_TOOLS, REQUEST_HUMAN_TEAM, toolsetFor, toOpenAI, panoramaContext, isConfigured, resetConversation, systemPrompt, provider, modelName, getLastError };
+module.exports = { reasoningEffort: aiConfig.reasoningEffort, chat, executeTool, TOOLS, OPENAI_TOOLS, REQUEST_HUMAN_TEAM, toolsetFor, toOpenAI, panoramaContext, isConfigured, resetConversation, systemPrompt, provider, modelName, getLastError };

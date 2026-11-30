@@ -57,23 +57,20 @@ test('website visitors get prices and a quote; the agent must ask for the mobile
     let db;
     const toolResults = [];
     const replies = [];
-    const client = { chat: { completions: { create: async (params) => {
-        const last = params.messages.at(-1);
-        if (last.role === 'tool') {
-            toolResults.push(JSON.parse(last.content));
-            return { choices: [{ message: { role: 'assistant', content: replies.shift() } }] };
+    const client = { responses: { create: async (params) => {
+        const last = params.input.at(-1);
+        if (last.type === 'function_call_output') {
+            toolResults.push(JSON.parse(last.output));
+            return { output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: replies.shift() }] }] };
         }
         const { motors } = overhead.loadOverhead(db);
         const nizwa = db.prepare("SELECT id FROM regions WHERE name = 'نزوى'").get().id;
         const phone = /\d{8}/.test(last.content) ? last.content.match(/\d{8}/)[0] : null;
-        return { choices: [{ message: { role: 'assistant', content: null, tool_calls: [{
-            id: 'c' + toolResults.length, type: 'function',
-            function: { name: 'create_overhead_quote', arguments: JSON.stringify({
-                gate_type: 'Type A', width_cm: 415, height_cm: 250, motor_id: motors[0].id, region_id: nizwa,
-                customer_name: 'زائر', customer_phone: phone, notes: null
-            }) }
-        }] } }] };
-    } } } };
+        return { output: [{ type: 'function_call', call_id: 'c' + toolResults.length, name: 'create_overhead_quote', arguments: JSON.stringify({
+            gate_type: 'Type A', width_cm: 415, height_cm: 250, motor_id: motors[0].id, region_id: nizwa,
+            customer_name: 'زائر', customer_phone: phone, notes: null
+        }) }] };
+    } } };
 
     const app = await start(client);
     db = app.db;
@@ -107,9 +104,9 @@ test('when the AI fails, visitors get a polite message and the admin sees the re
         if (saved.o) process.env.OPENAI_API_KEY = saved.o; else delete process.env.OPENAI_API_KEY;
         if (saved.a) process.env.ANTHROPIC_API_KEY = saved.a;
     });
-    const client = { chat: { completions: { create: async () => {
+    const client = { responses: { create: async () => {
         throw new Error('OpenAI 404: The model `gpt-wrong` does not exist (key sk-abcdefghijklmnop)');
-    } } } };
+    } } };
     const app = await start(client);
     t.after(() => app.server.close());
     saveSettings(app.db, { website_chat_enabled: true });

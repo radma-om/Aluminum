@@ -131,7 +131,7 @@ test('the AI: records a request, and tells only the WhatsApp customer their own 
         kind: 'inspection', description: 'قياس فتحة', location: 'مسقط', address: null, preferred_date: null, preferred_period: null, customer_name: 'زائر', customer_phone: '92223333'
     }, ctx(null, 'website'));
     assert.match(webReq.ref, /^SR-/);
-    assert.ok(agent.TOOLS.some((t) => t.name === 'request_appointment') && agent.OPENAI_TOOLS.some((t) => t.function.name === 'my_appointments'));
+    assert.ok(agent.TOOLS.some((t) => t.name === 'request_appointment') && agent.OPENAI_TOOLS.some((t) => t.name === 'my_appointments'));
     assert.match(agent.systemPrompt({ company_name: 'x' }), new RegExp(today));
 });
 

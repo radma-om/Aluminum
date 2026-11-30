@@ -1177,7 +1177,8 @@ npm start
 |---|---|
 | متغيرات البيئة | `MAZBOT_WEBHOOK_SECRET`: نص عشوائي من 16 حرفاً أو أكثر، وهو جزء من الرابط |
 | متغيرات البيئة | `MAZBOT_SIGNING_SECRET`: إلزامي للتحقق من ترويسة `X-Mazbot-Signature` وقبول رسائل MazBot. بدونه تُرفض الرسائل حفاظاً على أمان Webhook |
-| متغيرات البيئة | `OPENAI_API_KEY`: مفتاح OpenAI للمساعد. `OPENAI_MODEL` اختياري، والافتراضي `gpt-4.1-mini`. يمكن بدلاً منه استخدام `ANTHROPIC_API_KEY` (Claude)، ويحدد `AI_PROVIDER` أيهما يُستخدم إذا أُضيف المفتاحان |
+| متغيرات البيئة | `OPENAI_API_KEY`: مفتاح OpenAI للمساعد. `OPENAI_MODEL` اختياري، والافتراضي `gpt-6.1-terra`. `OPENAI_REASONING_EFFORT` اختياري (`none`/`low`/`medium`/`high`، والافتراضي `low`). يمكن بدلاً منه استخدام `ANTHROPIC_API_KEY` (Claude)، ويحدد `AI_PROVIDER` أيهما يُستخدم إذا أُضيف المفتاحان |
+| واجهة OpenAI (3.66.0) | المساعد يستخدم **Responses API** (`/v1/responses`)، لأن `gpt-6.1-terra` لا يقبل الأدوات مع الاستدلال في Chat Completions. التعليمات في `instructions`، والمحادثة في `input`، والأدوات مسطّحة بالوضع الصارم كما كانت، والاستدلال في `reasoning.effort`. في كل جولة تُعاد عناصر `output` كما هي (ومنها عناصر الاستدلال) مع نتائج الأدوات (`function_call_output`). السجل المحفوظ يبقى رسائل نصية (العميل والمساعد) فقط، والمحادثات المحفوظة قبل التحديث تُقرأ دون رسائل الأدوات. إذا رفض النموذج إعداد الاستدلال (مثل `gpt-4.1-mini`) يُعاد الطلب تلقائياً بلا استدلال. تحويل الصوت إلى نص لم يتغير (`/v1/audio/transcriptions`). |
 | MazBot | الصق الرابط من تبويب «الربط» في «Whatsapp External Webhook Url»، واشترك في Message received و Interactive selection |
 | لوحة الإدارة | في تبويب «الربط» فعّل «المساعد الذكي يرد على رسائل العملاء»، ثم اضغط «حفظ» |
 
