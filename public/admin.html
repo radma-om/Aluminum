@@ -2282,6 +2282,15 @@
                 <div class="form-grid">
                     <div class="form-group" style="grid-column: 1 / -1;"><label>رسالة الترحيب</label><textarea id="websiteChatGreeting" rows="2"></textarea></div>
                 </div>
+                <div class="manager-only" hidden>
+                    <p class="sub-heading">الحدود اليومية <span class="status-text">— حماية من الإغراق واستنزاف الرصيد. اليوم بتوقيت مسقط، و0 = بلا حد. فوق الحد تبقى الرسائل والطلبات محفوظة، ويصلك تنبيه عطل بالبريد.</span></p>
+                    <div class="form-grid">
+                        <div class="form-group"><label>ردود المساعد في الموقع يومياً <span class="unit">(كل الزوار)</span></label><input type="number" id="publicChatDailyMax" min="0" step="1"></div>
+                        <div class="form-group"><label>ردود المساعد لمحادثة واحدة يومياً</label><input type="number" id="publicChatSessionDailyMax" min="0" step="1"></div>
+                        <div class="form-group"><label>تنبيهات المبيعات من الموقع والحاسبات يومياً</label><input type="number" id="publicSalesAlertsDailyMax" min="0" step="1"></div>
+                    </div>
+                    <p class="status-text" id="publicCapsToday"></p>
+                </div>
                 <p class="sub-heading">كود الإضافة في الموقع <span class="status-text">— ضعه قبل &lt;/body&gt; في صفحات radma.co</span></p>
                 <div class="filter-row">
                     <input type="text" id="chatSnippet" readonly dir="ltr" style="flex:1; min-width:260px; padding: 8px 12px; border: 2px solid var(--border); border-radius: 8px; font-family: monospace;">

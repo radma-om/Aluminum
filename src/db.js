@@ -60,6 +60,10 @@ const DEFAULT_SETTINGS = {
     mazbot_agent_enabled: false,
     // Chat bubble on the company website (chat-widget.js) answered by the same AI agent
     website_chat_enabled: false,
+    // Daily caps on what the public website can trigger (Muscat day; 0 = no limit) — src/daily-caps.js
+    public_chat_daily_max: 300,          // AI replies in the website chat, all visitors together
+    public_chat_session_daily_max: 40,   // AI replies to one chat session
+    public_sales_alerts_daily_max: 60,   // WhatsApp alerts to sales from the website and the calculators
     // Company information the AI agent answers from (hours, location, warranty, FAQ...) — edited in the admin panel
     agent_knowledge: '',
     // The admin's own guidelines for the agent (tone, what to say or avoid...) — added after the built-in rules
@@ -1015,6 +1019,10 @@ function saveSettings(db, patch) {
         }
         if (key === 'google_review_url' && value && !/^https:\/\/[^\s]{6,300}$/.test(String(value).trim())) {
             throw badValue('رابط تقييم Google يجب أن يبدأ بـ https://');
+        }
+        if (['public_chat_daily_max', 'public_chat_session_daily_max', 'public_sales_alerts_daily_max'].includes(key)
+            && !(Number.isInteger(value) && value >= 0 && value <= 100000)) {
+            throw badValue('الحد اليومي يجب أن يكون عدداً صحيحاً من 0 (بلا حد) إلى 100000');
         }
         if (key === 'quote_validity_days' && !(Number.isInteger(value) && value >= 1 && value <= 365)) {
             throw badValue('صلاحية عرض السعر يجب أن تكون عدد أيام من 1 إلى 365');

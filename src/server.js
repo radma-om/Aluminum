@@ -32,6 +32,7 @@ const backup = require('./backup');
 const offsite = require('./offsite');
 const mailer = require('./mailer');
 const alerts = require('./alerts');
+const dailyCaps = require('./daily-caps');
 const followup = require('./followup');
 const invoices = require('./invoices');
 const customerNotify = require('./customer-notify');
@@ -468,6 +469,7 @@ const LOG_RETENTION_DAYS = 90;
 function pruneOldLogs(db) {
     const days = `-${LOG_RETENTION_DAYS} days`;
     require('./panorama-client').prune(db); // 30 days: Panorama's tool calls, shadow replies and routes (not in the report below)
+    dailyCaps.prune(db); // a week of daily counts (src/daily-caps.js)
     return {
         webhook_deliveries: Number(db.prepare("DELETE FROM webhook_deliveries WHERE created_at < datetime('now', ?)").run(days).changes),
         agent_conversations: Number(db.prepare("DELETE FROM agent_conversations WHERE updated_at < datetime('now', ?)").run(days).changes),
@@ -600,11 +602,22 @@ function createApp(db, { agentClient } = {}) {
         return { customer_name: body.customer_name, customer_phone: phone, region, customer_city: `${region.name}، ${region.governorate}`, notes: body.notes };
     };
 
+    /* A quote from the public website (calculators, website chat): its alert to the sales numbers counts
+       against the daily cap. Above it the quote is kept and says why no alert went out. */
+    const publicSalesAlert = (quote) => {
+        const d = quote.details || {};
+        if (!d.width_cm && d.calculator !== 'motors') return; // the same quotes notifySales sends for
+        if (!dailyCaps.take(db, 'sales_alerts')) {
+            db.prepare('UPDATE quotes SET notify_status = ? WHERE id = ?').run('لم يُرسل: بلغ الحد اليومي لتنبيهات الموقع', quote.id);
+            return;
+        }
+        notifySales(db, quote).catch((err) => console.error('[mazbot]', err.message));
+    };
     const quoteResponse = (res, quote, { repeat = false } = {}) => {
         const settings = getSettings(db);
         if (!repeat) {
             whatsapp.notifyQuote(db, quote).catch((err) => console.error('[whatsapp]', err.message));
-            notifySales(db, quote).catch((err) => console.error('[mazbot]', err.message));
+            publicSalesAlert(quote);
         }
         const waText = encodeURIComponent(`مرحباً، أرغب بمتابعة عرض السعر رقم ${quote.ref}`);
         const { access_key, ...publicQuote } = quote;
@@ -788,14 +801,22 @@ function createApp(db, { agentClient } = {}) {
 
         const leadKey = 'web:' + session;
         leads.customerMessage(db, { key: leadKey, channel: 'website', text });
+        // Daily caps (src/daily-caps.js): the message is kept on the lead for the team; only the AI reply is skipped
+        if (!dailyCaps.take(db, 'chat_session', session) || !dailyCaps.take(db, 'chat')) {
+            const busy = 'المساعد الذكي متوقف عن الرد لبقية اليوم. وصلت رسالتك لفريقنا، أو تواصل معنا مباشرة عبر واتساب.';
+            leads.assistantMessage(db, leadKey, '⚠️ لم يرد المساعد: بلغ الحد اليومي للمحادثة في الموقع');
+            return res.json({ reply: busy, quotes: [], human_requested: false, limited: true });
+        }
         let result;
         try {
             result = await inSessionOrder(session, () => agent.chat({
                 db, key: 'web:' + session, channel: 'website', phone: null, text, client: agentClient,
                 createQuote: (q) => saveQuote(db, { ...q, lead_key: leadKey }),
+                // An appointment request from the website: its staff alert counts against the daily cap
+                allowStaffAlert: () => dailyCaps.take(db, 'sales_alerts'),
                 notifyHuman: async (summary, team = null) => {
                     leads.humanRequested(db, leadKey, summary);
-                    if (!humanAlerts.allow(session, req.ip)) {
+                    if (!humanAlerts.allow(session, req.ip) || !dailyCaps.take(db, 'sales_alerts')) {
                         console.warn('[chat] human-request alert skipped (limit reached) for', leadKey);
                         return;
                     }
@@ -814,7 +835,7 @@ function createApp(db, { agentClient } = {}) {
         }
         leads.assistantMessage(db, leadKey, result.reply);
         const quotes = result.events.filter((e) => e.type === 'quote_created').map(({ quote }) => {
-            notifySales(db, quote).catch((err) => console.error('[mazbot]', err.message));
+            publicSalesAlert(quote);
             return {
                 ref: quote.ref, pdf_url: systemOrigin(req, db) + quote.pdf_url, total: quote.total,
                 total_to: quote.details && quote.details.range ? quote.details.range.total_to : null
@@ -1080,6 +1101,8 @@ function createApp(db, { agentClient } = {}) {
             .map((key) => [key, settings[key]]));
     };
     admin.get('/settings', (req, res) => res.json(settingsForUser(getSettings(db), req.user)));
+    // Today's use of the public website's daily caps (managers: no section maps this path)
+    admin.get('/public-caps', (req, res) => res.json(dailyCaps.today(db)));
 
     /* Configuration problems shown as a banner in the admin panel (no secret values, only what is missing) */
     admin.get('/system-status', (req, res) => {

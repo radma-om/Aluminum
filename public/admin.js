@@ -152,6 +152,16 @@ function applySettings(s) {
     $id('mazbotAgentEnabled').checked = Boolean(s.mazbot_agent_enabled);
     $id('websiteChatEnabled').checked = Boolean(s.website_chat_enabled);
     $id('websiteChatGreeting').value = s.website_chat_greeting || '';
+    // Daily caps on the public website (managers only; the server ignores them from other accounts)
+    $id('publicChatDailyMax').value = s.public_chat_daily_max ?? '';
+    $id('publicChatSessionDailyMax').value = s.public_chat_session_daily_max ?? '';
+    $id('publicSalesAlertsDailyMax').value = s.public_sales_alerts_daily_max ?? '';
+    if (ME && ME.role === 'manager') {
+        api('GET', '/api/admin/public-caps').then((t) => {
+            const part = (label, c) => `${label}: ${c.used}${c.limit ? ' من ' + c.limit : ' (بلا حد)'}`;
+            $id('publicCapsToday').textContent = 'اليوم — ' + [part('ردود المساعد', t.chat), part('تنبيهات المبيعات', t.sales_alerts)].join(' · ');
+        }).catch(() => {});
+    }
     $id('agentKnowledge').value = s.agent_knowledge || '';
     $id('agentInstructions').value = s.agent_instructions || '';
     $id('chatSnippet').value = `<script src="${location.origin}/chat-widget.js" async></script>`;
@@ -197,6 +207,11 @@ async function saveSettingsToServer() {
             mazbot_agent_enabled: $id('mazbotAgentEnabled').checked,
             website_chat_enabled: $id('websiteChatEnabled').checked,
             website_chat_greeting: $id('websiteChatGreeting').value,
+            ...(ME && ME.role === 'manager' ? {
+                public_chat_daily_max: Number($id('publicChatDailyMax').value),
+                public_chat_session_daily_max: Number($id('publicChatSessionDailyMax').value),
+                public_sales_alerts_daily_max: Number($id('publicSalesAlertsDailyMax').value)
+            } : {}),
             agent_knowledge: $id('agentKnowledge').value,
             agent_instructions: $id('agentInstructions').value
         });
