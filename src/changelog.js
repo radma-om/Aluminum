@@ -6,6 +6,11 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.67.0', date: '2026-12-02',
+        ar: ['حدود يومية لما يستطيع زوار الموقع تشغيله: ردود المساعد الذكي في الموقع (300 يومياً، و40 لكل محادثة) وتنبيهات واتساب للمبيعات من الحاسبات والمحادثة (60 يومياً) — يغيّرها المدير من «الربط» ← «المساعد الذكي في الموقع»، و0 = بلا حد', 'فوق الحد تبقى رسائل الزوار وعروض الأسعار والطلبات محفوظة، ويصل المدير تنبيه عطل بالبريد'],
+        en: ['Daily limits on what website visitors can trigger: AI assistant replies on the website (300 a day, 40 per chat) and WhatsApp alerts to sales from the calculators and the chat (60 a day) — the manager changes them in «Integrations» → «Website AI assistant»; 0 = no limit', 'Above a limit, visitors\' messages, quotes and requests are still kept, and the manager gets a fault alert by email']
+    },
+    {
         version: '3.66.2', date: '2026-12-02',
         ar: ['أمان: الموظف المحدد بـ«عملائي فقط» يرى طلبات نموذج واتساب لعملائه فقط (القائمة والتفاصيل والحالة وإعادة المعالجة)', 'أمان: في «زيارة خدمة» يظهر عميل موظف آخر بأنه «لدى موظف آخر» دون بياناته، ولا تُفتح له زيارة إلا من المدير أو الموظف المسؤول أو الفني في الموقع'],
         en: ['Security: an employee limited to «own customers» sees only their customers\' WhatsApp form requests (list, details, status and reprocess)', 'Security: in «Service visit» another employee\'s customer shows as «with another employee» without their details, and only a manager, the employee in charge or the technician on site opens a visit for them']
