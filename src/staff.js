@@ -257,9 +257,15 @@ function resetPassword(db, token, password) {
 
 const ISSUER = 'Radma';
 
-/* A new secret waits (totp_pending) until the first code from the phone confirms it */
-function setup2fa(db, user) {
+const wrongPassword = () => Object.assign(err(400, 'كلمة المرور غير صحيحة'), { badPassword: true });
+
+/* A new secret waits (totp_pending) until the first code from the phone confirms it.
+   The account's password is asked first: a session alone (a shared device, a copied token) must not
+   bind the account to another phone and sign its owner out. */
+function setup2fa(db, user, password) {
     if (!user.id) throw err(400, 'المدير العام (ADMIN_TOKEN) لا يستخدم التحقق بخطوتين — أنشئ لنفسك حساب «مدير» من «المستخدمون والصلاحيات»');
+    const row = db.prepare('SELECT password_hash FROM staff_users WHERE id = ?').get(user.id);
+    if (!row || !checkPassword(String(password || ''), row.password_hash)) throw wrongPassword();
     const secret = totp.generateSecret();
     db.prepare('UPDATE staff_users SET totp_pending = ? WHERE id = ?').run(secret, user.id);
     const uri = totp.otpauthUri({ issuer: ISSUER, account: user.username, secret });
@@ -284,7 +290,7 @@ function disable2fa(db, user, password) {
     const row = user.id && db.prepare('SELECT * FROM staff_users WHERE id = ?').get(user.id);
     if (!row) throw err(400, 'هذا الإجراء لحسابات الموظفين');
     if (row.role === 'manager') throw err(400, 'التحقق بخطوتين إلزامي لحسابات المديرين ولا يمكن إيقافه');
-    if (!checkPassword(password, row.password_hash)) throw err(400, 'كلمة المرور غير صحيحة');
+    if (!checkPassword(String(password || ''), row.password_hash)) throw wrongPassword();
     db.prepare('UPDATE staff_users SET totp_secret = NULL, totp_pending = NULL WHERE id = ?').run(row.id);
     return toUser(db.prepare('SELECT * FROM staff_users WHERE id = ?').get(row.id));
 }
@@ -408,5 +414,5 @@ const seesCustomer = (db, user, customer) => seesPhones(db, user, [customer && c
 module.exports = {
     setup2fa, enable2fa, disable2fa, SETUP_2FA_PATHS, sha256, requestReset, resetPassword, RESET_MINUTES,
     SECTIONS, ROLES, SCOPES, OWNER, hashPassword, checkPassword, list, create, update, remove, changeOwnPassword,
-    login, fromToken, logout, can, sectionsFor, allowedSettings, allowedRegionFields, seesLead, seesQuote, seesCustomer
+    login, fromToken, logout, can, sectionsFor, allowedSettings, allowedRegionFields, seesLead, seesQuote, seesCustomer, seesPhones
 };
