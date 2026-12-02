@@ -709,6 +709,7 @@ window.I18N_EN = {
     "(كل الزوار)": "(all visitors)",
     "ردود المساعد لمحادثة واحدة يومياً": "Assistant replies to one chat per day",
     "تنبيهات المبيعات من الموقع والحاسبات يومياً": "Sales alerts from the website and calculators per day",
+    "رموز تأكيد الجوال في الحاسبات يومياً": "Phone confirmation codes from the calculators per day",
     "هذا العميل لدى موظف آخر — اطلب من المدير أو من الموظف المسؤول فتح الزيارة": "This customer belongs to another employee — ask a manager or the employee in charge to open the visit",
     "اجتاز التحقق من التوقيع": "passed the signature check",
     "احذف MAZBOT_ALLOW_UNSIGNED، ثم انسخ «Webhook signing secret» من صفحة الـ Webhook في MazBot وضعه في MAZBOT_SIGNING_SECRET وأرسل رسالة تجربة.": "Remove MAZBOT_ALLOW_UNSIGNED, then copy the «Webhook signing secret» from the Webhook page in MazBot, put it in MAZBOT_SIGNING_SECRET and send a test message.",

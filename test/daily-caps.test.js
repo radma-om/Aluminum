@@ -54,7 +54,7 @@ test('defaults: 300 chat replies a day, 40 per chat, 60 sales alerts; managers o
     assert.equal(getSettings(db).public_chat_daily_max, 0, 'ignored from a non-manager');
     assert.equal(getSettings(db).website_chat_greeting, 'أهلاً');
     assert.equal((await call('GET', '/api/admin/public-caps', null, token)).status, 403);
-    assert.deepEqual((await call('GET', '/api/admin/public-caps')).body, { chat: { used: 0, limit: 0 }, sales_alerts: { used: 0, limit: 60 } });
+    assert.deepEqual((await call('GET', '/api/admin/public-caps')).body, { chat: { used: 0, limit: 0 }, sales_alerts: { used: 0, limit: 60 }, verify_codes: { used: 0, limit: 200 } });
 });
 
 test('website chat: above the daily cap the AI is not called, the message is kept, the manager is alerted once', async (t) => {

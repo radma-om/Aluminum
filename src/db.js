@@ -64,6 +64,7 @@ const DEFAULT_SETTINGS = {
     public_chat_daily_max: 300,          // AI replies in the website chat, all visitors together
     public_chat_session_daily_max: 40,   // AI replies to one chat session
     public_sales_alerts_daily_max: 60,   // WhatsApp alerts to sales from the website and the calculators
+    public_verify_daily_max: 200,        // phone confirmation codes sent from the calculators
     // Company information the AI agent answers from (hours, location, warranty, FAQ...) — edited in the admin panel
     agent_knowledge: '',
     // The admin's own guidelines for the agent (tone, what to say or avoid...) — added after the built-in rules
@@ -1020,7 +1021,7 @@ function saveSettings(db, patch) {
         if (key === 'google_review_url' && value && !/^https:\/\/[^\s]{6,300}$/.test(String(value).trim())) {
             throw badValue('رابط تقييم Google يجب أن يبدأ بـ https://');
         }
-        if (['public_chat_daily_max', 'public_chat_session_daily_max', 'public_sales_alerts_daily_max'].includes(key)
+        if (['public_chat_daily_max', 'public_chat_session_daily_max', 'public_sales_alerts_daily_max', 'public_verify_daily_max'].includes(key)
             && !(Number.isInteger(value) && value >= 0 && value <= 100000)) {
             throw badValue('الحد اليومي يجب أن يكون عدداً صحيحاً من 0 (بلا حد) إلى 100000');
         }
