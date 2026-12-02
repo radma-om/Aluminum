@@ -187,6 +187,9 @@ function ownerLoginOff(db) {
     return Boolean(db.prepare("SELECT 1 FROM staff_users WHERE role = 'manager' AND active = 1 AND totp_secret IS NOT NULL").get());
 }
 
+// Staff session tokens: crypto.randomBytes(32).toString('base64url') (src/staff.js login)
+const SESSION_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+
 function makeRequireAdmin(db, guard) {
     return (req, res, next) => {
         const expected = process.env.ADMIN_TOKEN;
@@ -202,14 +205,17 @@ function makeRequireAdmin(db, guard) {
         let user = isOwner ? staff.OWNER : null;
         if (!user) user = staff.fromToken(db, given);
         if (!user) {
-            guard.fail(req.ip);
+            // A guess counts against the address; an ended session (the exact shape of our session tokens,
+            // 32 random bytes — not guessable) does not, so stale tabs in one office never lock it out
+            if (!SESSION_TOKEN_RE.test(given)) guard.fail(req.ip);
             // A long token is an ended session (logout, new password, restore, 14 days unused), not a typo
             return res.status(401).json({
                 error: given.length > 40 ? 'انتهت جلسة الدخول — سجّل الدخول من جديد' : 'اسم المستخدم أو كلمة المرور غير صحيحة',
                 session_ended: given.length > 40
             });
         }
-        guard.ok(req.ip);
+        // A success does not clear the address's wrong attempts: otherwise any working account could
+        // reset the count between guesses (at ADMIN_TOKEN or another account) — they expire after 15 minutes
         req.user = user;
         req.sessionHash = user.owner ? null : staff.sha256(given);
         if (user.must_setup_2fa && !staff.SETUP_2FA_PATHS.has(req.path.replace(/\/+$/, ''))) {
@@ -879,7 +885,7 @@ function createApp(db, { agentClient } = {}) {
             audit.record(db, { user_id: r.user_id, actor: username, ip: req.ip, action: 'محاولة دخول فاشلة (رمز تحقق خاطئ)' });
             return res.status(401).json({ need_code: true, error: 'رمز التحقق غير صحيح أو مستخدم من قبل — اكتب الرمز الظاهر الآن' });
         }
-        loginGuard.ok(req.ip);
+        // The address's wrong attempts are not cleared (see makeRequireAdmin); this account's wrong codes are
         codeGuard.ok('u:' + username);
         audit.record(db, { user_id: r.user.id, actor: `${r.user.display_name} (${r.user.username})`, ip: req.ip, action: 'تسجيل دخول' });
         res.json(r);
@@ -1029,9 +1035,19 @@ function createApp(db, { agentClient } = {}) {
         });
     });
     /* Two-step sign-in for one's own account */
-    admin.post('/me/2fa/setup', (req, res) => res.json(staff.setup2fa(db, req.user)));
+    // The password first (a stolen session alone must not move the account's two-step sign-in to another
+    // phone); a wrong one counts against the address like a wrong sign-in
+    const withPassword = (fn) => (req, res) => {
+        try {
+            res.json(fn(req));
+        } catch (e) {
+            if (e.badPassword) loginGuard.fail(req.ip);
+            throw e;
+        }
+    };
+    admin.post('/me/2fa/setup', withPassword((req) => staff.setup2fa(db, req.user, (req.body || {}).password)));
     admin.post('/me/2fa/enable', (req, res) => res.json({ ok: true, user: staff.enable2fa(db, req.user, (req.body || {}).code, req.sessionHash) }));
-    admin.post('/me/2fa/disable', (req, res) => res.json({ ok: true, user: staff.disable2fa(db, req.user, (req.body || {}).password) }));
+    admin.post('/me/2fa/disable', withPassword((req) => ({ ok: true, user: staff.disable2fa(db, req.user, (req.body || {}).password) })));
     admin.post('/me/password', (req, res) => {
         res.json({ ok: true, ...staff.changeOwnPassword(db, req.user, (req.body || {}).current, (req.body || {}).password) });
     });
