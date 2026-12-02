@@ -206,8 +206,9 @@ function makeRequireAdmin(db, guard) {
         if (!user) user = staff.fromToken(db, given);
         if (!user) {
             // A guess counts against the address; an ended session (the exact shape of our session tokens,
-            // 32 random bytes — not guessable) does not, so stale tabs in one office never lock it out
-            if (!SESSION_TOKEN_RE.test(given)) guard.fail(req.ip);
+            // 32 random bytes — not guessable) does not, so stale tabs in one office never lock it out.
+            // Unless ADMIN_TOKEN itself has that shape: then such a value may be a guess at it, and counts.
+            if (!SESSION_TOKEN_RE.test(given) || SESSION_TOKEN_RE.test(expected || '')) guard.fail(req.ip);
             // A long token is an ended session (logout, new password, restore, 14 days unused), not a typo
             return res.status(401).json({
                 error: given.length > 40 ? 'انتهت جلسة الدخول — سجّل الدخول من جديد' : 'اسم المستخدم أو كلمة المرور غير صحيحة',
