@@ -3,7 +3,8 @@
    (security audit 2026-12-01, findings 1 and 5):
    - the website chat's AI replies: in total, and per chat session;
    - WhatsApp alerts to the sales numbers from the website: calculator quotes,
-     quotes and appointment requests made in the website chat.
+     quotes and appointment requests made in the website chat;
+   - the calculators' phone confirmation codes (a paid template each).
    The day is Muscat's. Counts are kept in the database, so a restart does not
    reset them. Above a cap the work is still recorded (the lead, the quote, the
    request) — only the AI reply or the paid alert is skipped — and the manager
@@ -17,7 +18,8 @@ const { localToday } = require('./leads');
 const CAPS = {
     chat: { setting: 'public_chat_daily_max', label: 'ردود المساعد الذكي في الموقع' },
     chat_session: { setting: 'public_chat_session_daily_max', label: 'ردود المساعد لمحادثة واحدة' },
-    sales_alerts: { setting: 'public_sales_alerts_daily_max', label: 'تنبيهات المبيعات من الموقع والحاسبات' }
+    sales_alerts: { setting: 'public_sales_alerts_daily_max', label: 'تنبيهات المبيعات من الموقع والحاسبات' },
+    verify_codes: { setting: 'public_verify_daily_max', label: 'رموز تأكيد الجوال في الحاسبات' }
 };
 
 const ready = new WeakSet();
@@ -61,7 +63,7 @@ function today(db) {
     ensureTable(db);
     const day = localToday();
     const used = (key) => (db.prepare('SELECT n FROM daily_counters WHERE day = ? AND key = ?').get(day, key) || { n: 0 }).n;
-    return Object.fromEntries(['chat', 'sales_alerts'].map((cap) => [cap, { used: used(cap), limit: limitOf(db, cap) }]));
+    return Object.fromEntries(['chat', 'sales_alerts', 'verify_codes'].map((cap) => [cap, { used: used(cap), limit: limitOf(db, cap) }]));
 }
 
 /* Old days are not needed */

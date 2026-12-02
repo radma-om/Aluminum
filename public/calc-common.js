@@ -143,9 +143,9 @@ async function verifyPhone(phone) {
         box.hidden = false;
         box.innerHTML = `
             <div style="font-weight:700;font-size:1.1rem;margin-bottom:6px">📱 تأكيد رقم الجوال</div>
-            <div>أرسلنا رمز تحقق من 4 أرقام على واتساب إلى <b dir="ltr">+${esc(normPhone(phone))}</b></div>
-            <input id="verifyCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="4" dir="ltr" placeholder="••••"
-                   style="display:block;margin:12px auto;width:160px;padding:10px;font-size:1.6rem;letter-spacing:10px;text-align:center;border:2px solid #25d366;border-radius:12px">
+            <div>أرسلنا رمز تحقق من 6 أرقام على واتساب إلى <b dir="ltr">+${esc(normPhone(phone))}</b></div>
+            <input id="verifyCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" placeholder="••••••"
+                   style="display:block;margin:12px auto;width:220px;padding:10px;font-size:1.6rem;letter-spacing:8px;text-align:center;border:2px solid #25d366;border-radius:12px">
             <button type="button" id="verifyOk" style="display:block;margin:0 auto;width:100%;max-width:240px;padding:12px;border:0;border-radius:12px;background:#25d366;color:#fff;font:inherit;font-weight:700;font-size:1.05rem;cursor:pointer">تأكيد وإرسال الطلب</button>
             <div id="verifyState" style="margin-top:10px;font-weight:700;color:#8a5a00"></div>
             <button type="button" id="verifyResend" style="all:unset;display:inline-block;margin-top:8px;padding:4px 8px;color:#1a5276;text-decoration:underline;cursor:pointer;font-size:.95rem">إعادة إرسال الرمز</button>
@@ -157,7 +157,7 @@ async function verifyPhone(phone) {
         let busy = false;
         async function confirm() {
             const code = input.value.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g, '');
-            if (busy || code.length !== 4) { if (!busy) state('اكتب الرمز المكوّن من 4 أرقام.'); return; }
+            if (busy || code.length !== 6) { if (!busy) state('اكتب الرمز المكوّن من 6 أرقام.'); return; }
             busy = true;
             const r = await postJson('/api/public/verify/confirm', { token: started.token, code }).catch(() => ({ ok: false, data: {} }));
             busy = false;
@@ -172,7 +172,7 @@ async function verifyPhone(phone) {
             }
         }
         $('verifyOk').onclick = confirm;
-        input.addEventListener('input', () => { if (input.value.replace(/\D/g, '').length === 4 || /^[٠-٩]{4}$/.test(input.value)) confirm(); });
+        input.addEventListener('input', () => { if (input.value.replace(/\D/g, '').length === 6 || /^[٠-٩]{6}$/.test(input.value)) confirm(); });
         input.addEventListener('keydown', (e) => { if (e.key === 'Enter') confirm(); });
         $('verifyResend').onclick = async () => {
             try { started = await send(); input.value = ''; state('📩 أرسلنا رمزاً جديداً.', true); } catch (err) { state('⚠️ ' + err.message); }
