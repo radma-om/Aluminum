@@ -518,7 +518,8 @@ async function executeTool(name, input, ctx) {
             const requests = require('./servicerequests');
             const r = requests.create(db, { ...input, customer_phone: customerPhone(ctx, input) }, { source: ctx.channel });
             ctx.events.push({ type: 'service_request', request: r });
-            requests.notifyStaff(db, r).catch((e) => console.error('[requests] notify', e.message));
+            // The website passes allowStaffAlert (a daily cap); WhatsApp has none: the number is the customer's own
+            if (!ctx.allowStaffAlert || ctx.allowStaffAlert()) requests.notifyStaff(db, r).catch((e) => console.error('[requests] notify', e.message));
             return { ref: r.ref, status: 'وصل الطلب للفريق — يُؤكَّد الموعد بعد موافقة الموظف المسؤول برسالة واتساب' };
         }
         case 'my_appointments': {
@@ -703,12 +704,12 @@ async function chat(opts) {
 const IMAGE_NOTE = '[أرسل العميل صورة]';
 const userText = (text, images) => (images && images.length ? `${text ? text + '\n' : ''}${IMAGE_NOTE}` : text);
 
-async function runChat({ db, key, channel, phone, text, images = [], createQuote, notifyHuman, client }) {
+async function runChat({ db, key, channel, phone, text, images = [], createQuote, notifyHuman, allowStaffAlert = null, client }) {
     if (!images.length && /^\s*(جديد|ابدأ من جديد|reset|restart)\s*$/i.test(text)) {
         resetConversation(db, key);
         return { reply: 'تم بدء محادثة جديدة 👋 كيف أقدر أساعدك؟', events: [] };
     }
-    const args = { db, key: storeKey(key), channel, phone, text, images, createQuote, notifyHuman };
+    const args = { db, key: storeKey(key), channel, phone, text, images, createQuote, notifyHuman, allowStaffAlert };
     const run = (extra = {}) => (provider() === 'openai'
         ? chatOpenAI({ ...args, ...extra, client: client || defaultOpenAIClient() })
         : chatAnthropic({ ...args, ...extra, client: client || defaultClient() }));
@@ -765,7 +766,7 @@ function shadowRun(args, history, route, actualReply, originalKey) {
 }
 
 /* toolset / exec / persist / history: Panorama's rounds and the shadow run; without them, Radma's agent as always */
-async function chatAnthropic({ db, key, channel, phone, text, images = [], createQuote, notifyHuman, client, toolset = null, exec = executeTool, persist = true, history = null, panoramaMode = '0', routeKey = null }) {
+async function chatAnthropic({ db, key, channel, phone, text, images = [], createQuote, notifyHuman, allowStaffAlert = null, client, toolset = null, exec = executeTool, persist = true, history = null, panoramaMode = '0', routeKey = null }) {
     const settings = getSettings(db);
     const messages = history ? structuredClone(history) : loadConversation(db, key);
     const startLength = messages.length;
@@ -776,7 +777,7 @@ async function chatAnthropic({ db, key, channel, phone, text, images = [], creat
                 { type: 'text', text: text || 'أرسل العميل هذه الصورة دون تعليق.' }]
             : text
     });
-    const ctx = { db, phone, channel, createQuote, notifyHuman, events: [], ...(toolset ? { key: routeKey, panoramaMode, dryRun: !persist } : {}) };
+    const ctx = { db, phone, channel, createQuote, notifyHuman, allowStaffAlert, events: [], ...(toolset ? { key: routeKey, panoramaMode, dryRun: !persist } : {}) };
 
     let reply = '';
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
@@ -883,7 +884,7 @@ async function respond(client, params) {
     }
 }
 
-async function chatOpenAI({ db, key, channel, phone, text, images = [], createQuote, notifyHuman, client, toolset = null, exec = executeTool, persist = true, history = null, panoramaMode = '0', routeKey = null }) {
+async function chatOpenAI({ db, key, channel, phone, text, images = [], createQuote, notifyHuman, allowStaffAlert = null, client, toolset = null, exec = executeTool, persist = true, history = null, panoramaMode = '0', routeKey = null }) {
     const settings = getSettings(db);
     const stored = textTurns(history ? structuredClone(history) : loadConversation(db, key));
     const userItem = {
@@ -896,7 +897,7 @@ async function chatOpenAI({ db, key, channel, phone, text, images = [], createQu
     // What goes to the model this turn: the earlier turns, the message, then each round's output (reasoning items and
     // function calls as returned) with the tools' results
     const input = [...stored.map((m) => ({ role: m.role, content: m.content })), userItem];
-    const ctx = { db, phone, channel, createQuote, notifyHuman, events: [], ...(toolset ? { key: routeKey, panoramaMode, dryRun: !persist } : {}) };
+    const ctx = { db, phone, channel, createQuote, notifyHuman, allowStaffAlert, events: [], ...(toolset ? { key: routeKey, panoramaMode, dryRun: !persist } : {}) };
     const tools = toolset ? toOpenAI(toolset.tools) : OPENAI_TOOLS;
     const effort = aiConfig.reasoningEffort();
 
