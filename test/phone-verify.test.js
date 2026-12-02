@@ -1,4 +1,4 @@
-/* Confirming the customer's mobile before a calculator request: the company sends a 4-digit code on WhatsApp
+/* Confirming the customer's mobile before a calculator request: the company sends a 6-digit code on WhatsApp
    (an approved MazBot template through the templates account), the customer types it in the page, the request
    goes through with the token — 30 days for that number. Off by default, and never on without the template. */
 const test = require('node:test');
@@ -54,10 +54,10 @@ test('on: the code goes by template to the number → typed in the page → the 
     assert.equal(sent.length, 1);
     assert.equal(sent[0].mobile, '96899123456');
     const code = sent[0].values[0];
-    assert.match(code, /^\d{4}$/);
+    assert.match(code, /^\d{6}$/);
 
     // A wrong code: refused, tries counted
-    const wrong = code === '1234' ? '4321' : '1234';
+    const wrong = code === '123456' ? '654321' : '123456';
     r = await call('POST', '/api/public/verify/confirm', { token: s.token, code: wrong });
     assert.equal(r.status, 400);
     assert.equal(r.body.verify, 'wrong');
@@ -154,7 +154,7 @@ test('the Authentication template gets the code twice: body_values[1] and button
     assert.deepEqual([f['body_matchs[1]'], f['button_matchs[1]']], ['input_value', 'input_value']);
     assert.equal(f['body_values[1]'], code);
     assert.equal(f['button_values[1]'], f['body_values[1]'], 'the button gets the same code as the text');
-    assert.match(f['button_values[1]'], /^\d{4}$/, 'the raw code: digits only, no «otp», no link');
+    assert.match(f['button_values[1]'], /^\d{6}$/, 'the raw code: digits only, no «otp», no link');
     assert.equal(Object.keys(f).some((k) => /\[0\]/.test(k)), false, 'nothing numbered from 0');
 });
 
@@ -193,4 +193,46 @@ test('other templates send no button fields; a refused send is kept without the 
     assert.match(row.send_error, /131008/);
     assert.ok(!row.send_error.includes(row.code), 'the code is never kept in the error');
     assert.match(row.send_error, /\*\*\*\*/);
+});
+
+/* ---------------- Audit 2026-12-01, finding 9: 6 digits, a daily cap per number and for all ---------------- */
+
+test('codes are 6 digits; a number gets at most 10 a day; all numbers together the daily cap', async (t) => {
+    const { db, sent } = await start(t);
+    saveSettings(db, { calculator_verify_phone: true, public_verify_daily_max: 12 });
+    // The module directly: the per-address limit of the route (8 in 10 minutes) is tested elsewhere
+    const ask = async (phone) => { try { await phoneVerify.start(db, phone); return { status: 201 }; } catch (e) { return { status: e.status, error: e.message }; } };
+
+    // One number: 5 an hour (as before), then 10 a day
+    for (let i = 0; i < 5; i++) assert.equal((await ask('99123456')).status, 201);
+    let r = await ask('99123456');
+    assert.equal(r.status, 429);
+    assert.match(r.error, /حاول بعد ساعة/);
+    db.prepare("UPDATE phone_verifications SET created_at = datetime('now', '-2 hours')").run();
+    for (let i = 0; i < 5; i++) assert.equal((await ask('99123456')).status, 201);
+    db.prepare("UPDATE phone_verifications SET created_at = datetime('now', '-2 hours')").run();
+    r = await ask('99123456');
+    assert.equal(r.status, 429);
+    assert.match(r.error, /اليوم/);
+    assert.equal(sent.length, 10);
+    assert.ok(sent.every((m) => /^\d{6}$/.test(m.values[0])), 'every code sent is 6 digits');
+
+    // All numbers: 12 a day here (10 already sent) — then no template goes out, and the manager is alerted
+    assert.equal((await ask('91111111')).status, 201);
+    assert.equal((await ask('92222222')).status, 201);
+    r = await ask('93333333');
+    assert.equal(r.status, 429);
+    assert.match(r.error, /متوقف مؤقتاً/);
+    assert.equal(sent.length, 12, 'no template sent above the cap');
+    assert.equal(db.prepare("SELECT state FROM system_alerts WHERE key = 'public_caps:verify_codes'").get().state, 'failing');
+});
+
+test('a 4-digit guess no longer matches a 6-digit code', async (t) => {
+    const { db, call, sent } = await start(t);
+    saveSettings(db, { calculator_verify_phone: true });
+    const s = (await call('POST', '/api/public/verify/start', { phone: '99123456' })).body;
+    const code = sent[0].values[0];
+    const r = await call('POST', '/api/public/verify/confirm', { token: s.token, code: code.slice(0, 4) });
+    assert.equal(r.status, 400);
+    assert.equal(r.body.verify, 'wrong');
 });

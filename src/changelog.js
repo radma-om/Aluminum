@@ -6,6 +6,11 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.69.0', date: '2026-12-02',
+        ar: ['أمان: رمز «تأكيد الجوال» في الحاسبات صار من 6 أرقام بدل 4', 'أمان: 10 رموز في اليوم كحد أقصى لكل رقم، وحد يومي لكل الرموز معاً (200، يغيّره المدير من «الربط» ← «الحدود اليومية»)'],
+        en: ['Security: the calculators\' «confirm your mobile» code is now 6 digits instead of 4', 'Security: at most 10 codes a day per number, and a daily cap on all codes together (200, set by the manager in «Integrations» → «Daily limits»)']
+    },
+    {
         version: '3.68.0', date: '2026-12-02',
         ar: ['أمان: النسخة الاحتياطية المرسلة بالبريد لم تعد تحتوي كلمات مرور الموظفين ولا تجزئاتها — عند استعادتها يبقى لكل حساب كلمة مروره الحالية', 'أمان: مع المتغير BACKUP_ENCRYPTION_KEY تُرسل النسخة مشفّرة (.xlsx.enc)، وتُستعاد من «استعادة من ملف…» كما هي'],
         en: ['Security: the backup copy sent by email no longer holds staff passwords or their hashes — restoring it keeps each account\'s current password', 'Security: with BACKUP_ENCRYPTION_KEY the copy is sent encrypted (.xlsx.enc) and restores from «Restore from file…» as is']

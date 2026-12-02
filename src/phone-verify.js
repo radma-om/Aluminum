@@ -4,13 +4,16 @@
    1. The page asks for a code (start): the server sends «رمز التحقق»
       to the number typed — the template MAZBOT_VERIFY_TEMPLATE_ID
       ({{1}} the code) through the templates account.
-   2. The customer types the 4 digits in the page (confirm).
+   2. The customer types the 6 digits in the page (confirm).
    3. The request goes through with the token; accepted 30 days for that number.
    - Off until the manager switches it on (settings: calculator_verify_phone),
      and never on without the template and the account's sign-in (it would
      stop every request).
    - A code lives 15 minutes, 5 wrong tries end it; a number gets at most
-     5 codes an hour.
+     5 codes an hour and 10 a day; all numbers together at most the daily cap
+     «public_verify_daily_max» (src/daily-caps.js) — each code is a paid template.
+   - 6 digits (audit 2026-12-01, finding 9): with 5 tries a code and 10 codes a day,
+     guessing someone else's number is about 1 in 18,000 a day (it was 1 in 18 with 4).
    ============================================================= */
 const crypto = require('node:crypto');
 const { getSettings } = require('./db');
@@ -19,6 +22,8 @@ const mazbot = require('./mazbot');
 const CODE_MINUTES = 15;
 const VALID_DAYS = 30;
 const MAX_TRIES = 5;
+const PER_NUMBER_HOUR = 5;
+const PER_NUMBER_DAY = 10;
 const mobileOf = (phone) => { const d = String(phone || '').replace(/\D/g, '').replace(/^00/, ''); return d.length === 8 ? '968' + d : d; };
 const err = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
 const sqlTime = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
@@ -71,9 +76,12 @@ async function start(db, phone) {
     ensureTable(db);
     const p = mobileOf(phone);
     if (!/^968[79]\d{7}$/.test(p)) throw err(400, 'يرجى إدخال رقم جوال عماني صالح (مثال: 9XXXXXXX).');
-    const recent = db.prepare("SELECT COUNT(*) AS n FROM phone_verifications WHERE phone = ? AND created_at > datetime('now', '-1 hour')").get(p).n;
-    if (recent >= 5) throw err(429, 'تم طلب رموز كثيرة لهذا الرقم — حاول بعد ساعة.');
-    const code = String(crypto.randomInt(1000, 10000));
+    const count = (since) => db.prepare('SELECT COUNT(*) AS n FROM phone_verifications WHERE phone = ? AND created_at > datetime(\'now\', ?)').get(p, since).n;
+    if (count('-1 hour') >= PER_NUMBER_HOUR) throw err(429, 'تم طلب رموز كثيرة لهذا الرقم — حاول بعد ساعة.');
+    if (count('-1 day') >= PER_NUMBER_DAY) throw err(429, 'تم طلب رموز كثيرة لهذا الرقم اليوم — حاول غداً أو تواصل معنا عبر واتساب.');
+    // All numbers together: a daily cap (a flood of codes to many numbers costs a template each)
+    if (!require('./daily-caps').take(db, 'verify_codes')) throw err(429, 'تأكيد الجوال متوقف مؤقتاً — حاول لاحقاً أو تواصل معنا عبر واتساب.', { expose: true });
+    const code = String(crypto.randomInt(100000, 1000000));
     const token = crypto.randomBytes(16).toString('hex');
     const info = db.prepare('INSERT INTO phone_verifications (phone, code, token, expires_at) VALUES (?, ?, ?, ?)')
         .run(p, code, token, sqlTime(Date.now() + CODE_MINUTES * 60_000));
@@ -123,4 +131,4 @@ function require_(db, body, phone) {
     }
 }
 
-module.exports = { ensureTable, config, recent, start, confirm, check, require: require_, mobileOf, setSenderForTests, CODE_MINUTES, VALID_DAYS, MAX_TRIES };
+module.exports = { ensureTable, config, recent, start, confirm, check, require: require_, mobileOf, setSenderForTests, CODE_MINUTES, VALID_DAYS, MAX_TRIES, PER_NUMBER_HOUR, PER_NUMBER_DAY };

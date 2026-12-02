@@ -156,10 +156,11 @@ function applySettings(s) {
     $id('publicChatDailyMax').value = s.public_chat_daily_max ?? '';
     $id('publicChatSessionDailyMax').value = s.public_chat_session_daily_max ?? '';
     $id('publicSalesAlertsDailyMax').value = s.public_sales_alerts_daily_max ?? '';
+    $id('publicVerifyDailyMax').value = s.public_verify_daily_max ?? '';
     if (ME && ME.role === 'manager') {
         api('GET', '/api/admin/public-caps').then((t) => {
             const part = (label, c) => `${label}: ${c.used}${c.limit ? ' من ' + c.limit : ' (بلا حد)'}`;
-            $id('publicCapsToday').textContent = 'اليوم — ' + [part('ردود المساعد', t.chat), part('تنبيهات المبيعات', t.sales_alerts)].join(' · ');
+            $id('publicCapsToday').textContent = 'اليوم — ' + [part('ردود المساعد', t.chat), part('تنبيهات المبيعات', t.sales_alerts), part('رموز تأكيد الجوال', t.verify_codes)].join(' · ');
         }).catch(() => {});
     }
     $id('agentKnowledge').value = s.agent_knowledge || '';
@@ -210,7 +211,8 @@ async function saveSettingsToServer() {
             ...(ME && ME.role === 'manager' ? {
                 public_chat_daily_max: Number($id('publicChatDailyMax').value),
                 public_chat_session_daily_max: Number($id('publicChatSessionDailyMax').value),
-                public_sales_alerts_daily_max: Number($id('publicSalesAlertsDailyMax').value)
+                public_sales_alerts_daily_max: Number($id('publicSalesAlertsDailyMax').value),
+                public_verify_daily_max: Number($id('publicVerifyDailyMax').value)
             } : {}),
             agent_knowledge: $id('agentKnowledge').value,
             agent_instructions: $id('agentInstructions').value
