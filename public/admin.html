@@ -940,7 +940,7 @@
                 <div class="form-buttons" style="margin-top:0">
                     <button class="btn btn-primary" onclick="downloadBackup()">تنزيل نسخة Excel</button>
                     <label class="btn btn-outline" style="cursor:pointer">استعادة من ملف…
-                        <input type="file" id="restoreFile" accept=".xlsx" hidden onchange="restoreFromFile(this)">
+                        <input type="file" id="restoreFile" accept=".xlsx,.enc" hidden onchange="restoreFromFile(this)">
                     </label>
                     <span id="backupStatus" class="status-text"></span>
                 </div>

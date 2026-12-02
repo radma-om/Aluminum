@@ -167,6 +167,9 @@ async function loadOffsite() {
     }
     const last = s.last;
     box.innerHTML = `✓ <strong>مفعّل:</strong> نسخة يومية تُرسل إلى <span dir="ltr">${esc(s.to.join(', '))}</span> عبر <span dir="ltr">${esc(s.host)}:${esc(s.port)}</span>.<br>`
+        + (s.encrypted
+            ? '🔒 الملف مشفّر (<code dir="ltr">BACKUP_ENCRYPTION_KEY</code>)، ولا يحتوي كلمات مرور الموظفين.<br>'
+            : '⚠️ الملف <strong>غير مشفّر</strong>: أضف <code dir="ltr">BACKUP_ENCRYPTION_KEY</code> (عبارة من 20 حرفاً على الأقل) في متغيرات البيئة واحفظها خارج الخادم أيضاً. كلمات مرور الموظفين لا تُرسل في كل الأحوال.<br>')
         + (last
             ? (last.ok
                 ? `<span class="ok" style="color:var(--success)">آخر إرسال ناجح: ${esc(auditTime(last.at))} (${Math.round((last.bytes || 0) / 1024)} KB)</span>`

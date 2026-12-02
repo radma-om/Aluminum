@@ -2698,6 +2698,9 @@ function createApp(db, { agentClient } = {}) {
        the current data is saved first so the restore itself can be undone */
     const restore = async (req, buffer) => {
         if (req.get('X-Confirm-Restore') !== 'yes') throw httpError(400, 'يلزم تأكيد الاستعادة');
+        // The encrypted copy from the email (.xlsx.enc): decrypted with BACKUP_ENCRYPTION_KEY first
+        const backupCrypto = require('./backup-crypto');
+        if (backupCrypto.isEncrypted(buffer)) buffer = backupCrypto.decrypt(buffer, backupCrypto.keyFromEnv());
         const saved = await backup.saveBackup(db, 'before-restore');
         const counts = await backup.restoreWorkbook(db, buffer);
         webhooks.emit(db, 'database.restored', { counts });
