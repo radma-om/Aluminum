@@ -87,3 +87,15 @@ test('work orders: the customer lookup and the service visit respect «own custo
     assert.equal((await call('GET', '/api/admin/work-orders/customer-lookup?phone=92222222', null, tech)).body.address, 'حي سارة');
     assert.equal((await call('POST', '/api/admin/work-orders/service-visit', { customer: { phone: '92222222' }, services }, tech)).status, 201);
 });
+
+test('WhatsApp form requests: older requests of their own still show behind many others', async (t) => {
+    const { db, call, login } = await start(t);
+    const old = submission(db, 0, '96891111111');
+    db.prepare("UPDATE whatsapp_form_submissions SET status = 'priced' WHERE id = ?").run(old);
+    const many = db.prepare("INSERT INTO whatsapp_form_submissions (event_id, raw_json, name, phone) VALUES (?, '{}', 'x', '96892222222')");
+    for (let i = 1; i <= 2100; i++) many.run('other-' + i);
+    const ali = await login('ali');
+    const list = (await call('GET', '/api/admin/whatsapp-forms?status=priced', null, ali)).body;
+    assert.deepEqual(list.submissions.map((s) => s.id), [old]);
+    assert.deepEqual(list.counts, { priced: 1 });
+});

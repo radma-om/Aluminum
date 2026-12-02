@@ -311,10 +311,15 @@ function get(db, id, opts) {
 function list(db, { status = '', visible = null } = {}) {
     ensureTable(db);
     if (visible) {
-        const mine = db.prepare('SELECT * FROM whatsapp_form_submissions ORDER BY id DESC LIMIT 2000').all().filter(visible);
+        // Every request is checked (no cap before the filter): the latest 200 of theirs for the chosen
+        // status, and the counts of all theirs
         const counts = {};
-        for (const r of mine) counts[r.status] = (counts[r.status] || 0) + 1;
-        const rows = mine.filter((r) => !status || r.status === status).slice(0, 200);
+        const rows = [];
+        for (const r of db.prepare('SELECT * FROM whatsapp_form_submissions ORDER BY id DESC').iterate()) {
+            if (!visible(r)) continue;
+            counts[r.status] = (counts[r.status] || 0) + 1;
+            if (rows.length < 200 && (!status || r.status === status)) rows.push(r);
+        }
         return { submissions: rows.map((s) => view(db, s)), statuses: STATUSES, counts };
     }
     const rows = status
