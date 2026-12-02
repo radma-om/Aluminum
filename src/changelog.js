@@ -6,6 +6,16 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.66.2', date: '2026-12-02',
+        ar: ['أمان: الموظف المحدد بـ«عملائي فقط» يرى طلبات نموذج واتساب لعملائه فقط (القائمة والتفاصيل والحالة وإعادة المعالجة)', 'أمان: في «زيارة خدمة» يظهر عميل موظف آخر بأنه «لدى موظف آخر» دون بياناته، ولا تُفتح له زيارة إلا من المدير أو الموظف المسؤول أو الفني في الموقع'],
+        en: ['Security: an employee limited to «own customers» sees only their customers\' WhatsApp form requests (list, details, status and reprocess)', 'Security: in «Service visit» another employee\'s customer shows as «with another employee» without their details, and only a manager, the employee in charge or the technician on site opens a visit for them']
+    },
+    {
+        version: '3.66.1', date: '2026-12-02',
+        ar: ['أمان: عرض رمز QR للتحقق بخطوتين (التفعيل أو النقل إلى جوال جديد) يطلب كلمة مرور الحساب أولاً', 'أمان: الدخول الناجح لم يعد يمسح المحاولات الخاطئة من نفس العنوان، وجلسة منتهية في تبويب مفتوح لا تُحسب محاولة خاطئة'],
+        en: ['Security: showing the QR code for two-step sign-in (turning it on or moving it to a new phone) asks for the account password first', 'Security: a successful sign-in no longer clears the wrong attempts from the same address, and an ended session in an open tab no longer counts as a wrong attempt']
+    },
+    {
         version: '3.66.0', date: '2026-11-30',
         ar: ['المساعد الذكي يعمل الآن مع نموذج OpenAI الجديد gpt-6.1-terra بأدواته كاملة (الأسعار، عروض الأسعار، المواعيد…) ومستوى استدلال منخفض — كان يتوقف بخطأ 400', '«تجربة المساعد» تعرض النموذج ومستوى الاستدلال، ويمكن تغيير المستوى بالمتغير OPENAI_REASONING_EFFORT (none / low / medium / high)', 'الرجوع إلى نموذج أقدم مثل gpt-4.1-mini يعمل بتغيير OPENAI_MODEL وحده'],
         en: ['The AI assistant now works with OpenAI\'s new gpt-6.1-terra model with all its tools (prices, quotes, appointments…) and low reasoning effort — it used to stop with a 400 error', '«Assistant test» shows the model and the reasoning effort, which can be changed with OPENAI_REASONING_EFFORT (none / low / medium / high)', 'Going back to an older model such as gpt-4.1-mini works by changing OPENAI_MODEL alone']

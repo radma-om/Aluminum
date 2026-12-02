@@ -187,6 +187,9 @@ function ownerLoginOff(db) {
     return Boolean(db.prepare("SELECT 1 FROM staff_users WHERE role = 'manager' AND active = 1 AND totp_secret IS NOT NULL").get());
 }
 
+// Staff session tokens: crypto.randomBytes(32).toString('base64url') (src/staff.js login)
+const SESSION_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+
 function makeRequireAdmin(db, guard) {
     return (req, res, next) => {
         const expected = process.env.ADMIN_TOKEN;
@@ -202,14 +205,18 @@ function makeRequireAdmin(db, guard) {
         let user = isOwner ? staff.OWNER : null;
         if (!user) user = staff.fromToken(db, given);
         if (!user) {
-            guard.fail(req.ip);
+            // A guess counts against the address; an ended session (the exact shape of our session tokens,
+            // 32 random bytes — not guessable) does not, so stale tabs in one office never lock it out.
+            // Unless ADMIN_TOKEN itself has that shape: then such a value may be a guess at it, and counts.
+            if (!SESSION_TOKEN_RE.test(given) || SESSION_TOKEN_RE.test(expected || '')) guard.fail(req.ip);
             // A long token is an ended session (logout, new password, restore, 14 days unused), not a typo
             return res.status(401).json({
                 error: given.length > 40 ? 'انتهت جلسة الدخول — سجّل الدخول من جديد' : 'اسم المستخدم أو كلمة المرور غير صحيحة',
                 session_ended: given.length > 40
             });
         }
-        guard.ok(req.ip);
+        // A success does not clear the address's wrong attempts: otherwise any working account could
+        // reset the count between guesses (at ADMIN_TOKEN or another account) — they expire after 15 minutes
         req.user = user;
         req.sessionHash = user.owner ? null : staff.sha256(given);
         if (user.must_setup_2fa && !staff.SETUP_2FA_PATHS.has(req.path.replace(/\/+$/, ''))) {
@@ -879,7 +886,7 @@ function createApp(db, { agentClient } = {}) {
             audit.record(db, { user_id: r.user_id, actor: username, ip: req.ip, action: 'محاولة دخول فاشلة (رمز تحقق خاطئ)' });
             return res.status(401).json({ need_code: true, error: 'رمز التحقق غير صحيح أو مستخدم من قبل — اكتب الرمز الظاهر الآن' });
         }
-        loginGuard.ok(req.ip);
+        // The address's wrong attempts are not cleared (see makeRequireAdmin); this account's wrong codes are
         codeGuard.ok('u:' + username);
         audit.record(db, { user_id: r.user.id, actor: `${r.user.display_name} (${r.user.username})`, ip: req.ip, action: 'تسجيل دخول' });
         res.json(r);
@@ -1029,9 +1036,19 @@ function createApp(db, { agentClient } = {}) {
         });
     });
     /* Two-step sign-in for one's own account */
-    admin.post('/me/2fa/setup', (req, res) => res.json(staff.setup2fa(db, req.user)));
+    // The password first (a stolen session alone must not move the account's two-step sign-in to another
+    // phone); a wrong one counts against the address like a wrong sign-in
+    const withPassword = (fn) => (req, res) => {
+        try {
+            res.json(fn(req));
+        } catch (e) {
+            if (e.badPassword) loginGuard.fail(req.ip);
+            throw e;
+        }
+    };
+    admin.post('/me/2fa/setup', withPassword((req) => staff.setup2fa(db, req.user, (req.body || {}).password)));
     admin.post('/me/2fa/enable', (req, res) => res.json({ ok: true, user: staff.enable2fa(db, req.user, (req.body || {}).code, req.sessionHash) }));
-    admin.post('/me/2fa/disable', (req, res) => res.json({ ok: true, user: staff.disable2fa(db, req.user, (req.body || {}).password) }));
+    admin.post('/me/2fa/disable', withPassword((req) => ({ ok: true, user: staff.disable2fa(db, req.user, (req.body || {}).password) })));
     admin.post('/me/password', (req, res) => {
         res.json({ ok: true, ...staff.changeOwnPassword(db, req.user, (req.body || {}).current, (req.body || {}).password) });
     });
@@ -1595,8 +1612,11 @@ function createApp(db, { agentClient } = {}) {
     });
     admin.get('/work-orders/customer-lookup', (req, res) => {
         const c = customers.byPhone(db, req.query.phone);
-        // Only what the form needs (a technician does not see the customers section)
-        res.json(c ? { found: true, name: c.name || '', city: c.city || '', address: c.address || '' } : { found: false });
+        if (!c) return res.json({ found: false });
+        // The office: another employee's customer is named as such, without their details. The technician
+        // (on site, opening the visit) gets only what the form needs — they do not see the customers section.
+        if (req.user.role !== 'technician' && !staff.seesCustomer(db, req.user, c)) return res.json({ found: true, other_employee: true });
+        res.json({ found: true, name: c.name || '', city: c.city || '', address: c.address || '' });
     });
     admin.get('/work-orders/:id', (req, res) => res.json(orderFor(req, req.params.id)));
     admin.post('/work-orders', asyncRoute(async (req, res) => {
@@ -1738,6 +1758,8 @@ function createApp(db, { agentClient } = {}) {
         const phone = customers.normalizePhone(c.phone);
         if (phone.length < 11) throw httpError(400, 'اكتب رقم جوال العميل (8 أرقام)');
         const known = customers.byPhone(db, phone);
+        // As for other work orders: the office handles only the customers it may see (the technician on site may)
+        if (known && !tech && !staff.seesCustomer(db, req.user, known)) throw httpError(403, 'هذا العميل لدى موظف آخر — اطلب من المدير أو من الموظف المسؤول فتح الزيارة');
         const name = clip(c.name, 120) || (known && known.name) || '';
         if (!name) throw httpError(400, 'اكتب اسم العميل');
         const services = Array.isArray(b.services) ? b.services.filter(Boolean) : [];
@@ -2158,14 +2180,26 @@ function createApp(db, { agentClient } = {}) {
         res.json({ ...r, list: lr.list(db) });
     }));
     /* «طلبات نموذج واتساب»: what customers sent in the WhatsApp form, with the raw event */
-    admin.get('/whatsapp-forms', (req, res) => res.json(require('./whatsapp-forms').list(db, { status: String(req.query.status || '') })));
-    admin.get('/whatsapp-forms/:id', (req, res) => res.json(require('./whatsapp-forms').get(db, req.params.id, { raw: true })));
+    // An employee limited to their own customers sees and handles only theirs, as in quotes and follow-up
+    const formFor = (req, id) => {
+        const forms = require('./whatsapp-forms');
+        forms.ensureTable(db);
+        const row = db.prepare('SELECT id, phone FROM whatsapp_form_submissions WHERE id = ?').get(Number(id));
+        if (!row || !staff.seesPhones(db, req.user, [row.phone])) throw httpError(404, 'الطلب غير موجود');
+        return row.id;
+    };
+    admin.get('/whatsapp-forms', (req, res) => res.json(require('./whatsapp-forms').list(db, {
+        status: String(req.query.status || ''),
+        visible: req.user.leads_scope === 'mine' ? (s) => staff.seesPhones(db, req.user, [s.phone]) : null
+    })));
+    admin.get('/whatsapp-forms/:id', (req, res) => res.json(require('./whatsapp-forms').get(db, formFor(req, req.params.id), { raw: true })));
     admin.post('/whatsapp-forms/:id/reprocess', asyncRoute(async (req, res) => {
         const forms = require('./whatsapp-forms');
-        await forms.processSubmission(db, req.params.id);
-        res.json(forms.get(db, req.params.id, { raw: true }));
+        const id = formFor(req, req.params.id);
+        await forms.processSubmission(db, id);
+        res.json(forms.get(db, id, { raw: true }));
     }));
-    admin.patch('/whatsapp-forms/:id', (req, res) => res.json(require('./whatsapp-forms').setStatus(db, req.params.id, String((req.body || {}).status || ''))));
+    admin.patch('/whatsapp-forms/:id', (req, res) => res.json(require('./whatsapp-forms').setStatus(db, formFor(req, req.params.id), String((req.body || {}).status || ''))));
     admin.post('/quotes/:id/whatsapp', asyncRoute(async (req, res) => {
         const row = quoteFor(req, req.params.id);
         if (!row.access_key) throw httpError(400, 'هذا العرض بلا رابط للعميل');
