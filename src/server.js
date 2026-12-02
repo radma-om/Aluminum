@@ -1612,8 +1612,11 @@ function createApp(db, { agentClient } = {}) {
     });
     admin.get('/work-orders/customer-lookup', (req, res) => {
         const c = customers.byPhone(db, req.query.phone);
-        // Only what the form needs (a technician does not see the customers section)
-        res.json(c ? { found: true, name: c.name || '', city: c.city || '', address: c.address || '' } : { found: false });
+        if (!c) return res.json({ found: false });
+        // The office: another employee's customer is named as such, without their details. The technician
+        // (on site, opening the visit) gets only what the form needs — they do not see the customers section.
+        if (req.user.role !== 'technician' && !staff.seesCustomer(db, req.user, c)) return res.json({ found: true, other_employee: true });
+        res.json({ found: true, name: c.name || '', city: c.city || '', address: c.address || '' });
     });
     admin.get('/work-orders/:id', (req, res) => res.json(orderFor(req, req.params.id)));
     admin.post('/work-orders', asyncRoute(async (req, res) => {
@@ -1755,6 +1758,8 @@ function createApp(db, { agentClient } = {}) {
         const phone = customers.normalizePhone(c.phone);
         if (phone.length < 11) throw httpError(400, 'اكتب رقم جوال العميل (8 أرقام)');
         const known = customers.byPhone(db, phone);
+        // As for other work orders: the office handles only the customers it may see (the technician on site may)
+        if (known && !tech && !staff.seesCustomer(db, req.user, known)) throw httpError(403, 'هذا العميل لدى موظف آخر — اطلب من المدير أو من الموظف المسؤول فتح الزيارة');
         const name = clip(c.name, 120) || (known && known.name) || '';
         if (!name) throw httpError(400, 'اكتب اسم العميل');
         const services = Array.isArray(b.services) ? b.services.filter(Boolean) : [];
@@ -2175,14 +2180,26 @@ function createApp(db, { agentClient } = {}) {
         res.json({ ...r, list: lr.list(db) });
     }));
     /* «طلبات نموذج واتساب»: what customers sent in the WhatsApp form, with the raw event */
-    admin.get('/whatsapp-forms', (req, res) => res.json(require('./whatsapp-forms').list(db, { status: String(req.query.status || '') })));
-    admin.get('/whatsapp-forms/:id', (req, res) => res.json(require('./whatsapp-forms').get(db, req.params.id, { raw: true })));
+    // An employee limited to their own customers sees and handles only theirs, as in quotes and follow-up
+    const formFor = (req, id) => {
+        const forms = require('./whatsapp-forms');
+        forms.ensureTable(db);
+        const row = db.prepare('SELECT id, phone FROM whatsapp_form_submissions WHERE id = ?').get(Number(id));
+        if (!row || !staff.seesPhones(db, req.user, [row.phone])) throw httpError(404, 'الطلب غير موجود');
+        return row.id;
+    };
+    admin.get('/whatsapp-forms', (req, res) => res.json(require('./whatsapp-forms').list(db, {
+        status: String(req.query.status || ''),
+        visible: req.user.leads_scope === 'mine' ? (s) => staff.seesPhones(db, req.user, [s.phone]) : null
+    })));
+    admin.get('/whatsapp-forms/:id', (req, res) => res.json(require('./whatsapp-forms').get(db, formFor(req, req.params.id), { raw: true })));
     admin.post('/whatsapp-forms/:id/reprocess', asyncRoute(async (req, res) => {
         const forms = require('./whatsapp-forms');
-        await forms.processSubmission(db, req.params.id);
-        res.json(forms.get(db, req.params.id, { raw: true }));
+        const id = formFor(req, req.params.id);
+        await forms.processSubmission(db, id);
+        res.json(forms.get(db, id, { raw: true }));
     }));
-    admin.patch('/whatsapp-forms/:id', (req, res) => res.json(require('./whatsapp-forms').setStatus(db, req.params.id, String((req.body || {}).status || ''))));
+    admin.patch('/whatsapp-forms/:id', (req, res) => res.json(require('./whatsapp-forms').setStatus(db, formFor(req, req.params.id), String((req.body || {}).status || ''))));
     admin.post('/quotes/:id/whatsapp', asyncRoute(async (req, res) => {
         const row = quoteFor(req, req.params.id);
         if (!row.access_key) throw httpError(400, 'هذا العرض بلا رابط للعميل');

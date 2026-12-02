@@ -307,8 +307,21 @@ function get(db, id, opts) {
     return view(db, s, opts);
 }
 
-function list(db, { status = '' } = {}) {
+/* visible(row): an employee limited to their own customers sees only theirs (the counts too) */
+function list(db, { status = '', visible = null } = {}) {
     ensureTable(db);
+    if (visible) {
+        // Every request is checked (no cap before the filter): the latest 200 of theirs for the chosen
+        // status, and the counts of all theirs
+        const counts = {};
+        const rows = [];
+        for (const r of db.prepare('SELECT * FROM whatsapp_form_submissions ORDER BY id DESC').iterate()) {
+            if (!visible(r)) continue;
+            counts[r.status] = (counts[r.status] || 0) + 1;
+            if (rows.length < 200 && (!status || r.status === status)) rows.push(r);
+        }
+        return { submissions: rows.map((s) => view(db, s)), statuses: STATUSES, counts };
+    }
     const rows = status
         ? db.prepare('SELECT * FROM whatsapp_form_submissions WHERE status = ? ORDER BY id DESC LIMIT 200').all(status)
         : db.prepare('SELECT * FROM whatsapp_form_submissions ORDER BY id DESC LIMIT 200').all();
