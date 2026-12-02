@@ -18,6 +18,7 @@
    ============================================================= */
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 // Loaded when a backup is made or read, not at start (it is the heaviest library)
 let excel = null;
 const xl = () => (excel = excel || require('exceljs'));
@@ -87,7 +88,10 @@ const NOT_EXPORTED = {
 const columnsOf = (db, table) => db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
 const exportedColumns = (db, table) => columnsOf(db, table).filter((c) => !(NOT_EXPORTED[table] && NOT_EXPORTED[table].has(c)));
 
-async function exportWorkbook(db, { receipts = true } = {}) {
+/* passwords: false (the copy sent by email — audit 2026-12-01, finding 6) leaves the staff
+   password hashes out: a copy of the mailbox gives nothing to crack. Restoring such a file keeps
+   each account's current password; an account that no longer exists gets none (a reset link). */
+async function exportWorkbook(db, { receipts = true, passwords = true } = {}) {
     require('./wallets').ensureTables(db);
     const wb = new (xl().Workbook)();
     wb.creator = 'Radma pricing';
@@ -97,10 +101,11 @@ async function exportWorkbook(db, { receipts = true } = {}) {
     info.addRow(['نسخة احتياطية من قاعدة البيانات', new Date().toISOString().replace('T', ' ').slice(0, 19)]);
     info.addRow(['إصدار النظام', require('../package.json').version]);
     info.addRow(['تنبيه', 'لا تغيّر أسماء الأوراق ولا الصف الأول (أسماء الأعمدة) إذا أردت الاستعادة من هذا الملف']);
+    if (!passwords) info.addRow(['كلمات مرور الموظفين', 'غير مضمّنة في هذه النسخة — عند الاستعادة يبقى لكل حساب كلمة مروره الحالية']);
     info.getRow(1).font = { bold: true };
 
     for (const [table, label] of TABLES) {
-        const cols = exportedColumns(db, table);
+        const cols = exportedColumns(db, table).filter((c) => passwords || !(table === 'staff_users' && c === 'password_hash'));
         const rows = db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all();
         info.addRow([label, `${rows.length} سجل`]);
         const ws = wb.addWorksheet(label, { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
@@ -205,6 +210,9 @@ async function restoreWorkbook(db, buffer) {
             db.prepare('DELETE FROM staff_sessions').run(); // everyone signs in again after a restore
             const twoStep = data.staff_users
                 ? db.prepare('SELECT username, totp_secret, totp_last_step FROM staff_users WHERE totp_secret IS NOT NULL').all() : [];
+            // A file without password hashes (the emailed copy): each account keeps its current password
+            const noPasswords = Boolean(data.staff_users) && !data.staff_users.header.includes('password_hash');
+            const livePasswords = noPasswords ? db.prepare('SELECT username, password_hash FROM staff_users').all() : [];
             const webhookSecrets = data.webhooks
                 ? db.prepare('SELECT id, name, url, secret FROM webhooks WHERE secret IS NOT NULL').all() : [];
             for (const [table] of [...present].reverse()) db.prepare(`DELETE FROM ${table}`).run();
@@ -215,10 +223,16 @@ async function restoreWorkbook(db, buffer) {
             for (const [table, label] of present) {
                 const cols = exportedColumns(db, table).filter((c) => data[table].header.includes(c));
                 if (!cols.length) throw err400(`ورقة «${label}» لا تحتوي أسماء الأعمدة في الصف الأول`);
-                const insert = db.prepare(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`);
-                for (const row of data[table].rows) insert.run(...cols.map((c) => row[c] ?? null));
+                // No hashes in the file: a placeholder no password matches, replaced below by the live one
+                const fill = table === 'staff_users' && noPasswords ? ['password_hash'] : [];
+                const insert = db.prepare(`INSERT INTO ${table} (${[...cols, ...fill].join(', ')}) VALUES (${[...cols, ...fill].map(() => '?').join(', ')})`);
+                for (const row of data[table].rows) {
+                    insert.run(...cols.map((c) => row[c] ?? null), ...fill.map(() => require('./staff').hashPassword(crypto.randomBytes(24).toString('hex'))));
+                }
                 counts[table] = data[table].rows.length;
             }
+            const keepPassword = db.prepare('UPDATE staff_users SET password_hash = ? WHERE username = ?');
+            for (const u of livePasswords) keepPassword.run(u.password_hash, u.username);
             // Give assigned leads from an old backup one baseline event so the dashboard can
             // still show who currently owns them. Newer backups restore the complete history.
             if (data.leads && !data.lead_assignments) {
