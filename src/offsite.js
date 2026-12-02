@@ -7,12 +7,16 @@
      BACKUP_EMAIL_TO (one or more addresses, comma separated), SMTP_FROM (optional)
    e.g. a Hostinger mailbox: smtp.hostinger.com, port 465.
    - The connection is always encrypted (TLS); the certificate is checked.
-   - The file has customer data and staff password hashes (never passwords,
-     two-step secrets or environment secrets): send it to a private mailbox.
+   - The file has customer data — never passwords or their hashes, two-step
+     secrets or environment secrets: send it to a private mailbox.
+   - With BACKUP_ENCRYPTION_KEY (20+ characters) the file is encrypted
+     (AES-256-GCM, src/backup-crypto.js): «.xlsx.enc». Restore it from the panel
+     as is, or decrypt it with scripts/decrypt-backup.js.
    - Every attempt is logged (offsite_backups) and shown in the admin panel;
      a failed send is retried every hour, and the system status warns.
    ============================================================= */
 const backup = require('./backup');
+const backupCrypto = require('./backup-crypto');
 const mailer = require('./mailer');
 const alerts = require('./alerts');
 
@@ -37,14 +41,17 @@ async function sendBackup(db, { reason = 'daily' } = {}) {
         return { ok: false, error: 'الإرسال بالبريد غير مضبوط — أضف SMTP_HOST وSMTP_USER وSMTP_PASS وBACKUP_EMAIL_TO في متغيرات البيئة' };
     }
     const date = new Date().toISOString().slice(0, 10);
-    const file = `radma-backup-${date}.xlsx`;
+    const key = backupCrypto.keyFromEnv();
+    const file = `radma-backup-${date}.xlsx${key ? '.enc' : ''}`;
     let bytes = null;
     try {
-        let content = await backup.exportWorkbook(db);
+        // Never the staff password hashes in a copy that leaves the server
+        let content = await backup.exportWorkbook(db, { passwords: false });
         // Too big for the mail server with the receipt photos → send it without them
         // (they stay in the daily backups on the server)
         let noPhotos = false;
-        if (content.length > MAX_BYTES) { content = await backup.exportWorkbook(db, { receipts: false }); noPhotos = true; }
+        if (content.length > MAX_BYTES) { content = await backup.exportWorkbook(db, { receipts: false, passwords: false }); noPhotos = true; }
+        if (key) content = backupCrypto.encrypt(content, key);
         bytes = content.length;
         if (bytes > MAX_BYTES) throw new Error(`حجم النسخة ${(bytes / 1048576).toFixed(1)} MB أكبر من حد البريد (20 MB)`);
         const settings = require('./db').getSettings(db);
@@ -56,16 +63,17 @@ async function sendBackup(db, { reason = 'daily' } = {}) {
             to: c.to.join(', '),
             subject: `نسخة احتياطية — ${settings.company_name || 'نظام التسعير'} — ${date}`,
             text: [
-                'نسخة احتياطية تلقائية من نظام التسعير (ملف Excel مرفق).',
+                key ? 'نسخة احتياطية تلقائية من نظام التسعير (ملف Excel مشفّر مرفق — .xlsx.enc).' : 'نسخة احتياطية تلقائية من نظام التسعير (ملف Excel مرفق).',
                 '',
                 'للاستعادة: لوحة الإدارة ← الإعدادات ← النسخ الاحتياطي ← «استعادة من ملف…».',
-                'الملف حساس: فيه بيانات العملاء وتجزئات كلمات مرور الموظفين — لا تعِد إرساله لأحد.',
+                ...(key ? ['الملف مشفّر بعبارة BACKUP_ENCRYPTION_KEY: يُستعاد من اللوحة كما هو، أو يُفك على جهازك بالأمر: node scripts/decrypt-backup.js <الملف>'] : []),
+                'الملف حساس: فيه بيانات العملاء (دون كلمات مرور الموظفين) — لا تعِد إرساله لأحد.',
                 '',
                 'محتوى النسخة:',
                 counts,
                 ...(noPhotos ? ['', 'تنبيه: صور إيصالات العهدة لم تُرفق لأن حجمها كبير على البريد — هي محفوظة في النسخ اليومية على الخادم.'] : [])
             ].join('\n'),
-            attachments: [{ filename: file, content, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }]
+            attachments: [{ filename: file, content, contentType: key ? 'application/octet-stream' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }]
         });
         logAttempt(db, { file, bytes, ok: true, reason });
         alerts.ok(db, 'backup_offsite');
@@ -86,6 +94,7 @@ function status(db) {
     const lastOk = db.prepare('SELECT * FROM offsite_backups WHERE ok = 1 ORDER BY id DESC LIMIT 1').get() || null;
     return {
         configured: isConfigured(c),
+        encrypted: Boolean(backupCrypto.keyFromEnv()),
         host: c.host || null, port: c.port, to: c.to,
         last: last && { at: last.at, ok: Boolean(last.ok), error: last.error, file: last.file, bytes: last.bytes, reason: last.reason },
         last_ok_at: lastOk ? lastOk.at : null,
@@ -103,6 +112,13 @@ function warning(db) {
     const age = s.last_ok_at ? Date.now() - Date.parse(s.last_ok_at.replace(' ', 'T') + 'Z') : Infinity;
     if (s.last && !s.last.ok && age > 2 * DAY_MS) {
         return { level: 'danger', text: `تعذر إرسال النسخة الاحتياطية بالبريد منذ أكثر من يومين: ${s.last.error}` };
+    }
+    // The copy leaves the server: encrypted only with a passphrase (audit 2026-12-01, finding 6)
+    if (backupCrypto.keyTooShort()) {
+        return { level: 'danger', text: `BACKUP_ENCRYPTION_KEY أقصر من ${backupCrypto.MIN_KEY} حرفاً فلم يُستخدم: النسخة المرسلة بالبريد غير مشفّرة. اجعلها عبارة طويلة.` };
+    }
+    if (!backupCrypto.keyFromEnv()) {
+        return { level: 'warning', text: 'النسخة المرسلة بالبريد غير مشفّرة: من يصل إلى صندوق البريد يقرأ بيانات العملاء. أضف BACKUP_ENCRYPTION_KEY (عبارة من 20 حرفاً على الأقل) واحفظها في مكان آمن خارج الخادم أيضاً.' };
     }
     return null;
 }

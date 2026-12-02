@@ -6,6 +6,11 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.68.0', date: '2026-12-02',
+        ar: ['أمان: النسخة الاحتياطية المرسلة بالبريد لم تعد تحتوي كلمات مرور الموظفين ولا تجزئاتها — عند استعادتها يبقى لكل حساب كلمة مروره الحالية', 'أمان: مع المتغير BACKUP_ENCRYPTION_KEY تُرسل النسخة مشفّرة (.xlsx.enc)، وتُستعاد من «استعادة من ملف…» كما هي'],
+        en: ['Security: the backup copy sent by email no longer holds staff passwords or their hashes — restoring it keeps each account\'s current password', 'Security: with BACKUP_ENCRYPTION_KEY the copy is sent encrypted (.xlsx.enc) and restores from «Restore from file…» as is']
+    },
+    {
         version: '3.67.0', date: '2026-12-02',
         ar: ['حدود يومية لما يستطيع زوار الموقع تشغيله: ردود المساعد الذكي في الموقع (300 يومياً، و40 لكل محادثة) وتنبيهات واتساب للمبيعات من الحاسبات والمحادثة (60 يومياً) — يغيّرها المدير من «الربط» ← «المساعد الذكي في الموقع»، و0 = بلا حد', 'فوق الحد تبقى رسائل الزوار وعروض الأسعار والطلبات محفوظة، ويصل المدير تنبيه عطل بالبريد'],
         en: ['Daily limits on what website visitors can trigger: AI assistant replies on the website (300 a day, 40 per chat) and WhatsApp alerts to sales from the calculators and the chat (60 a day) — the manager changes them in «Integrations» → «Website AI assistant»; 0 = no limit', 'Above a limit, visitors\' messages, quotes and requests are still kept, and the manager gets a fault alert by email']
