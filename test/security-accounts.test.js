@@ -37,8 +37,11 @@ const secretOf = (db, username) => db.prepare('SELECT totp_secret FROM staff_use
 const codeNow = (secret, offsetSteps = 0) => totp.codeAt(secret, totp.currentStep() + offsetSteps);
 
 /* Sets up two-step sign-in through the API, as the panel does; returns the secret */
-async function enroll(call, token) {
-    const setup = await call('POST', '/api/admin/me/2fa/setup', {}, token);
+async function enroll(call, token, password) {
+    // The password first: a session alone is not enough
+    assert.equal((await call('POST', '/api/admin/me/2fa/setup', {}, token)).status, 400);
+    assert.equal((await call('POST', '/api/admin/me/2fa/setup', { password: 'not-the-password' }, token)).status, 400);
+    const setup = await call('POST', '/api/admin/me/2fa/setup', { password }, token);
     assert.equal(setup.status, 200, JSON.stringify(setup.body));
     assert.match(setup.body.uri, /^otpauth:\/\/totp\/Radma:/);
     assert.match(setup.body.qr_svg, /^<svg/);
@@ -79,7 +82,7 @@ test('an employee turns on two-step sign-in; then the password alone is not enou
     assert.equal(first.status, 200);
     assert.equal(first.body.user.totp_enabled, false);
     const other = (await login('salem', 'salem-pass-1')).body.token; // another device
-    const secret = await enroll(call, first.body.token);
+    const secret = await enroll(call, first.body.token, 'salem-pass-1');
     assert.equal((await call('GET', '/api/admin/me', null, first.body.token)).status, 200, 'this device stays signed in');
     assert.equal((await call('GET', '/api/admin/me', null, other)).status, 401, 'other devices sign out');
 
@@ -133,7 +136,7 @@ test('a manager account must set up two-step sign-in before using the panel', as
         assert.equal(res.body.need_2fa_setup, true, url);
     }
     assert.equal((await call('POST', '/api/admin/me/2fa/disable', { password: 'boss-pass-12' }, token)).status, 403);
-    await enroll(call, token);
+    await enroll(call, token, 'boss-pass-12');
     assert.equal((await call('GET', '/api/admin/dashboard', null, token)).status, 200);
     assert.equal((await call('GET', '/api/admin/users', null, token)).status, 200);
     const off = await call('POST', '/api/admin/me/2fa/disable', { password: 'boss-pass-12' }, token);
@@ -146,7 +149,7 @@ test('a manager resets the two-step sign-in of an employee who lost their phone'
     const { db, call, login } = await start(t);
     const u = staff.create(db, { username: 'khalid', display_name: 'خالد', password: 'khalid-pass-1', permissions: ['leads'] });
     const token = (await login('khalid', 'khalid-pass-1')).body.token;
-    await enroll(call, token);
+    await enroll(call, token, 'khalid-pass-1');
     assert.equal((await call('GET', '/api/admin/users')).body.users[0].totp_enabled, true);
     const r = await call('PUT', `/api/admin/users/${u.id}`, { reset_2fa: true });
     assert.equal(r.status, 200);
@@ -165,7 +168,7 @@ test('ADMIN_TOKEN_LOGIN=off stops the general manager password, only once a two-
     assert.match(warn, /ADMIN_TOKEN_LOGIN=off لم يُطبَّق/);
 
     staff.create(db, { username: 'boss', display_name: 'أحمد', password: 'boss-pass-12', role: 'manager' });
-    await enroll(call, (await login('boss', 'boss-pass-12')).body.token);
+    await enroll(call, (await login('boss', 'boss-pass-12')).body.token, 'boss-pass-12');
     const refused = await call('GET', '/api/admin/me');
     assert.equal(refused.status, 401);
     assert.match(refused.body.error, /موقوف/);
@@ -333,4 +336,70 @@ test('the daily backup is emailed as an Excel file; failures are logged and show
     const token = (await login('salem', 'salem-pass-1')).body.token;
     assert.equal((await call('GET', '/api/admin/offsite-backup', null, token)).status, 403);
     assert.equal((await call('POST', '/api/admin/offsite-backup', {}, token)).status, 403);
+});
+
+/* ------------------------------ Audit 2026-12-01: sessions and wrong attempts ------------------------------ */
+
+test('a stolen session cannot move two-step sign-in to another phone without the password', async (t) => {
+    const { db, call, login } = await start(t);
+    staff.create(db, { username: 'salem', display_name: 'سالم', password: 'salem-pass-1', permissions: ['leads'] });
+    const token = (await login('salem', 'salem-pass-1')).body.token;
+    const secret = await enroll(call, token, 'salem-pass-1');
+    // Someone holding only the session tries to set up their own phone
+    const thief = await call('POST', '/api/admin/me/2fa/setup', { password: 'guess-1234' }, token);
+    assert.equal(thief.status, 400);
+    assert.match(thief.body.error, /كلمة المرور غير صحيحة/);
+    const row = db.prepare("SELECT totp_secret, totp_pending FROM staff_users WHERE username = 'salem'").get();
+    assert.equal(row.totp_pending, null, 'nothing waits to be confirmed');
+    assert.equal(row.totp_secret, secret, 'the phone stays the same');
+    assert.equal((await call('POST', '/api/admin/me/2fa/enable', { code: '123456' }, token)).status, 400);
+    // The owner, with the password, can still move it to a new phone
+    assert.equal((await call('POST', '/api/admin/me/2fa/setup', { password: 'salem-pass-1' }, token)).status, 200);
+});
+
+test('a working account does not clear the wrong attempts of its address', async (t) => {
+    const { db, call, login } = await start(t);
+    staff.create(db, { username: 'tech', display_name: 'فني', password: 'tech-pass-12', role: 'technician' });
+    staff.create(db, { username: 'boss', display_name: 'أحمد', password: 'boss-pass-12', role: 'manager' });
+    const own = (await login('tech', 'tech-pass-12')).body.token;
+    // Guesses at the general manager's password, with the account's own session in between
+    for (let i = 0; i < 9; i++) assert.equal((await call('GET', '/api/admin/me', null, 'guess-' + i)).status, 401);
+    assert.equal((await call('GET', '/api/admin/me', null, own)).status, 200);
+    assert.equal((await call('GET', '/api/admin/me', null, 'guess-9')).status, 401);
+    assert.equal((await call('GET', '/api/admin/me', null, 'guess-10')).status, 429, 'ten guesses: the address waits');
+    assert.equal((await login('boss', 'boss-pass-12')).status, 429, 'the sign-in page too');
+});
+
+test('sign-in: a correct password does not reset the wrong ones from the same address', async (t) => {
+    const { db, login } = await start(t);
+    staff.create(db, { username: 'tech', display_name: 'فني', password: 'tech-pass-12', role: 'technician' });
+    staff.create(db, { username: 'boss', display_name: 'أحمد', password: 'boss-pass-12', role: 'manager' });
+    for (let i = 0; i < 9; i++) assert.equal((await login('boss', 'guess-pass-' + i)).status, 401);
+    assert.equal((await login('tech', 'tech-pass-12')).status, 200);
+    assert.equal((await login('boss', 'guess-pass-9')).status, 401);
+    assert.equal((await login('boss', 'boss-pass-12')).status, 429);
+});
+
+test('ended sessions in open tabs do not lock the office out', async (t) => {
+    const { db, call, login } = await start(t);
+    staff.create(db, { username: 'salem', display_name: 'سالم', password: 'salem-pass-1', permissions: ['leads'] });
+    const crypto = require('node:crypto');
+    for (let i = 0; i < 15; i++) {
+        const ended = crypto.randomBytes(32).toString('base64url'); // the shape of a session token
+        const r = await call('GET', '/api/admin/me', null, ended);
+        assert.equal(r.status, 401);
+        assert.equal(r.body.session_ended, true);
+    }
+    assert.equal((await login('salem', 'salem-pass-1')).status, 200);
+    assert.equal((await call('GET', '/api/admin/me')).status, 200);
+});
+
+test('guesses shaped like a session still count when ADMIN_TOKEN has that shape', async (t) => {
+    const crypto = require('node:crypto');
+    const shaped = crypto.randomBytes(32).toString('base64url');
+    process.env.ADMIN_TOKEN = shaped;
+    t.after(() => { process.env.ADMIN_TOKEN = OWNER; });
+    const { call } = await start(t);
+    for (let i = 0; i < 10; i++) assert.equal((await call('GET', '/api/admin/me', null, crypto.randomBytes(32).toString('base64url'))).status, 401);
+    assert.equal((await call('GET', '/api/admin/me', null, crypto.randomBytes(32).toString('base64url'))).status, 429, 'ten guesses: the address waits');
 });
