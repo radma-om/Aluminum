@@ -414,5 +414,5 @@ const seesCustomer = (db, user, customer) => seesPhones(db, user, [customer && c
 module.exports = {
     setup2fa, enable2fa, disable2fa, SETUP_2FA_PATHS, sha256, requestReset, resetPassword, RESET_MINUTES,
     SECTIONS, ROLES, SCOPES, OWNER, hashPassword, checkPassword, list, create, update, remove, changeOwnPassword,
-    login, fromToken, logout, can, sectionsFor, allowedSettings, allowedRegionFields, seesLead, seesQuote, seesCustomer
+    login, fromToken, logout, can, sectionsFor, allowedSettings, allowedRegionFields, seesLead, seesQuote, seesCustomer, seesPhones
 };

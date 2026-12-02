@@ -201,7 +201,9 @@ async function svLookup() {
     if (phone.length < 8) { $id('svKnown').textContent = ''; return; }
     try {
         const r = await api('GET', '/api/admin/work-orders/customer-lookup?phone=' + encodeURIComponent(phone));
-        if (r.found) {
+        if (r.found && r.other_employee) {
+            $id('svKnown').textContent = 'هذا العميل لدى موظف آخر — اطلب من المدير أو من الموظف المسؤول فتح الزيارة';
+        } else if (r.found) {
             $id('svKnown').textContent = '✓ عميل موجود في السجل';
             if (!$id('svName').value) $id('svName').value = r.name || '';
             if (!$id('svCity').value) $id('svCity').value = r.city || '';

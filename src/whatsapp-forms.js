@@ -307,8 +307,16 @@ function get(db, id, opts) {
     return view(db, s, opts);
 }
 
-function list(db, { status = '' } = {}) {
+/* visible(row): an employee limited to their own customers sees only theirs (the counts too) */
+function list(db, { status = '', visible = null } = {}) {
     ensureTable(db);
+    if (visible) {
+        const mine = db.prepare('SELECT * FROM whatsapp_form_submissions ORDER BY id DESC LIMIT 2000').all().filter(visible);
+        const counts = {};
+        for (const r of mine) counts[r.status] = (counts[r.status] || 0) + 1;
+        const rows = mine.filter((r) => !status || r.status === status).slice(0, 200);
+        return { submissions: rows.map((s) => view(db, s)), statuses: STATUSES, counts };
+    }
     const rows = status
         ? db.prepare('SELECT * FROM whatsapp_form_submissions WHERE status = ? ORDER BY id DESC LIMIT 200').all(status)
         : db.prepare('SELECT * FROM whatsapp_form_submissions ORDER BY id DESC LIMIT 200').all();

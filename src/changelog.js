@@ -6,6 +6,11 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.66.2', date: '2026-12-02',
+        ar: ['أمان: الموظف المحدد بـ«عملائي فقط» يرى طلبات نموذج واتساب لعملائه فقط (القائمة والتفاصيل والحالة وإعادة المعالجة)', 'أمان: في «زيارة خدمة» يظهر عميل موظف آخر بأنه «لدى موظف آخر» دون بياناته، ولا تُفتح له زيارة إلا من المدير أو الموظف المسؤول أو الفني في الموقع'],
+        en: ['Security: an employee limited to «own customers» sees only their customers\' WhatsApp form requests (list, details, status and reprocess)', 'Security: in «Service visit» another employee\'s customer shows as «with another employee» without their details, and only a manager, the employee in charge or the technician on site opens a visit for them']
+    },
+    {
         version: '3.66.1', date: '2026-12-02',
         ar: ['أمان: عرض رمز QR للتحقق بخطوتين (التفعيل أو النقل إلى جوال جديد) يطلب كلمة مرور الحساب أولاً', 'أمان: الدخول الناجح لم يعد يمسح المحاولات الخاطئة من نفس العنوان، وجلسة منتهية في تبويب مفتوح لا تُحسب محاولة خاطئة'],
         en: ['Security: showing the QR code for two-step sign-in (turning it on or moving it to a new phone) asks for the account password first', 'Security: a successful sign-in no longer clears the wrong attempts from the same address, and an ended session in an open tab no longer counts as a wrong attempt']
