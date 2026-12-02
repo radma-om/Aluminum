@@ -393,3 +393,13 @@ test('ended sessions in open tabs do not lock the office out', async (t) => {
     assert.equal((await login('salem', 'salem-pass-1')).status, 200);
     assert.equal((await call('GET', '/api/admin/me')).status, 200);
 });
+
+test('guesses shaped like a session still count when ADMIN_TOKEN has that shape', async (t) => {
+    const crypto = require('node:crypto');
+    const shaped = crypto.randomBytes(32).toString('base64url');
+    process.env.ADMIN_TOKEN = shaped;
+    t.after(() => { process.env.ADMIN_TOKEN = OWNER; });
+    const { call } = await start(t);
+    for (let i = 0; i < 10; i++) assert.equal((await call('GET', '/api/admin/me', null, crypto.randomBytes(32).toString('base64url'))).status, 401);
+    assert.equal((await call('GET', '/api/admin/me', null, crypto.randomBytes(32).toString('base64url'))).status, 429, 'ten guesses: the address waits');
+});
