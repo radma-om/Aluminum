@@ -1075,7 +1075,9 @@ function createApp(db, { agentClient } = {}) {
     });
     admin.get('/users', (req, res) => res.json({
         users: staff.list(db), sections: staff.SECTIONS, roles: staff.ROLES, scopes: staff.SCOPES,
-        names: getSettings(db).staff_members || []
+        names: getSettings(db).staff_members || [],
+        // The general discount limit, for accounts with none of their own (src/staffquotes.js limitFor)
+        discount_default: Number(getSettings(db).staff_max_discount_percent ?? 10)
     }));
     admin.post('/users', (req, res) => res.status(201).json(staff.create(db, req.body || {})));
     admin.put('/users/:id', (req, res) => res.json(staff.update(db, req.params.id, req.body || {})));

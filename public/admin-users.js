@@ -4,13 +4,14 @@
    Uses api(), $id(), esc(), setStatus() and ME from admin.js.
    ============================================================= */
 
-let usersData = { users: [], sections: {}, roles: {}, scopes: {}, names: [] };
+let usersData = { users: [], sections: {}, roles: {}, scopes: {}, names: [], discount_default: 10 };
 
 async function loadUsers() {
     usersData = await api('GET', '/api/admin/users');
     $id('uPerms').innerHTML = Object.entries(usersData.sections).map(([k, label]) =>
         `<label class="perm"><input type="checkbox" value="${esc(k)}"> ${esc(label)}</label>`).join('');
     $id('staffInput').value = usersData.names.join('، ');
+    $id('discDefault').value = usersData.discount_default ?? '';
     renderUsers();
     if (!$id('uId').value) resetUserForm();
 }
@@ -26,6 +27,7 @@ function renderUsers() {
             <td data-label="الأقسام" class="perm-badges">${u.role === 'manager' ? '<span class="pill">كل الأقسام</span>'
                 : u.permissions.map((p) => `<span class="pill">${esc(usersData.sections[p] || p)}</span>`).join(' ')}</td>
             <td data-label="متابعة العملاء">${u.permissions.includes('leads') ? esc(u.leads_scope === 'mine' ? 'عملاؤه فقط' : 'كل العملاء') : '—'}</td>
+            <td data-label="حد الخصم">${discountCell(u)}</td>
             <td data-label="التحقق بخطوتين">${u.totp_enabled ? '<span class="badge on">مفعّل</span>' : u.role === 'manager' ? '<span class="badge lme">يُطلب عند الدخول</span>' : '<span class="badge">غير مفعّل</span>'}</td>
             <td data-label="الحالة">${u.active ? '<span class="badge on">مفعّل</span>' : '<span class="badge">موقوف</span>'}</td>
             <td data-label="آخر دخول"><small>${u.last_login_at ? esc(new Date(u.last_login_at.replace(' ', 'T') + 'Z').toLocaleString(APP_LOCALE, { dateStyle: 'medium', timeStyle: 'short' })) : 'لم يدخل بعد'}</small></td>
@@ -34,6 +36,27 @@ function renderUsers() {
                 <button class="btn btn-outline btn-sm" onclick="deleteUser(${u.id})">حذف</button>
             </td>
         </tr>`).join('');
+}
+
+/* The discount an account may give: its own, else the general one; managers have none; technicians do not quote */
+function discountCell(u) {
+    if (u.role === 'manager') return '<span class="pill">بلا حد</span>';
+    if (u.role === 'technician') return '—';
+    if (u.max_discount_percent !== null && u.max_discount_percent !== undefined) return `<strong>${esc(u.max_discount_percent)}%</strong>`;
+    return `${esc(usersData.discount_default)}% <small class="status-text">(العام)</small>`;
+}
+
+async function saveDiscountDefault() {
+    const v = $id('discDefault').value.trim();
+    if (v === '' || !(Number(v) >= 0 && Number(v) <= 100)) return setStatus('discDefaultStatus', 'اكتب نسبة من 0 إلى 100', 'err');
+    try {
+        const s = await api('PUT', '/api/admin/settings', { staff_max_discount_percent: Number(v) });
+        usersData.discount_default = s.staff_max_discount_percent;
+        renderUsers();
+        setStatus('discDefaultStatus', 'تم الحفظ ✓', 'ok');
+    } catch (err) {
+        setStatus('discDefaultStatus', err.message, 'err');
+    }
 }
 
 function resetUserForm() {
