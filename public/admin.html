@@ -1045,10 +1045,17 @@
                 <div class="card-title"><span class="icon"><i class="fas fa-user-shield"></i></span> حسابات الموظفين وصلاحياتهم</div>
                 <p class="status-text" style="margin:0 0 12px">كل موظف يدخل باسم المستخدم وكلمة المرور الخاصة به، ويرى فقط الأقسام المختارة له، ويُكتب اسمه تلقائياً على تقارير المتابعة والرسائل. «المدير» يرى كل شيء ويدير الحسابات، والتحقق بخطوتين إلزامي له. المدير العام يدخل بكلمة مرور الإدارة (ADMIN_TOKEN)، ويُنصح أن ينشئ لنفسه حساب «مدير» ويجعل ADMIN_TOKEN للطوارئ فقط.</p>
                 <div class="table-wrapper"><table class="stack-table">
-                    <thead><tr><th>الموظف</th><th>اسم المستخدم</th><th>الدور</th><th>الأقسام</th><th>متابعة العملاء</th><th>التحقق بخطوتين</th><th>الحالة</th><th>آخر دخول</th><th></th></tr></thead>
+                    <thead><tr><th>الموظف</th><th>اسم المستخدم</th><th>الدور</th><th>الأقسام</th><th>متابعة العملاء</th><th>حد الخصم</th><th>التحقق بخطوتين</th><th>الحالة</th><th>آخر دخول</th><th></th></tr></thead>
                     <tbody id="usersBody"></tbody>
                 </table></div>
                 <div id="usersEmpty" class="empty-message" hidden>لا توجد حسابات موظفين بعد — أضف أول موظف من النموذج أدناه.</div>
+                <div class="filter-row" style="margin-top:12px; align-items:center">
+                    <label for="discDefault" style="font-weight:600">حد الخصم العام للموظفين <span class="unit">(%)</span></label>
+                    <input type="number" id="discDefault" min="0" max="100" step="0.5" style="width:90px">
+                    <button class="btn btn-outline btn-sm" type="button" onclick="saveDiscountDefault()">حفظ</button>
+                    <span class="status-text">— يُطبَّق على كل موظف أو مسوّق ليس له حد خاص. لحد خاص: «تعديل» ← «أقصى خصم يعطيه». المدير بلا حد.</span>
+                    <span class="status-text" id="discDefaultStatus"></span>
+                </div>
             </div>
 
             <div class="card" id="userFormCard">

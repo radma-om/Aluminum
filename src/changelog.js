@@ -6,6 +6,11 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.69.1', date: '2026-12-03',
+        ar: ['«المستخدمون والصلاحيات»: عمود «حد الخصم» يعرض حد كل موظف (حده الخاص أو العام)', 'خانة «حد الخصم العام للموظفين» في نفس الصفحة: يغيّرها المدير بدل 10% — والحد الخاص لكل موظف من «تعديل» ← «أقصى خصم يعطيه»'],
+        en: ['«Users and permissions»: a «Discount limit» column shows each employee\'s limit (their own or the general one)', 'A «General discount limit for staff» field on the same page: the manager changes it from 10% — each employee\'s own limit stays in «Edit» → «Maximum discount»']
+    },
+    {
         version: '3.69.0', date: '2026-12-02',
         ar: ['أمان: رمز «تأكيد الجوال» في الحاسبات صار من 6 أرقام بدل 4', 'أمان: 10 رموز في اليوم كحد أقصى لكل رقم، وحد يومي لكل الرموز معاً (200، يغيّره المدير من «الربط» ← «الحدود اليومية»)'],
         en: ['Security: the calculators\' «confirm your mobile» code is now 6 digits instead of 4', 'Security: at most 10 codes a day per number, and a daily cap on all codes together (200, set by the manager in «Integrations» → «Daily limits»)']
