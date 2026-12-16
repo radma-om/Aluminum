@@ -88,3 +88,15 @@ test('«تعديل البنود» keeps the required total: the discount follows
     assert.equal(edited.body.details.quote_discount.type, 'total');
     assert.equal(edited.body.details.quote_discount.amount, 20.1);
 });
+
+test('a required total equal to the price (no discount yet) is kept, and a later edit still aims at it', async (t) => {
+    const { call } = await start(t);
+    const made = (await call('POST', '/api/admin/quotes', quote({ type: 'total', value: 560.6 }))).body;
+    assert.equal(made.total, 560.6);
+    assert.deepEqual(made.details.quote_discount, { type: 'total', value: 560.6, amount: 0 });
+    const edited = await call('PUT', `/api/admin/quotes/${made.id}`, quote(made.details.quote_discount, {
+        items: [{ name: 'بوابة رول شتر', unit: 'piece', quantity: 1, unit_price: 533.9 }, { name: 'ريموت إضافي', unit: 'piece', quantity: 1, unit_price: 10 }]
+    }));
+    assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    assert.equal(edited.body.total, 560.6);
+});

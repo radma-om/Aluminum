@@ -222,7 +222,8 @@ function price(db, input, settings) {
             ...(promoAmount ? { promo_label: promoUsed.label, promo_percent: promoUsed.percent, promo_amount: promoAmount } : {}),
             ...(giftAmount ? { gift_name: giftUsed.name, gift_amount: giftAmount } : {}),
             lines_discount: roundMoney(afterPromo - linesTotal),
-            quote_discount: quoteDiscount.amount ? quoteDiscount : null,
+            // A required total is kept even at a zero discount, so a later edit of the lines still aims at it
+            quote_discount: quoteDiscount.amount || quoteDiscount.type === 'total' ? quoteDiscount : null,
             discount_total: roundMoney(grossSubtotal - subtotal),
             staff_discount: staffDiscount,
             // The employee's own discount, from the price after the promotion: this is what the limit checks
