@@ -6,6 +6,11 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.71.0', date: '2026-12-16',
+        ar: ['إصدار الفاتورة: خانة «الإجمالي النهائي شامل الضريبة» — اكتب المبلغ الذي يدفعه العميل (مثلاً 550.000 بدل 560.600) فيُحسب الخصم على إجمالي الفاتورة تلقائياً، مع سطر يعرض قبل الإصدار المبلغ قبل الضريبة والضريبة ومقدار الخصم', 'حد خصم الموظف يُطبَّق عليها، وإن لم يُوصل إلى المبلغ بالضبط (تقريب 100 بيسة) يقترح النظام أقرب مبلغين'],
+        en: ['Issuing an invoice: a «Final total including VAT» field — type what the customer pays (e.g. 550.000 instead of 560.600) and the discount on the invoice total is worked out, with a line showing the amount before VAT, the VAT and the discount before issuing', 'The employee\'s discount limit applies; when a total cannot be reached exactly (100-baisa rounding), the two nearest are suggested']
+    },
+    {
         version: '3.70.0', date: '2026-12-16',
         ar: ['إلغاء عرض السعر: من نافذة العرض ← «إلغاء العرض» مع سبب — للموظف الذي أعدّه أو للمدير. يبقى في القائمة «ملغى»، ولا يُحسب في الإحصاءات، وصفحته للعميل تقول إنه لم يعد متاحاً', 'لا يُلغى عرض له فاتورة (ألغِ الفاتورة أولاً)، وفلتر «ملغى» في قائمة العروض'],
         en: ['Cancel a quote: from the quote window → «Cancel the quote» with a reason — by the employee who made it or a manager. It stays listed as «Cancelled», leaves the statistics, and its customer page says it is no longer available', 'A quote with an invoice is not cancelled (cancel the invoice first); a «Cancelled» filter in the quotes list']

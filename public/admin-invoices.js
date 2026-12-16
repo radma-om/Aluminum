@@ -69,11 +69,14 @@ async function newInvoice(quoteId) {
         + `(قبل الضريبة ${money2(invQuote.subtotal)}${range ? ' – ' + money2(invQuote.details.range.subtotal_to) : ''})`
         + (invQuote.expired ? '<br><span style="color:#a93226">⚠️ صلاحية هذا العرض انتهت — تأكد أن السعر ما زال صحيحاً.</span>' : '');
     $id('invFinalLabel').innerHTML = range
-        ? 'المبلغ النهائي قبل الضريبة <span class="unit" style="color:#a93226">(مطلوب: سعر العرض نطاق)</span>'
-        : 'المبلغ النهائي قبل الضريبة <span class="unit">(اختياري — للخصم)</span>';
-    $id('invFinal').required = Boolean(range);
+        ? 'أو المبلغ النهائي قبل الضريبة <span class="unit" style="color:#a93226">(مطلوب أحدهما: سعر العرض نطاق)</span>'
+        : 'أو المبلغ النهائي قبل الضريبة <span class="unit">(اختياري — للخصم)</span>';
+    $id('invFinalTotalLabel').innerHTML = range
+        ? 'الإجمالي النهائي شامل الضريبة <span class="unit" style="color:#a93226">(مطلوب أحدهما: سعر العرض نطاق)</span>'
+        : 'الإجمالي النهائي شامل الضريبة <span class="unit">(اختياري — للخصم على إجمالي الفاتورة)</span>';
     $id('invIssue').value = todayLocal();
-    for (const id of ['invDue', 'invFinal', 'invAddress', 'invNotes', 'invDeposit', 'invAskValue']) $id(id).value = '';
+    for (const id of ['invDue', 'invFinal', 'invFinalTotal', 'invAddress', 'invNotes', 'invDeposit', 'invAskValue']) $id(id).value = '';
+    $id('invFinalPreview').textContent = '';
     $id('invAskType').value = '';
     $id('invAskValue').disabled = true;
     invAskPreview();
@@ -82,12 +85,47 @@ async function newInvoice(quoteId) {
     $id('invNewSheet').hidden = false;
 }
 
+/* The final amount: with VAT (the discount on the invoice's total) or before it — one or the other.
+   The preview does the server's sums: money to the nearest 100 baisa, VAT from the amount before it. */
+function invFinalChanged(which) {
+    if (which === 'total' && $id('invFinalTotal').value !== '') $id('invFinal').value = '';
+    if (which === 'subtotal' && $id('invFinal').value !== '') $id('invFinalTotal').value = '';
+    const out = $id('invFinalPreview');
+    out.style.color = '';
+    if (!invQuote) return;
+    const r = (n) => Math.round((Number(n) + (Number(n) >= 0 ? 1 : -1) * 1e-9) * 10) / 10;
+    const p = Number(invQuote.vat_percent) || 0;
+    const totalOf = (s) => r(s + r(s * p / 100));
+    let sub = null;
+    if ($id('invFinalTotal').value !== '') {
+        const want = Number($id('invFinalTotal').value);
+        const guess = r(want / (1 + p / 100));
+        sub = [guess, r(guess - 0.1), r(guess + 0.1), r(guess - 0.2), r(guess + 0.2)].find((s) => s > 0 && totalOf(s) === r(want)) ?? null;
+        if (sub === null || r(want) !== want) {
+            out.style.color = '#a93226';
+            out.textContent = `⚠️ ${money2(want)} لا يُوصل إليه بالضبط مع الضريبة ${p}% (المبالغ لأقرب 100 بيسة) — جرّب ${money2(totalOf(r(guess - 0.1)))} أو ${money2(totalOf(r(guess + 0.1)))}`;
+            return;
+        }
+    } else if ($id('invFinal').value !== '') {
+        sub = r(Number($id('invFinal').value));
+    }
+    if (sub === null) { out.textContent = ''; return; }
+    const total = totalOf(sub);
+    const before = Number(invQuote.total);
+    const off = Math.round((before - total) * 1000) / 1000;
+    out.textContent = `الفاتورة: ${money2(sub)} قبل الضريبة + ${money2(r(sub * p / 100))} ضريبة = ${money2(total)} ر.ع`
+        + (off > 0.0005 ? ` — خصم ${money2(off)} ر.ع (${(off / before * 100).toFixed(2)}%) من ${money2(before)}` : off < -0.0005 ? ` — أعلى من العرض بـ ${money2(-off)} ر.ع` : '');
+}
+
 async function submitNewInvoice() {
     const body = {
         issue_date: $id('invIssue').value, due_date: $id('invDue').value || null,
         customer_address: $id('invAddress').value.trim(), notes: $id('invNotes').value.trim()
     };
-    if ($id('invFinal').value !== '') body.final_subtotal = Number($id('invFinal').value);
+    if ($id('invFinalTotal').value !== '') body.final_total = Number($id('invFinalTotal').value);
+    else if ($id('invFinal').value !== '') body.final_subtotal = Number($id('invFinal').value);
+    const range = invQuote.details && invQuote.details.range && invQuote.details.range.total_to != null;
+    if (range && body.final_total === undefined && body.final_subtotal === undefined) return setStatus('invNewStatus', 'سعر العرض نطاق: اكتب الإجمالي النهائي أو المبلغ قبل الضريبة', 'err');
     if (Number($id('invDeposit').value) > 0) body.deposit = { amount: Number($id('invDeposit').value), method: $id('invDepositMethod').value, note: 'دفعة عند الإصدار' };
     if ($id('invAskType').value && Number($id('invAskValue').value) > 0) body.deposit_required = { type: $id('invAskType').value, value: Number($id('invAskValue').value) };
     try {
