@@ -621,7 +621,8 @@ async function viewQuote(id) {
     const cancelled = Boolean(q.cancelled_at);
     const canEdit = d.staff_quote && !q.invoice && !cancelled && ['new', 'contacted'].includes(q.status) && canSee('quotes');
     // Cancel: the employee who made it, or a manager; not once it has an invoice (the server checks the same)
-    const canCancel = !cancelled && !q.invoice && canSee('quotes') && ME && (ME.role === 'manager' || (d.created_by && d.created_by === ME.display_name));
+    const canCancel = !cancelled && !q.invoice && canSee('quotes') && ME && (ME.role === 'manager'
+        || (d.created_by_id != null ? d.created_by_id === ME.id : Boolean(d.created_by) && d.created_by === ME.display_name));
     $id('quoteDetail').innerHTML = `
         <h3><i class="fas fa-file-invoice-dollar"></i> عرض سعر <span dir="ltr">${esc(q.ref)}</span>
             ${cancelled ? '<span class="badge" style="background:#fdecea;color:#a93226">ملغى</span>' : `<span class="badge">${esc(STATUS_NAMES[q.status] || q.status)}</span>`}

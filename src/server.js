@@ -1337,7 +1337,7 @@ function createApp(db, { agentClient } = {}) {
        30 days' already invoiced (with who issued it); only the customers this account may see */
     admin.get('/quotes/accepted', (req, res) => {
         quotePage.ensureColumns(db);
-        const rows = db.prepare(`SELECT * FROM quotes WHERE accepted_via = 'customer_page' AND accepted_at >= datetime('now', '-30 days')
+        const rows = db.prepare(`SELECT * FROM quotes WHERE accepted_via = 'customer_page' AND accepted_at >= datetime('now', '-30 days') AND cancelled_at IS NULL
                                  ORDER BY accepted_at DESC LIMIT 100`).all().filter((r) => staff.seesQuote(db, req.user, r));
         res.json(rows.map((r) => {
             const inv = invoices.activeForQuote(db, r.id);
@@ -1369,7 +1369,11 @@ function createApp(db, { agentClient } = {}) {
         const row = notCancelled(quoteFor(req, req.params.id));
         const quote = parseQuote(row);
         const who = staffName(req);
-        const own = Boolean(quote.details && quote.details.created_by) && quote.details.created_by === req.user.display_name && !req.user.owner;
+        // Its maker: by account when the quote records it (3.70.0 on); older quotes only have the name
+        const d = quote.details || {};
+        const own = !req.user.owner && (d.created_by_id != null
+            ? d.created_by_id === req.user.id
+            : Boolean(d.created_by) && d.created_by === req.user.display_name);
         if (req.user.role !== 'manager' && !own) throw httpError(403, 'يلغي العرض من أنشأه أو المدير فقط');
         if (invoices.activeForQuote(db, row.id)) throw httpError(400, 'لهذا العرض فاتورة — ألغِ الفاتورة أولاً من «الفواتير»');
         const reason = String((req.body || {}).reason || '').trim().slice(0, 300);
@@ -1472,7 +1476,8 @@ function createApp(db, { agentClient } = {}) {
     });
     // What an employee quote keeps: who, the discounts, the wilayah and each gate / kit (to edit it later)
     const staffDetails = (req, priced, region) => ({
-        staff_quote: true, created_by: staffName(req), ...priced.pricing,
+        // created_by_id: the account, stable if the name changes or two share it (who may cancel it)
+        staff_quote: true, created_by: staffName(req), created_by_id: req.user.id || null, ...priced.pricing,
         ...(region ? { region_id: region.id, region: region.name } : {}),
         ...(priced.groups.length ? { calc_groups: priced.groups } : {})
     });
@@ -1490,7 +1495,7 @@ function createApp(db, { agentClient } = {}) {
         staffquotes.checkLimit(req.user, settings, priced.pricing.discount_percent);
         const region = b.region_id ? doors.getRegion(db, b.region_id) : null;
         const { calc_groups, region_id, region: oldRegion, free_lines: oldFree, ...kept } = row.details;
-        const details = { ...kept, ...staffDetails(req, priced, region), created_by: row.details.created_by, quote_discount: priced.pricing.quote_discount, edited_by: staffName(req) };
+        const details = { ...kept, ...staffDetails(req, priced, region), created_by: row.details.created_by, created_by_id: row.details.created_by_id ?? null, quote_discount: priced.pricing.quote_discount, edited_by: staffName(req) };
         db.prepare(`UPDATE quotes SET items_json = ?, details_json = ?, subtotal = ?, vat_percent = ?, vat = ?, total = ?, notes = ? WHERE id = ?`)
             .run(JSON.stringify(priced.items), JSON.stringify(details), priced.subtotal, priced.vat_percent, priced.vat, priced.total,
                 b.notes !== undefined ? (clip(b.notes, 1000) || null) : row.notes, row.id);

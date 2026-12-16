@@ -104,3 +104,31 @@ test('a cancelled quote stays listed as «ملغى» but leaves the statistics a
     assert.ok(refs.includes(keptRef));
     assert.ok(!refs.includes(goneRef), '«تتبع» does not list it');
 });
+
+/* Review of #245: the maker is the account (not the name), and a cancelled quote leaves «وافق العميل» */
+test('the maker is the account: a namesake cannot cancel, a renamed maker still can', async (t) => {
+    const { db, call, login } = await start(t);
+    staff.create(db, { username: 'salem2', display_name: 'سالم', password: 'pass-12345', permissions: ['quotes'] });
+    const salem = await login('salem');
+    const made = await call('POST', '/api/admin/quotes', { customer_phone: '91234567', customer_name: 'خالد', items: [{ name: 'تركيب', unit: 'service', quantity: 1, unit_price: 100 }] }, salem);
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const id = made.body.id;
+    const salemId = db.prepare("SELECT id FROM staff_users WHERE username = 'salem'").get().id;
+    assert.equal(JSON.parse(db.prepare('SELECT details_json FROM quotes WHERE id = ?').get(id).details_json).created_by_id, salemId);
+
+    // Another account with the same display name: refused
+    assert.equal((await call('POST', `/api/admin/quotes/${id}/cancel`, { reason: 'مكرر' }, await login('salem2'))).status, 403);
+    // The maker, renamed since: still theirs
+    db.prepare("UPDATE staff_users SET display_name = 'سالم البلوشي' WHERE id = ?").run(salemId);
+    assert.equal((await call('POST', `/api/admin/quotes/${id}/cancel`, { reason: 'العميل ألغى الطلب' }, salem)).status, 200);
+});
+
+test('a quote the customer accepted, then cancelled, leaves «وافق العميل»', async (t) => {
+    const { db, base, call } = await start(t);
+    const q = staffQuote(db, 'سالم');
+    const key = db.prepare('SELECT access_key FROM quotes WHERE id = ?').get(q.id).access_key;
+    await fetch(`${base}/q/${key}/accept`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'confirm=1', redirect: 'manual' });
+    assert.deepEqual((await call('GET', '/api/admin/quotes/accepted')).body.map((x) => x.id), [q.id]);
+    assert.equal((await call('POST', `/api/admin/quotes/${q.id}/cancel`, { reason: 'العميل تراجع' })).status, 200);
+    assert.deepEqual((await call('GET', '/api/admin/quotes/accepted')).body, []);
+});
