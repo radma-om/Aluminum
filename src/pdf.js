@@ -232,11 +232,13 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
         ...(clean(settings.bank_account_number) ? [['رقم الحساب', clean(settings.bank_account_number)]] : []),
         ...(clean(settings.bank_iban) ? [['IBAN', clean(settings.bank_iban)]] : [])
     ];
-    const left_ = [...spec, ...company, ...(bank.length ? [['تفاصيل الحساب البنكي', ''], ...bank] : [])];
-
-    // Right column: customer; left column: door details, then the company's (two columns keep the box short)
+    // A quote: the customer on the right, the door details on the left. An invoice: the customer and the door
+    // details on the right, the company's registration and bank account on the left (two columns keep the box short)
+    const companyRows = [...company, ...(bank.length ? [['تفاصيل الحساب البنكي', ''], ...bank] : [])];
+    const right_ = inv ? [...infoRows, ...spec] : infoRows;
+    const left_ = inv ? companyRows : spec;
     const colW = (width - 20) / 2;
-    const rows = Math.max(infoRows.length, left_.length);
+    const rows = Math.max(right_.length, left_.length);
     const boxH = rows * 20 + 16;
     doc.roundedRect(left, y, width, boxH, 6).fill(COLORS.band);
     const drawColumn = (list, x) => {
@@ -248,7 +250,7 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
             w.line(value, x + 6, rowY, colW - labelW - 12, { size: 9.5, fit: true });
         });
     };
-    drawColumn(infoRows, right - colW);
+    drawColumn(right_, right - colW);
     if (left_.length) drawColumn(left_, left);
     y += boxH + 18;
 
