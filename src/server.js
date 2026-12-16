@@ -1514,7 +1514,13 @@ function createApp(db, { agentClient } = {}) {
     admin.post('/quotes/:id/invoice', (req, res) => {
         const quote = parseQuote(notCancelled(quoteFor(req, req.params.id)));
         // A lower final amount is a discount too: the employee's limit counts from the price before any discount
-        const b = req.body || {};
+        let b = req.body || {};
+        // «الإجمالي النهائي شامل الضريبة»: the same as its amount before VAT, for the limit and the invoice
+        if (b.final_total !== undefined && b.final_total !== null && b.final_total !== '') {
+            if (b.final_subtotal !== undefined && b.final_subtotal !== null && b.final_subtotal !== '') throw httpError(400, 'اكتب المبلغ النهائي قبل الضريبة أو الإجمالي شامل الضريبة — لا الاثنين');
+            const { final_total: total, ...rest } = b;
+            b = { ...rest, final_subtotal: invoices.subtotalForTotal(total, quote.vat_percent) };
+        }
         if (b.final_subtotal !== undefined && b.final_subtotal !== null && b.final_subtotal !== '') {
             // Measured from the price after the customer promotion: the promotion is not the employee's discount
             const base = staffquotes.limitBase(quote);
@@ -1523,7 +1529,7 @@ function createApp(db, { agentClient } = {}) {
                 staffquotes.checkLimit(req.user, getSettings(db), Math.round(((base - final) / base) * 10000) / 100);
             }
         }
-        const inv = invoices.createFromQuote(db, quote, req.body || {}, staffName(req));
+        const inv = invoices.createFromQuote(db, quote, b, staffName(req));
         webhooks.emit(db, 'invoice.created', invoicePublic(inv));
         if (inv.payments.length) webhooks.emit(db, 'payment.created', { invoice: inv.number, payment: inv.payments[0] });
         res.status(201).json(invoicePublic(inv));
