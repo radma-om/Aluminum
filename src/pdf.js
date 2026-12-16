@@ -221,9 +221,22 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
             (details.count > 1 ? ` — عدد ${details.count} بوابات` : '')]);
     }
 
-    // Right column: customer; left column: door details (two columns keep the box short)
+    // An invoice: the company's registration, tax number and bank account under the door details (3.74.0)
+    const clean = (v) => String(v ?? '').trim();
+    const company = !inv ? [] : [
+        ...(clean(settings.company_cr) ? [['رقم السجل التجاري', clean(settings.company_cr)]] : []),
+        ...(clean(settings.company_vat_number) ? [['الرقم التعريفي الضريبي', clean(settings.company_vat_number)]] : [])
+    ];
+    const bank = !inv ? [] : [
+        ...(clean(settings.bank_account_name) ? [['اسم الحساب', clean(settings.bank_account_name)]] : []),
+        ...(clean(settings.bank_account_number) ? [['رقم الحساب', clean(settings.bank_account_number)]] : []),
+        ...(clean(settings.bank_iban) ? [['IBAN', clean(settings.bank_iban)]] : [])
+    ];
+    const left_ = [...spec, ...company, ...(bank.length ? [['تفاصيل الحساب البنكي', ''], ...bank] : [])];
+
+    // Right column: customer; left column: door details, then the company's (two columns keep the box short)
     const colW = (width - 20) / 2;
-    const rows = Math.max(infoRows.length, spec.length);
+    const rows = Math.max(infoRows.length, left_.length);
     const boxH = rows * 20 + 16;
     doc.roundedRect(left, y, width, boxH, 6).fill(COLORS.band);
     const drawColumn = (list, x) => {
@@ -236,7 +249,7 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
         });
     };
     drawColumn(infoRows, right - colW);
-    if (spec.length) drawColumn(spec, left);
+    if (left_.length) drawColumn(left_, left);
     y += boxH + 18;
 
     // ---- Items table (columns listed right → left) ----
@@ -431,4 +444,4 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
     return doc;
 }
 
-module.exports = { renderQuotePdf, visualOrder, tokenize, drawable };
+module.exports = { renderQuotePdf, visualOrder, tokenize, drawable, RtlWriter };
