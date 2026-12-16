@@ -126,7 +126,9 @@ class RtlWriter {
     }
 
     /* Word-wrapped paragraph; returns the y below it */
-    paragraph(text, x, y, width, opts = {}) {
+    paragraph(text, x, y, width, opts = {}, fit = (yy) => yy) {
+        // fit(y, lineHeight) → the y to draw the line at (a new page when it does not fit): a long paragraph
+        // continues on the next page line by line instead of running off the bottom
         const size = opts.size || 10;
         const lineHeight = size * 1.9;
         for (const para of String(text ?? '').split('\n')) {
@@ -134,12 +136,13 @@ class RtlWriter {
             for (const word of para.split(/\s+/).filter(Boolean)) {
                 const candidate = current ? current + ' ' + word : word;
                 if (current && this.width(candidate, opts) > width) {
+                    y = fit(y, lineHeight);
                     this.line(current, x, y, width, opts);
                     y += lineHeight;
                     current = word;
                 } else current = candidate;
             }
-            if (current) this.line(current, x, y, width, opts);
+            if (current) { y = fit(y, lineHeight); this.line(current, x, y, width, opts); }
             y += lineHeight;
         }
         return y;
@@ -186,6 +189,13 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
 
     // ---- Customer & door details ----
     let y = 110;
+    // Every block is placed by hand: a block that does not fit moves whole to a new page. PDFKit's own page break
+    // (text past the bottom margin) is switched off — it put each stray amount on a page of its own (5 pages)
+    const pageBottom = doc.page.height - 50;
+    const ensureSpace = (h) => { if (y + h > pageBottom) { doc.addPage(); y = 40; } };
+    const fitLine = (yy, h) => { if (yy + h > pageBottom) { doc.addPage(); return 40; } return yy; };
+    doc.page.margins.bottom = 0;
+    doc.on('pageAdded', () => { doc.page.margins.bottom = 0; });
     const details = quote.details || {};
     const infoRows = [
         ['اسم العميل', quote.customer_name],
@@ -258,7 +268,8 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
     const drawColumn = ({ labelW, rows }, x) => {
         let rowY = y + 10;
         for (const { label, lines, h } of rows) {
-            w.line(label + ':', x + colW - labelW, rowY, labelW, { size: 9.5, bold: true });
+            // 6pt inside the box's edge, as the values on the other side
+            w.line(label + ':', x + colW - labelW - 6, rowY, labelW, { size: 9.5, bold: true });
             lines.forEach((text, k) => w.line(text, x + 6, rowY + k * LINE, colW - labelW - 12, { size: 9.5, fit: true }));
             rowY += h;
         }
@@ -385,6 +396,7 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
             ['المجموع قبل الضريبة', amount(quote.subtotal, range.subtotal_to)],
             [`ضريبة القيمة المضافة ${quote.vat_percent}%`, amount(quote.vat, range.vat_to)]
         ];
+    ensureSpace(totals.length * 20 + 48);
     totals.forEach(([label, value]) => {
         w.line(label, tX + valW + 10, y, tW - valW - 10, { size: 10, fit: true });
         doc.font('Helvetica').fontSize(10).fillColor(COLORS.text).text(value, tX, y + 3, { width: valW, align: 'left', lineBreak: false });
@@ -400,6 +412,7 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
         // The deposit asked of the customer, and what is still due of it
         if (inv.deposit) {
             const due = inv.deposit.remaining > 0.004;
+            ensureSpace(due ? 52 : 32);
             doc.roundedRect(tX, y - 2, tW, due ? 44 : 24, 5).fill(due ? '#fff4e0' : '#e8f6ee');
             w.line(due ? inv.deposit.label : `${inv.deposit.label} — مدفوع`, tX + valW + 10, y + 2, tW - valW - 20, { size: 10.5, bold: true, color: due ? '#8a5a00' : '#1b6b3a', fit: true });
             doc.font('Helvetica-Bold').fontSize(10.5).fillColor(due ? '#8a5a00' : '#1b6b3a').text(money(inv.deposit.amount), tX + 10, y + 5, { width: valW, align: 'left', lineBreak: false });
@@ -409,17 +422,19 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
             }
             y += due ? 52 : 32;
         }
+        ensureSpace(40);
         for (const [label, value, bold] of [['المدفوع', money(inv.paid)], ['المتبقي', money(inv.balance), true]]) {
             w.line(label, tX + valW + 10, y, tW - valW - 10, { size: 10.5, bold });
             doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(10.5).fillColor(COLORS.text).text(value, tX, y + 3, { width: valW, align: 'left', lineBreak: false });
             y += 20;
         }
         if (inv.payments.length) {
+            ensureSpace(6 + 20 + 18);
             y += 6;
             w.line('الدفعات المستلمة:', left, y, width, { size: 10, bold: true, color: COLORS.primary });
             y += 20;
             for (const p of inv.payments) {
-                if (y > doc.page.height - 60) { doc.addPage(); y = 40; }
+                ensureSpace(18);
                 const line = `${p.paid_on} — ${METHOD_LABELS[p.method] || p.method}${p.reference ? ` (${p.reference})` : ''}${p.note ? ` — ${p.note}` : ''}`;
                 w.line(line, left + valW + 10, y, width - valW - 10, { size: 9.5, fit: true });
                 doc.font('Helvetica').fontSize(9.5).fillColor(COLORS.text).text(money(p.amount), left, y + 2, { width: valW, align: 'left', lineBreak: false });
@@ -429,21 +444,21 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
         y += 10;
     }
     if (inv && inv.status === 'cancelled') {
+        ensureSpace(26);
         w.line(`أُلغيت هذه الفاتورة: ${inv.cancel_reason || ''}`, left, y, width, { size: 11, bold: true, color: '#c0392b' });
         y += 26;
     }
 
     // ---- Customer notes, installation note ----
-    const pageBottom = doc.page.height - 50;
-    const ensureSpace = (h) => { if (y + h > pageBottom) { doc.addPage(); y = 40; } };
     const notes = [];
     if (quote.notes) notes.push((inv ? 'ملاحظات: ' : 'ملاحظات العميل: ') + quote.notes);
     if (details.fees_note) notes.push(details.fees_note);
     if (details.extra_fees_note) notes.push(details.extra_fees_note);
-    for (const n of notes) { ensureSpace(20); y = w.paragraph('• ' + n, left, y, width, { size: 9.5, color: COLORS.light }) - 4; }
+    for (const n of notes) { ensureSpace(20); y = w.paragraph('• ' + n, left, y, width, { size: 9.5, color: COLORS.light }, fitLine) - 4; }
 
     // ---- Terms and conditions (admin setting; one term per line, numbered here) ----
-    const terms = (inv ? '' : String(settings.quote_terms || '')).split('\n')
+    // The same terms on the quote and on its invoice
+    const terms = String(settings.quote_terms || '').split('\n')
         .map((t) => t.trim().replace(/^\(?\d+\s*[).-]\s*/, ''))   // drop any typed "1)" — numbers are drawn below
         .filter(Boolean);
     if (terms.length) {
@@ -457,7 +472,8 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
             // Number in its own column at the right, so it never mixes into the Arabic text order
             doc.font('Helvetica-Bold').fontSize(9.5).fillColor(COLORS.text)
                 .text(`${i + 1})`, right - numW, y + 2.5, { width: numW, align: 'right', lineBreak: false });
-            y = w.paragraph(term, left, y, width - numW - 4, { size: 9.5, color: COLORS.text }) - 2;
+            // A long term continues on the next page (ensureSpace above keeps its first line with its number)
+            y = w.paragraph(term, left, y, width - numW - 4, { size: 9.5, color: COLORS.text }, fitLine) - 2;
         });
     }
 
