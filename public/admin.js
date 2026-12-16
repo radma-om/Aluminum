@@ -141,6 +141,11 @@ function applySettings(s) {
     $id('companyPhone').value = s.company_phone || '';
     $id('companyAddress').value = s.company_address || '';
     $id('companyWebsite').value = s.company_website || '';
+    $id('companyCr').value = s.company_cr || '';
+    $id('companyVatNumber').value = s.company_vat_number || '';
+    $id('bankAccountName').value = s.bank_account_name || '';
+    $id('bankAccountNumber').value = s.bank_account_number || '';
+    $id('bankIban').value = s.bank_iban || '';
     $id('calculatorNotice').value = s.calculator_notice || '';
     $id('calculatorNotes').value = s.calculator_notes || '';
     $id('quoteTerms').value = s.quote_terms || '';
@@ -197,6 +202,11 @@ async function saveSettingsToServer() {
             company_phone: $id('companyPhone').value,
             company_address: $id('companyAddress').value,
             company_website: $id('companyWebsite').value,
+            company_cr: $id('companyCr').value,
+            company_vat_number: $id('companyVatNumber').value,
+            bank_account_name: $id('bankAccountName').value,
+            bank_account_number: $id('bankAccountNumber').value,
+            bank_iban: $id('bankIban').value,
             calculator_notice: $id('calculatorNotice').value,
             calculator_notes: $id('calculatorNotes').value,
             quote_terms: $id('quoteTerms').value,

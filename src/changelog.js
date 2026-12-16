@@ -6,6 +6,11 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.74.0', date: '2026-12-16',
+        ar: ['فاتورة PDF: بجانب بيانات العميل (العمود الأيسر) رقم السجل التجاري والرقم التعريفي الضريبي وتفاصيل الحساب البنكي (اسم الحساب ورقمه وIBAN)، وتفاصيل البوابة في قسم منفصل أسفلهما', 'تُعدَّل من «الإعدادات» مع بيانات الشركة، والخانة الفارغة لا تُطبع. عرض السعر لا تتغير'],
+        en: ['Invoice PDF: beside the customer (left column) the commercial registration, the tax number and the bank account (name, number and IBAN)', 'Edited in «Settings» with the company details; an empty one is not printed. Quotes are unchanged']
+    },
+    {
         version: '3.73.0', date: '2026-12-16',
         ar: ['حماية من البيع بخسارة: لا يُقبل خصم (في عرض السعر أو تعديله أو «الإجمالي النهائي» للفاتورة أو تعديل بنودها) ينزل السعر قبل الضريبة تحت التكلفة + 10% من سعر البيع — ويسري على الجميع بمن فيهم المدير', 'تظهر رسالة حمراء أثناء إنشاء العرض ويتوقف الحفظ، والمدير ومن يرى أسعار الشراء يرون أقل إجمالي مسموح. يغيّر المدير النسبة من «المستخدمون والصلاحيات» ← «أقل هامش ربح بعد الخصم» (0 = بلا حد)'],
         en: ['Protection from selling at a loss: no discount (on a quote, its edit, an invoice\'s «Final total» or the edit of its lines) may bring the price before VAT under cost + 10% of the selling price — for everyone, managers included', 'A red message shows while building the quote and saving stops; managers and whoever sees purchase prices see the lowest total allowed. The manager changes the share in «Users and permissions» → «Minimum profit margin after a discount» (0 = none)']

@@ -221,23 +221,61 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
             (details.count > 1 ? ` — عدد ${details.count} بوابات` : '')]);
     }
 
-    // Right column: customer; left column: door details (two columns keep the box short)
+    // An invoice: the company's registration, tax number and bank account under the door details (3.74.0)
+    const clean = (v) => String(v ?? '').trim();
+    const company = !inv ? [] : [
+        ...(clean(settings.company_cr) ? [['رقم السجل التجاري', clean(settings.company_cr)]] : []),
+        ...(clean(settings.company_vat_number) ? [['الرقم التعريفي الضريبي', clean(settings.company_vat_number)]] : [])
+    ];
+    const bank = !inv ? [] : [
+        ...(clean(settings.bank_account_name) ? [['اسم الحساب', clean(settings.bank_account_name)]] : []),
+        ...(clean(settings.bank_account_number) ? [['رقم الحساب', clean(settings.bank_account_number)]] : []),
+        ...(clean(settings.bank_iban) ? [['IBAN', clean(settings.bank_iban)]] : [])
+    ];
+    // A quote: the customer on the right, the door details on the left. An invoice: the customer on the right, the
+    // company's registration and bank account on the left, and the door details in their own box below
+    const companyRows = [...company, ...(bank.length ? [['تفاصيل الحساب البنكي', ''], ...bank] : [])];
+    const right_ = infoRows;
+    const left_ = inv ? companyRows : spec;
     const colW = (width - 20) / 2;
-    const rows = Math.max(infoRows.length, spec.length);
-    const boxH = rows * 20 + 16;
-    doc.roundedRect(left, y, width, boxH, 6).fill(COLORS.band);
-    const drawColumn = (list, x) => {
+    // A value too long for its column (a long bank account name, an address) wraps onto more lines; the row grows
+    const LINE = 13;
+    const layout = (list) => {
         // Label column as wide as its longest label (at most 55% of the column)
         const labelW = Math.min(colW * 0.55, Math.max(60, ...list.map(([l]) => w.width(l + ':', { size: 9.5, bold: true }))) + 8);
-        list.forEach(([label, value], i) => {
-            const rowY = y + 10 + i * 20;
-            w.line(label + ':', x + colW - labelW, rowY, labelW, { size: 9.5, bold: true });
-            w.line(value, x + 6, rowY, colW - labelW - 12, { size: 9.5, fit: true });
+        const rowsOf = list.map(([label, value]) => {
+            const avail = colW - labelW - 12;
+            // One line when a slightly smaller font fits it (as before); else wrapped at the full size
+            const lines = !clean(value) ? [''] : w.width(clean(value), { size: 9.5 }) <= avail / 0.8 ? [clean(value)] : w.wrap(clean(value), avail, { size: 9.5 }, 3);
+            return { label, lines, h: 20 + (lines.length - 1) * LINE };
         });
+        return { labelW, rows: rowsOf, h: rowsOf.reduce((sum, r) => sum + r.h, 0) };
     };
-    drawColumn(infoRows, right - colW);
-    if (spec.length) drawColumn(spec, left);
+    const rightCol = layout(right_);
+    const leftCol = left_.length ? layout(left_) : null;
+    const boxH = Math.max(rightCol.h, leftCol ? leftCol.h : 0) + 16;
+    doc.roundedRect(left, y, width, boxH, 6).fill(COLORS.band);
+    const drawColumn = ({ labelW, rows }, x) => {
+        let rowY = y + 10;
+        for (const { label, lines, h } of rows) {
+            w.line(label + ':', x + colW - labelW, rowY, labelW, { size: 9.5, bold: true });
+            lines.forEach((text, k) => w.line(text, x + 6, rowY + k * LINE, colW - labelW - 12, { size: 9.5, fit: true }));
+            rowY += h;
+        }
+    };
+    drawColumn(rightCol, right - colW);
+    if (leftCol) drawColumn(leftCol, left);
     y += boxH + 18;
+    if (inv && spec.length) {
+        const gate = layout(spec);
+        // The title, then the rows (drawColumn starts 10 below y), then the same bottom margin as the box above
+        const gateH = 22 + 10 + gate.h + 6;
+        doc.roundedRect(left, y, width, gateH, 6).fill(COLORS.band);
+        w.line('تفاصيل البوابة', left + 6, y + 9, width - 12, { size: 10.5, bold: true, color: COLORS.primary, align: 'right' });
+        y += 22;
+        drawColumn(gate, right - colW);
+        y += 10 + gate.h + 6 + 18;
+    }
 
     // ---- Items table (columns listed right → left) ----
     const cols = [
@@ -431,4 +469,4 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
     return doc;
 }
 
-module.exports = { renderQuotePdf, visualOrder, tokenize, drawable };
+module.exports = { renderQuotePdf, visualOrder, tokenize, drawable, RtlWriter };
