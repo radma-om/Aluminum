@@ -1,6 +1,6 @@
 {
   "name": "aluminum-pricing",
-  "version": "3.69.1",
+  "version": "3.70.0",
   "description": "نظام تسعير شرائح الألمنيوم والإكسسوارات والمكائن — قاعدة بيانات، Webhooks، واتساب، وحاسبة عروض أسعار للعملاء",
   "main": "app.js",
   "private": true,
@@ -28,6 +28,7 @@
   "overrides": {
     "uuid": "^11.1.1",
     "glob": "^14.0.6",
-    "minimatch": "^11.0.8"
+    "minimatch": "^11.0.8",
+    "unzipper": "^0.12.5"
   }
 }

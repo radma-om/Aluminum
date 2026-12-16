@@ -6,6 +6,11 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.70.0', date: '2026-12-16',
+        ar: ['إلغاء عرض السعر: من نافذة العرض ← «إلغاء العرض» مع سبب — للموظف الذي أعدّه أو للمدير. يبقى في القائمة «ملغى»، ولا يُحسب في الإحصاءات، وصفحته للعميل تقول إنه لم يعد متاحاً', 'لا يُلغى عرض له فاتورة (ألغِ الفاتورة أولاً)، وفلتر «ملغى» في قائمة العروض'],
+        en: ['Cancel a quote: from the quote window → «Cancel the quote» with a reason — by the employee who made it or a manager. It stays listed as «Cancelled», leaves the statistics, and its customer page says it is no longer available', 'A quote with an invoice is not cancelled (cancel the invoice first); a «Cancelled» filter in the quotes list']
+    },
+    {
         version: '3.69.1', date: '2026-12-03',
         ar: ['«المستخدمون والصلاحيات»: عمود «حد الخصم» يعرض حد كل موظف (حده الخاص أو العام)', 'خانة «حد الخصم العام للموظفين» في نفس الصفحة: يغيّرها المدير بدل 10% — والحد الخاص لكل موظف من «تعديل» ← «أقصى خصم يعطيه»'],
         en: ['«Users and permissions»: a «Discount limit» column shows each employee\'s limit (their own or the general one)', 'A «General discount limit for staff» field on the same page: the manager changes it from 10% — each employee\'s own limit stays in «Edit» → «Maximum discount»']

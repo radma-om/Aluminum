@@ -44,7 +44,7 @@ function find(db, key) {
 function state(db, quote) {
     const inv = invoices.activeForQuote(db, quote.id);
     if (inv) return { key: 'invoiced', invoice: db.prepare('SELECT number, access_key FROM invoices WHERE id = ?').get(inv.id) };
-    if (quote.status === 'rejected') return { key: 'declined' };
+    if (quote.status === 'rejected' || quote.cancelled_at) return { key: 'declined' }; // cancelled: «لم يعد متاحاً»
     if (quote.status === 'accepted' || quote.status === 'done') return { key: 'accepted' };
     if (quote.valid_until && quote.valid_until < localToday()) return { key: 'expired' };
     return { key: 'open' };

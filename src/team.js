@@ -38,7 +38,8 @@ function pulse(db, { days = 30, today = leads.localToday() } = {}) {
     const one = (sql, ...args) => db.prepare(sql).get(...args);
     const yesterday = addDays(today, -1);
 
-    const quotesOn = (d) => one(`SELECT COUNT(*) AS count, IFNULL(SUM(total), 0) AS value FROM quotes WHERE ${dayRange('created_at')}`, d, d);
+    // Cancelled quotes (cancelled_at) are left out of every figure
+    const quotesOn = (d) => one(`SELECT COUNT(*) AS count, IFNULL(SUM(total), 0) AS value FROM quotes WHERE ${dayRange('created_at')} AND cancelled_at IS NULL`, d, d);
     const invoicesOn = (d) => one("SELECT COUNT(*) AS count, IFNULL(SUM(total), 0) AS value FROM invoices WHERE status = 'issued' AND issue_date = ?", d);
     const paidOn = (d) => one(`SELECT COUNT(*) AS count, IFNULL(SUM(p.amount), 0) AS value FROM payments p JOIN invoices i ON i.id = p.invoice_id
                                WHERE i.status = 'issued' AND p.paid_on = ?`, d);
@@ -50,7 +51,7 @@ function pulse(db, { days = 30, today = leads.localToday() } = {}) {
     const tile = (now, before) => ({ count: now.count, value: round2(now.value), previous_count: before.count, previous_value: round2(before.value) });
 
     // Three rates over the period
-    const q = one(`SELECT COUNT(*) AS total, IFNULL(SUM(status IN ('accepted', 'done')), 0) AS won FROM quotes WHERE created_at >= datetime(?, '-4 hours')`, from);
+    const q = one(`SELECT COUNT(*) AS total, IFNULL(SUM(status IN ('accepted', 'done')), 0) AS won FROM quotes WHERE created_at >= datetime(?, '-4 hours') AND cancelled_at IS NULL`, from);
     const inv = one(`SELECT COUNT(*) AS count, IFNULL(SUM(i.total), 0) AS total, IFNULL(SUM(MIN(IFNULL(p.paid, 0), i.total)), 0) AS paid,
                             IFNULL(SUM(IFNULL(p.paid, 0) >= i.total - 0.005), 0) AS settled
                      FROM invoices i LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid FROM payments GROUP BY invoice_id) p ON p.invoice_id = i.id
@@ -61,7 +62,7 @@ function pulse(db, { days = 30, today = leads.localToday() } = {}) {
 
     // The latest events, newest first
     const events = [
-        ...db.prepare('SELECT ref, customer_name, total, source, details_json, created_at FROM quotes ORDER BY id DESC LIMIT 12').all().map((r) => ({
+        ...db.prepare('SELECT ref, customer_name, total, source, details_json, created_at FROM quotes WHERE cancelled_at IS NULL ORDER BY id DESC LIMIT 12').all().map((r) => ({
             at: r.created_at, type: 'quote', who: parse(r.details_json).created_by || null,
             text: `عرض سعر ${r.ref} — ${r.customer_name}`, amount: round2(r.total)
         })),
@@ -112,7 +113,7 @@ function pulse(db, { days = 30, today = leads.localToday() } = {}) {
 function load(db, from, to) {
     const between = (col) => `date(${col}, '${TZ}') BETWEEN ? AND ?`;
     const quotes = db.prepare(`SELECT id, ref, customer_name, total, status, details_json, created_at, date(created_at, '${TZ}') AS date
-                               FROM quotes WHERE ${dayRange('created_at')}`).all(from, to)
+                               FROM quotes WHERE ${dayRange('created_at')} AND cancelled_at IS NULL`).all(from, to)
         .map((r) => { const d = parse(r.details_json); return { ...r, name: d.created_by || null, discount_percent: Number(d.discount_percent) || 0, staff_quote: Boolean(d.staff_quote) }; })
         .filter((r) => r.name);
     const invoices = db.prepare(`SELECT number, customer_name, total, created_by, details_json, created_at, issue_date AS date

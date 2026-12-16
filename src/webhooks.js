@@ -11,6 +11,7 @@ const alerts = require('./alerts');
 const EVENTS = [
     'quote.created',
     'quote.status_changed',
+    'quote.cancelled',
     'invoice.created',
     'invoice.cancelled',
     'invoice.updated',

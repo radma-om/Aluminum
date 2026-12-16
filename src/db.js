@@ -823,6 +823,9 @@ function migrate(db) {
     // How long a quote's price holds (filled for older quotes from their date)
     const hadValidity = db.prepare('PRAGMA table_info(quotes)').all().some((c) => c.name === 'valid_until');
     addColumns('quotes', { valid_until: 'TEXT' });
+    // A quote cancelled by the employee who made it or a manager (3.70.0): kept for the record, out of
+    // the statistics, reminders and the customer's links; status is left as it was
+    addColumns('quotes', { cancelled_at: 'TEXT', cancelled_by: 'TEXT', cancel_reason: 'TEXT' });
     if (!hadValidity) db.exec("UPDATE quotes SET valid_until = date(created_at, '+15 days') WHERE valid_until IS NULL");
     const hadStaffAt = db.prepare('PRAGMA table_info(leads)').all().some((c) => c.name === 'last_staff_at');
     // Assignment tracking and the last employee who actually worked the lead

@@ -282,7 +282,7 @@ async function processSubmission(db, id, { notifyStaff = true } = {}) {
 /* ---------------- The office's view ---------------- */
 
 /* The latest quote for the same mobile made after the form (the office priced it) */
-const quoteAfter = (db, s) => (s.phone ? db.prepare(`SELECT id, ref, total, created_at FROM quotes WHERE substr(replace(customer_phone, '+', ''), -8) = ? AND created_at >= ?
+const quoteAfter = (db, s) => (s.phone ? db.prepare(`SELECT id, ref, total, created_at FROM quotes WHERE substr(replace(customer_phone, '+', ''), -8) = ? AND created_at >= ? AND cancelled_at IS NULL
                                                      ORDER BY id DESC LIMIT 1`).get(s.phone.slice(-8), s.received_at) || null : null);
 
 function view(db, s, { raw = false } = {}) {
