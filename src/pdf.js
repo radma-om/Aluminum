@@ -238,20 +238,33 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
     const right_ = inv ? [...infoRows, ...spec] : infoRows;
     const left_ = inv ? companyRows : spec;
     const colW = (width - 20) / 2;
-    const rows = Math.max(right_.length, left_.length);
-    const boxH = rows * 20 + 16;
-    doc.roundedRect(left, y, width, boxH, 6).fill(COLORS.band);
-    const drawColumn = (list, x) => {
+    // A value too long for its column (a long bank account name, an address) wraps onto more lines; the row grows
+    const LINE = 13;
+    const layout = (list) => {
         // Label column as wide as its longest label (at most 55% of the column)
         const labelW = Math.min(colW * 0.55, Math.max(60, ...list.map(([l]) => w.width(l + ':', { size: 9.5, bold: true }))) + 8);
-        list.forEach(([label, value], i) => {
-            const rowY = y + 10 + i * 20;
-            w.line(label + ':', x + colW - labelW, rowY, labelW, { size: 9.5, bold: true });
-            w.line(value, x + 6, rowY, colW - labelW - 12, { size: 9.5, fit: true });
+        const rowsOf = list.map(([label, value]) => {
+            const avail = colW - labelW - 12;
+            // One line when a slightly smaller font fits it (as before); else wrapped at the full size
+            const lines = !clean(value) ? [''] : w.width(clean(value), { size: 9.5 }) <= avail / 0.8 ? [clean(value)] : w.wrap(clean(value), avail, { size: 9.5 }, 3);
+            return { label, lines, h: 20 + (lines.length - 1) * LINE };
         });
+        return { labelW, rows: rowsOf, h: rowsOf.reduce((sum, r) => sum + r.h, 0) };
     };
-    drawColumn(right_, right - colW);
-    if (left_.length) drawColumn(left_, left);
+    const rightCol = layout(right_);
+    const leftCol = left_.length ? layout(left_) : null;
+    const boxH = Math.max(rightCol.h, leftCol ? leftCol.h : 0) + 16;
+    doc.roundedRect(left, y, width, boxH, 6).fill(COLORS.band);
+    const drawColumn = ({ labelW, rows }, x) => {
+        let rowY = y + 10;
+        for (const { label, lines, h } of rows) {
+            w.line(label + ':', x + colW - labelW, rowY, labelW, { size: 9.5, bold: true });
+            lines.forEach((text, k) => w.line(text, x + 6, rowY + k * LINE, colW - labelW - 12, { size: 9.5, fit: true }));
+            rowY += h;
+        }
+    };
+    drawColumn(rightCol, right - colW);
+    if (leftCol) drawColumn(leftCol, left);
     y += boxH + 18;
 
     // ---- Items table (columns listed right → left) ----

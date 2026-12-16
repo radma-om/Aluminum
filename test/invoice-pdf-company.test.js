@@ -68,3 +68,20 @@ test('the details come from the settings: changed, or emptied and left out', asy
     assert.ok(!lines.includes('الرقم التعريفي الضريبي:'));
     assert.ok(!lines.includes('اسم الحساب:') && !lines.includes('رقم الحساب:'));
 });
+
+test('a long bank account name wraps inside its column instead of running off the page (Codex #254)', async (t) => {
+    const { db, call } = await start(t);
+    const long = 'TECHNOLOGICAL PANORAMA TRADING AND CONTRACTING COMPANY LIMITED';
+    saveSettings(db, { bank_account_name: long });
+    const q = saveQuote(db, { customer_name: 'خالد', customer_phone: '96891234567', source: 'web', priced });
+    const inv = (await call('POST', `/api/admin/quotes/${q.id}/invoice`, {})).body;
+    const calls = [];
+    const original = RtlWriter.prototype.line;
+    RtlWriter.prototype.line = function (text, x, y, width, opts = {}) { calls.push({ text: String(text), x, width, size: this.width(String(text), opts) }); return original.call(this, text, x, y, width, opts); };
+    t.after(() => { RtlWriter.prototype.line = original; });
+    assert.equal((await call('GET', `/api/admin/invoices/${inv.id}/pdf`)).status, 200);
+    const parts = calls.filter((c) => long.includes(c.text) && c.text.length > 3);
+    assert.ok(parts.length >= 2, 'on two lines or more');
+    assert.equal(parts.map((c) => c.text).join(' '), long, 'nothing lost');
+    for (const c of parts) assert.ok(c.x >= 40 && c.size <= c.width + 0.5, `«${c.text}» fits its column`);
+});
