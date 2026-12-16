@@ -1417,7 +1417,7 @@ function createApp(db, { agentClient } = {}) {
         : `الخصم ينزل السعر تحت الحد الأدنى للربح (${m.min}%) — قلّل الخصم أو اطلب من المدير`);
     // Recorded costs only (the installation cost typed in the preview is not saved, so it does not count here)
     const marginFor = (b, priced, settings) => (priced.pricing.staff_discount > 0.005
-        ? costs.marginCheck(costs.quoteCost(db, { ...b, extra_cost: 0 }, priced, settings).total_cost, priced.subtotal, priced.vat_percent, settings) : null);
+        ? costs.marginCheck(costs.quoteCost(db, { ...b, extra_cost: 0, items: (Array.isArray(b.items) ? b.items : []).map((l) => (l && !l.calc && !l.product_id && l.cost_product_id ? { ...l, product_id: l.cost_product_id } : l)) }, priced, settings).total_cost, priced.subtotal, priced.vat_percent, settings) : null);
     const checkMargin = (req, b, priced, settings) => {
         const m = marginFor(b, priced, settings);
         if (m) throw httpError(400, marginMessage(req.user, m));
@@ -1590,7 +1590,20 @@ function createApp(db, { agentClient } = {}) {
         const settings = getSettings(db);
         const priced = staffquotes.price(db, b, settings);
         staffquotes.checkLimit(req.user, settings, priced.pricing.discount_percent);
-        checkMargin(req, b, priced, settings);
+        // The builder reopens an invoice's catalog lines at their invoiced price, as free lines: their cost comes
+        // from the product they were invoiced as (its id sent back as cost_product_id, or the same name), never
+        // from a product that was not on the invoice. A lower price is checked even without a «discount».
+        const invoiced = new Map((before.items || []).filter((i) => i.product_id).map((i) => [Number(i.product_id), i]));
+        const byName = new Map([...invoiced.values()].map((i) => [String(i.name), Number(i.product_id)]));
+        const costBody = { ...b, extra_cost: 0, items: (Array.isArray(b.items) ? b.items : []).map((l) => {
+            if (!l || l.calc || l.product_id) return l;
+            const id = invoiced.has(Number(l.cost_product_id)) ? Number(l.cost_product_id) : byName.get(String(l.name || ''));
+            return id ? { ...l, product_id: id } : l;
+        }) };
+        if (priced.pricing.staff_discount > 0.005 || priced.subtotal < Number(before.subtotal) - 0.0005) {
+            const m = costs.marginCheck(costs.quoteCost(db, costBody, priced, settings).total_cost, priced.subtotal, priced.vat_percent, settings);
+            if (m) throw httpError(400, marginMessage(req.user, m));
+        }
         const region = b.region_id ? doors.getRegion(db, b.region_id) : null;
         const old = before.details || {};
         // The sale stays its owner's (commissions); the calculator's own fields (sizes, range…) no longer describe it

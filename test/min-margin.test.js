@@ -96,3 +96,43 @@ test('no discount: the catalog price is not checked; 0 switches the minimum off;
     assert.equal(ok.body.min_margin_percent, 15);
     assert.equal((await call('GET', '/api/admin/users')).body.min_margin, 15);
 });
+
+test('an invoice\'s lines reopened at their invoiced price keep their product\'s cost (Codex #252)', async (t) => {
+    const { db, call, quote, product } = await start(t);
+    const made = (await call('POST', '/api/admin/quotes', quote())).body;
+    const inv = (await call('POST', `/api/admin/quotes/${made.id}/invoice`, {})).body;
+    const name = db.prepare('SELECT name FROM products WHERE id = ?').get(product.id).name;
+    const free = (extra) => ({ customer_phone: '91234567', customer_name: 'خالد', reason: 'تجربة',
+        items: [{ name, unit: inv.items[0].unit, unit_price: 200, quantity: 1, ...extra }] });
+    // As the builder sends it: a free line with its product as cost_product_id, and a discount of 150
+    let r = await call('PUT', `/api/admin/invoices/${inv.id}/items`, { ...free({ cost_product_id: product.id }), discount: { type: 'amount', value: 150 } });
+    assert.equal(r.status, 400, JSON.stringify(r.body));
+    assert.match(r.body.error, /الحد الأدنى 10%/);
+    // Without the id, by the invoiced line's name; and a lower price with no «discount» at all
+    r = await call('PUT', `/api/admin/invoices/${inv.id}/items`, { ...free({}), discount: { type: 'amount', value: 150 } });
+    assert.equal(r.status, 400);
+    r = await call('PUT', `/api/admin/invoices/${inv.id}/items`, { ...free({ unit_price: 50 }) });
+    assert.equal(r.status, 400);
+    // A small change that keeps the margin is saved
+    r = await call('PUT', `/api/admin/invoices/${inv.id}/items`, { ...free({ cost_product_id: product.id }), discount: { type: 'amount', value: 20 } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+});
+
+test('a customer calculator\'s overhead quote: its final invoice amount keeps the margin over the gate\'s cost (Codex #252)', async (t) => {
+    const { db, call } = await start(t);
+    const conf = (await call('GET', '/api/public/overhead', null, '')).body;
+    const region = conf.locations.flatMap((g) => g.wilayat)[0];
+    const q = await call('POST', '/api/public/overhead-quotes', {
+        gate_type: 'Type B', width_cm: 440, height_cm: 250, motor_id: conf.motors[2].id, region_id: region.id,
+        customer_name: 'عميل', customer_phone: '91234567'
+    }, '');
+    assert.equal(q.status, 201, JSON.stringify(q.body));
+    db.prepare("UPDATE overhead_sizes SET cost = 400 WHERE gate_type = 'Type B' AND width_cm = 440 AND height_cm = 250").run();
+    db.prepare('UPDATE overhead_motors SET cost = 50 WHERE id = ?').run(conf.motors[2].id);
+    // Cost 450 → at least 500.000 before VAT = 525.000 with VAT
+    let inv = await call('POST', `/api/admin/quotes/${q.body.id}/invoice`, { final_total: 450 });
+    assert.equal(inv.status, 400, JSON.stringify(inv.body));
+    assert.match(inv.body.error, /أقل إجمالي مسموح: 525\.000/);
+    inv = await call('POST', `/api/admin/quotes/${q.body.id}/invoice`, { final_total: 525 });
+    assert.equal(inv.status, 201, JSON.stringify(inv.body));
+});

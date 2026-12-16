@@ -109,9 +109,39 @@ function quoteCost(db, input, priced, settings) {
     };
 }
 
+/* A customer calculator's overhead gate / motors order keeps its choices by name (its lines carry no product):
+   their recorded costs, found by those names. null: not one of them. */
+function calculatorCost(db, d) {
+    const missing = [];
+    let cost = 0;
+    if (d.calculator === 'overhead' || (d.gate_type && !d.shutter_type)) {
+        const size = db.prepare('SELECT cost FROM overhead_sizes WHERE gate_type = ? AND height_cm = ? AND width_cm = ?').get(String(d.gate_type || ''), Number(d.height_cm), Number(d.width_cm));
+        const motor = db.prepare('SELECT cost FROM overhead_motors WHERE name = ?').get(String(d.motor || ''));
+        if (size && size.cost != null) cost += Number(size.cost); else missing.push(`بوابة أوفرهيد ${d.gate_type || ''} ${d.width_cm}×${d.height_cm}`);
+        if (motor && motor.cost != null) cost += Number(motor.cost); else missing.push(d.motor || 'المحرك');
+        return { cost: round2(cost), missing };
+    }
+    if (d.calculator === 'motors') {
+        const item = (name) => db.prepare('SELECT cost FROM motor_items WHERE section_id = ? AND name = ?').get(Number(d.section_id), String(name));
+        const add = (name, qty) => {
+            const i = item(name);
+            if (i && i.cost != null) cost += Number(i.cost) * qty; else missing.push(String(name));
+        };
+        if (d.kit) add(d.kit, Number(d.kit_count) || 1);
+        for (const txt of Array.isArray(d.parts) ? d.parts : []) {
+            const m = String(txt).match(/^(.*) × (\d+)$/);
+            if (m) add(m[1], Number(m[2])); else missing.push(String(txt));
+        }
+        return { cost: round2(cost), missing };
+    }
+    return null;
+}
+
 /* The known cost of a saved quote / invoice, from its items (each gate / kit once, as the builder rebuilds it) */
 function recordCost(db, record, settings) {
     const groups = (record.details && record.details.calc_groups) || [];
+    const calc = !groups.length ? calculatorCost(db, record.details || {}) : null;
+    if (calc) return calc;
     const seen = new Set();
     let cost = 0;
     const missing = [];
