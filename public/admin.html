@@ -2493,7 +2493,9 @@ X-Aluminum-Signature: sha256=HMAC_SHA256(secret, body)
             <div class="form-grid">
                 <div class="form-group"><label>تاريخ الإصدار <span class="unit">(تاريخ الفاتورة يُسجَّل عند اكتمال العمل)</span></label><input type="date" id="invIssue" required></div>
                 <div class="form-group"><label>تاريخ الاستحقاق <span class="unit">(اختياري)</span></label><input type="date" id="invDue"></div>
-                <div class="form-group"><label id="invFinalLabel">المبلغ النهائي قبل الضريبة <span class="unit">(اختياري — للخصم)</span></label><input type="number" id="invFinal" min="0" step="0.01" placeholder="كما في العرض"></div>
+                <div class="form-group"><label id="invFinalTotalLabel">الإجمالي النهائي شامل الضريبة <span class="unit">(اختياري — للخصم على إجمالي الفاتورة)</span></label><input type="number" id="invFinalTotal" min="0" step="0.1" placeholder="مثال: 550.000" oninput="invFinalChanged('total')"></div>
+                <div class="form-group"><label id="invFinalLabel">أو المبلغ النهائي قبل الضريبة <span class="unit">(اختياري — للخصم)</span></label><input type="number" id="invFinal" min="0" step="0.01" placeholder="كما في العرض" oninput="invFinalChanged('subtotal')"></div>
+                <p class="status-text" id="invFinalPreview" style="grid-column: 1 / -1; margin:0"></p>
                 <div class="form-group"><label>عنوان العميل <span class="unit">(اختياري)</span></label><input type="text" id="invAddress" maxlength="200"></div>
             </div>
             <div class="form-group"><label>ملاحظات على الفاتورة <span class="unit">(اختياري)</span></label><input type="text" id="invNotes" maxlength="1000"></div>

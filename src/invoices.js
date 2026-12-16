@@ -103,11 +103,40 @@ function cleanPayment(input) {
 }
 
 /**
+ * The amount before VAT that gives exactly `total` with VAT (3.71.0: «الإجمالي النهائي شامل الضريبة»).
+ * Money is to the nearest 100 baisa, and VAT is worked out from the subtotal as on every invoice
+ * (subtotal → VAT → total), so a few totals cannot be reached exactly: then it says the nearest ones.
+ */
+function subtotalForTotal(total, vatPercent) {
+    const p = Number(vatPercent) || 0;
+    const want = roundMoney(total);
+    if (!Number.isFinite(want) || want <= 0) throw err(400, 'الإجمالي النهائي غير صالح');
+    if (Math.abs(want - Number(total)) > 0.0001) throw err(400, `المبالغ لأقرب 100 بيسة — اكتب ${want.toFixed(3)} مثلاً`);
+    const totalOf = (s) => roundMoney(s + roundMoney(s * p / 100));
+    const guess = roundMoney(want / (1 + p / 100));
+    for (const s of [guess, roundMoney(guess - 0.1), roundMoney(guess + 0.1), roundMoney(guess - 0.2), roundMoney(guess + 0.2)]) {
+        if (s > 0 && totalOf(s) === want) return s;
+    }
+    // The nearest totals that can be reached, below and above
+    const reach = [-0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3].map((d) => roundMoney(guess + d)).filter((x) => x > 0).map(totalOf);
+    const below = Math.max(...reach.filter((x) => x < want));
+    const above = Math.min(...reach.filter((x) => x > want));
+    const near = [below, above].filter(Number.isFinite).map((x) => x.toFixed(3));
+    throw err(400, `لا يمكن الوصول إلى ${want.toFixed(3)} بالضبط مع الضريبة ${p}% (تُحسب الضريبة من المبلغ قبلها وتُقرَّب لأقرب 100 بيسة) — اكتب ${near.join(' أو ')}`);
+}
+
+/**
  * Issue an invoice from a quote.
- * input: { issue_date?, due_date?, final_subtotal?, customer_address?, notes?, deposit?: { amount, method, ... } }
+ * input: { issue_date?, due_date?, final_subtotal? | final_total? (with VAT), customer_address?, notes?, deposit?: { amount, method, ... } }
  */
 function createFromQuote(db, quote, input = {}, author = null) {
     if (activeForQuote(db, quote.id)) throw err(400, 'لهذا العرض فاتورة سارية — ألغها أولاً إذا أردت إصدار فاتورة جديدة');
+    // The final total with VAT (the discount is on the whole invoice): turned into the amount before VAT
+    const given = (v) => v !== undefined && v !== null && v !== '';
+    if (given(input.final_total)) {
+        if (given(input.final_subtotal)) throw err(400, 'اكتب المبلغ النهائي قبل الضريبة أو الإجمالي شامل الضريبة — لا الاثنين');
+        input = { ...input, final_subtotal: subtotalForTotal(input.final_total, quote.vat_percent) };
+    }
     const details = quote.details || {};
     const range = details.range && details.range.total_to != null && details.range.total_to !== quote.total;
     const hasFinal = input.final_subtotal !== undefined && input.final_subtotal !== null && input.final_subtotal !== '';
@@ -367,4 +396,4 @@ function summary(db, { today = leads.localToday(), mineOf = null } = {}) {
 }
 
 module.exports = {
-    stampWorkDone, addLines, createFromQuote, addPayment, deletePayment, cancel, update, list, get, byNumber, activeForQuote, summary, METHODS, PAY_STATES, DEPOSIT_TYPES, repairCancelled, revise, revisions };
+    stampWorkDone, addLines, createFromQuote, addPayment, deletePayment, cancel, update, list, get, byNumber, activeForQuote, summary, METHODS, PAY_STATES, DEPOSIT_TYPES, repairCancelled, revise, revisions, subtotalForTotal };
