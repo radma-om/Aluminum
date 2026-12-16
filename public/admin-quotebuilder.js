@@ -80,7 +80,8 @@ async function openQuoteBuilder({ customer = null, quote = null, costOnly = fals
                 description: i.description || '', catalog: Boolean(i.product_id) && !invoice, part: i.part || '',
                 ...(i.work_order_id ? { work_order_id: i.work_order_id } : {}),
                 // On an invoice the line keeps what was invoiced (not today's list price)
-                ...(invoice ? { product_id: '', unit_price: i.gross != null && i.quantity ? Math.round((i.gross / i.quantity) * 1000) / 1000 : i.unit_price } : {})
+                // (its product kept as cost_product_id: the minimum margin still counts its cost)
+                ...(invoice ? { product_id: '', ...(i.product_id ? { cost_product_id: i.product_id } : {}), unit_price: i.gross != null && i.quantity ? Math.round((i.gross / i.quantity) * 1000) / 1000 : i.unit_price } : {})
             });
         }
         if (d.quote_discount) { $id('qbDiscType').value = d.quote_discount.type; $id('qbDiscValue').value = d.quote_discount.value; qbDiscTypeChanged(); }
@@ -499,7 +500,8 @@ function qbPayload(all = false) {
             ...(l.item_notes && Object.keys(l.item_notes).length ? { item_notes: { ...l.item_notes } } : {}) }
             : l.product_id ? { product_id: Number(l.product_id), quantity: Number(l.quantity) }
                 : { name: l.name, unit: l.unit, unit_price: l.unit_price === '' ? '' : Number(l.unit_price), quantity: Number(l.quantity),
-                    ...(l.type ? { type: l.type } : {}), ...(l.part ? { part: l.part } : {}), ...(l.work_order_id ? { work_order_id: l.work_order_id } : {}) }),
+                    ...(l.type ? { type: l.type } : {}), ...(l.part ? { part: l.part } : {}), ...(l.work_order_id ? { work_order_id: l.work_order_id } : {}),
+                    ...(l.cost_product_id ? { cost_product_id: Number(l.cost_product_id) } : {}) }),
         ...(!l.calc && String(l.description || '').trim() ? { description: String(l.description).trim() } : {}),
         ...(l.disc_type && l.disc_value !== '' ? { discount: { type: l.disc_type, value: Number(l.disc_value) } } : {})
     }));
@@ -570,7 +572,9 @@ async function qbPreview() {
         // Free lines switched off by the manager (an invoice being edited keeps its own lines)
         const freeBlocked = !qbInvoice && !r.free_lines_allowed && Number(p.free_lines) > 0;
         if (freeBlocked) $id('qbTotals').innerHTML += '<div class="status-text" style="color:#a93226">⚠️ البنود الحرة (بسعر يُكتب يدوياً) للمديرين فقط — اختر البند من المنتجات أو الحاسبات، أو اطلب من المدير.</div>';
-        $id('qbSave').disabled = Boolean(r.over_limit) || freeBlocked || Boolean(qbInvoice && r.total + 0.005 < qbInvoice.paid);
+        // «أقل هامش ربح»: a discount that sells at a loss or under the minimum margin is not saved
+        if (r.below_margin) $id('qbTotals').innerHTML += `<div class="status-text" style="color:#a93226">⚠️ ${esc(r.below_margin.message)}</div>`;
+        $id('qbSave').disabled = Boolean(r.over_limit) || Boolean(r.below_margin) || freeBlocked || Boolean(qbInvoice && r.total + 0.005 < qbInvoice.paid);
         renderQbCost(r.cost);
         setStatus('qbStatus', '');
     } catch (err) {

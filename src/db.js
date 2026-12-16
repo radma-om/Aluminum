@@ -17,6 +17,7 @@ const DEFAULT_SETTINGS = {
     // Employees who follow customers (names); they become accounts with permissions later
     staff_members: [],
     staff_max_discount_percent: 10,
+    min_margin_percent: 10,         // أقل هامش ربح (الربح ÷ سعر البيع قبل الضريبة) يُقبل بعد خصم الموظف أو المدير (0 = بلا حد)
     staff_free_lines: true,
     wallet_min_default: 0,          // العهدة: أقل رصيد قبل تنبيه الإدارة (0 = بلا تنبيه)، ولكل موظف حده إن وُجد
     wallet_categories: ['بترول', 'أكل', 'أدوات', 'منتجات وقطع', 'مواصلات', 'أخرى'],         // يكتب الموظف «بنداً حراً» بسعره في عرض السعر (إيقافه: البنود الحرة للمديرين فقط)
@@ -1020,6 +1021,9 @@ function saveSettings(db, patch) {
         }
         if (key === 'staff_max_discount_percent' && !(value >= 0 && value <= 100)) {
             throw badValue('حد الخصم يجب أن يكون بين 0 و100%');
+        }
+        if (key === 'min_margin_percent' && !(value >= 0 && value <= 90)) {
+            throw badValue('الحد الأدنى لهامش الربح بين 0 و90%');
         }
         if (key === 'google_review_url' && value && !/^https:\/\/[^\s]{6,300}$/.test(String(value).trim())) {
             throw badValue('رابط تقييم Google يجب أن يبدأ بـ https://');

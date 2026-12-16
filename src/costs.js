@@ -11,7 +11,7 @@
    Anything without a cost is listed, so the profit is never overstated
    silently.
    ============================================================= */
-const { unitCost, round2 } = require('./pricing');
+const { unitCost, round2, roundMoney } = require('./pricing');
 
 const pct = (part, whole) => (whole > 0 ? Math.round((part / whole) * 10000) / 100 : null);
 
@@ -109,4 +109,72 @@ function quoteCost(db, input, priced, settings) {
     };
 }
 
-module.exports = { quoteCost, lineCost };
+/* A customer calculator's overhead gate / motors order keeps its choices by name (its lines carry no product):
+   their recorded costs, found by those names. null: not one of them. */
+function calculatorCost(db, d) {
+    const missing = [];
+    let cost = 0;
+    if (d.calculator === 'overhead' || (d.gate_type && !d.shutter_type)) {
+        const size = db.prepare('SELECT cost FROM overhead_sizes WHERE gate_type = ? AND height_cm = ? AND width_cm = ?').get(String(d.gate_type || ''), Number(d.height_cm), Number(d.width_cm));
+        const motor = db.prepare('SELECT cost FROM overhead_motors WHERE name = ?').get(String(d.motor || ''));
+        if (size && size.cost != null) cost += Number(size.cost); else missing.push(`بوابة أوفرهيد ${d.gate_type || ''} ${d.width_cm}×${d.height_cm}`);
+        if (motor && motor.cost != null) cost += Number(motor.cost); else missing.push(d.motor || 'المحرك');
+        return { cost: round2(cost), missing };
+    }
+    if (d.calculator === 'motors') {
+        const item = (name) => db.prepare('SELECT cost FROM motor_items WHERE section_id = ? AND name = ?').get(Number(d.section_id), String(name));
+        const add = (name, qty) => {
+            const i = item(name);
+            if (i && i.cost != null) cost += Number(i.cost) * qty; else missing.push(String(name));
+        };
+        if (d.kit) add(d.kit, Number(d.kit_count) || 1);
+        for (const txt of Array.isArray(d.parts) ? d.parts : []) {
+            const m = String(txt).match(/^(.*) × (\d+)$/);
+            if (m) add(m[1], Number(m[2])); else missing.push(String(txt));
+        }
+        return { cost: round2(cost), missing };
+    }
+    return null;
+}
+
+/* The known cost of a saved quote / invoice, from its items (each gate / kit once, as the builder rebuilds it) */
+function recordCost(db, record, settings) {
+    const groups = (record.details && record.details.calc_groups) || [];
+    const calc = !groups.length ? calculatorCost(db, record.details || {}) : null;
+    if (calc) return calc;
+    const seen = new Set();
+    let cost = 0;
+    const missing = [];
+    for (const i of record.items || []) {
+        if (i.gift) continue;
+        let r;
+        if (i.group !== undefined && i.group !== null && groups[i.group]) {
+            if (seen.has(i.group)) continue;
+            seen.add(i.group);
+            r = lineCost(db, { calc: groups[i.group].calc, params: groups[i.group].params || {} }, [], settings);
+        } else if (i.product_id) {
+            r = lineCost(db, { product_id: i.product_id }, [i], settings);
+        } else {
+            r = { cost: 0, missing: [String(i.name || 'بند حر')] };
+        }
+        cost += r.cost;
+        missing.push(...r.missing);
+    }
+    return { cost: round2(cost), missing };
+}
+
+/* «أقل هامش ربح» (3.73.0): a discount may not bring the price before VAT under cost + the minimum margin.
+   Only the known costs count (a line without a cost counts zero), so a refusal is always a real loss of margin.
+   → null when allowed, else { min, margin, min_subtotal, min_total } (the lowest price allowed, with VAT) */
+function marginCheck(cost, subtotal, vatPercent, settings) {
+    const min = Number(settings.min_margin_percent ?? 10);
+    if (!(min > 0) || !(cost > 0)) return null;
+    const margin = subtotal > 0 ? Math.round(((subtotal - cost) / subtotal) * 10000) / 100 : -100;
+    if (margin + 0.005 >= min) return null;
+    // The lowest price on the 100-baisa grid that keeps the margin
+    const minSubtotal = Math.ceil(round2(cost / (1 - min / 100)) * 10 - 1e-9) / 10;
+    const vat = Number(vatPercent) || 0;
+    return { min, margin, min_subtotal: roundMoney(minSubtotal), min_total: roundMoney(minSubtotal + roundMoney(minSubtotal * vat / 100)) };
+}
+
+module.exports = { quoteCost, lineCost, recordCost, marginCheck };

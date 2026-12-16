@@ -1056,6 +1056,13 @@
                     <span class="status-text">— يُطبَّق على كل موظف أو مسوّق ليس له حد خاص. لحد خاص: «تعديل» ← «أقصى خصم يعطيه». المدير بلا حد.</span>
                     <span class="status-text" id="discDefaultStatus"></span>
                 </div>
+                <div class="filter-row" style="margin-top:8px; align-items:center">
+                    <label for="minMargin" style="font-weight:600">أقل هامش ربح بعد الخصم <span class="unit">(%)</span></label>
+                    <input type="number" id="minMargin" min="0" max="90" step="0.5" style="width:90px">
+                    <button class="btn btn-outline btn-sm" type="button" onclick="saveMinMargin()">حفظ</button>
+                    <span class="status-text">— لا يُقبل خصم (في العرض أو الفاتورة) ينزل السعر قبل الضريبة تحت التكلفة + هذه النسبة من سعر البيع. يسري على الجميع بمن فيهم المدير. 0 = بلا حد.</span>
+                    <span class="status-text" id="minMarginStatus"></span>
+                </div>
             </div>
 
             <div class="card" id="userFormCard">

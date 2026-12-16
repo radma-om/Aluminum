@@ -6,6 +6,11 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.73.0', date: '2026-12-16',
+        ar: ['حماية من البيع بخسارة: لا يُقبل خصم (في عرض السعر أو تعديله أو «الإجمالي النهائي» للفاتورة أو تعديل بنودها) ينزل السعر قبل الضريبة تحت التكلفة + 10% من سعر البيع — ويسري على الجميع بمن فيهم المدير', 'تظهر رسالة حمراء أثناء إنشاء العرض ويتوقف الحفظ، والمدير ومن يرى أسعار الشراء يرون أقل إجمالي مسموح. يغيّر المدير النسبة من «المستخدمون والصلاحيات» ← «أقل هامش ربح بعد الخصم» (0 = بلا حد)'],
+        en: ['Protection from selling at a loss: no discount (on a quote, its edit, an invoice\'s «Final total» or the edit of its lines) may bring the price before VAT under cost + 10% of the selling price — for everyone, managers included', 'A red message shows while building the quote and saving stops; managers and whoever sees purchase prices see the lowest total allowed. The manager changes the share in «Users and permissions» → «Minimum profit margin after a discount» (0 = none)']
+    },
+    {
         version: '3.72.0', date: '2026-12-16',
         ar: ['إنشاء عرض السعر: في «خصم على الإجمالي» خيار جديد «الإجمالي المطلوب شامل الضريبة» — اكتب ما يدفعه العميل (مثلاً 550.000 بدل 560.600) فيُحسب الخصم على إجمالي العرض تلقائياً', 'يدخل في حد خصم الموظف، ويبقى الإجمالي كما هو عند «تعديل البنود»، والفاتورة تصدر بنفس المبلغ'],
         en: ['Creating a quote: «Discount on the total» has a new choice, «Required total including VAT» — type what the customer pays (e.g. 550.000 instead of 560.600) and the discount on the whole quote is worked out', 'It counts against the employee\'s discount limit, the total stays when the lines are edited, and the invoice is issued at the same amount']
