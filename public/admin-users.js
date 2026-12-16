@@ -4,7 +4,7 @@
    Uses api(), $id(), esc(), setStatus() and ME from admin.js.
    ============================================================= */
 
-let usersData = { users: [], sections: {}, roles: {}, scopes: {}, names: [], discount_default: 10 };
+let usersData = { users: [], sections: {}, roles: {}, scopes: {}, names: [], discount_default: 10, min_margin: 10 };
 
 async function loadUsers() {
     usersData = await api('GET', '/api/admin/users');
@@ -12,6 +12,7 @@ async function loadUsers() {
         `<label class="perm"><input type="checkbox" value="${esc(k)}"> ${esc(label)}</label>`).join('');
     $id('staffInput').value = usersData.names.join('، ');
     $id('discDefault').value = usersData.discount_default ?? '';
+    $id('minMargin').value = usersData.min_margin ?? '';
     renderUsers();
     if (!$id('uId').value) resetUserForm();
 }
@@ -44,6 +45,18 @@ function discountCell(u) {
     if (u.role === 'technician') return '—';
     if (u.max_discount_percent !== null && u.max_discount_percent !== undefined) return `<strong>${esc(u.max_discount_percent)}%</strong>`;
     return `${esc(usersData.discount_default)}% <small class="status-text">(العام)</small>`;
+}
+
+async function saveMinMargin() {
+    const v = $id('minMargin').value.trim();
+    if (v === '' || !(Number(v) >= 0 && Number(v) <= 90)) return setStatus('minMarginStatus', 'اكتب نسبة من 0 إلى 90', 'err');
+    try {
+        const s = await api('PUT', '/api/admin/settings', { min_margin_percent: Number(v) });
+        usersData.min_margin = s.min_margin_percent;
+        setStatus('minMarginStatus', 'تم الحفظ ✓', 'ok');
+    } catch (err) {
+        setStatus('minMarginStatus', err.message, 'err');
+    }
 }
 
 async function saveDiscountDefault() {
