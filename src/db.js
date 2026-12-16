@@ -80,6 +80,12 @@ const DEFAULT_SETTINGS = {
     company_phone: '90660001',
     company_address: 'نزوى – سعال',
     company_website: 'radma.co',
+    // Printed on the invoice PDF beside the customer (left column); empty = not printed
+    company_cr: '1160083',                  // رقم السجل التجاري
+    company_vat_number: 'OM1100072515',     // الرقم التعريفي الضريبي
+    bank_account_name: 'TECHNOLOGICAL PANORAMA TRAD',
+    bank_account_number: '0368024675120017',
+    bank_iban: 'OM610270368024675120017',
     calculator_notice: 'الأسعار في الحاسبة الإلكترونية تقديرية - اطلب عرض الأسعار',
     calculator_notes: 'الأسعار تشمل التركيب والملحقات الأساسية\nالأسعار ابتدائية وقد تختلف حسب طبيعة العمل\nالضمان يشمل عيوب التصنيع لمدة 5 سنوات',
     // الشروط والأحكام في ملف PDF لعرض السعر — كل سطر شرط، ويُرقَّم تلقائياً
@@ -1022,6 +1028,10 @@ function saveSettings(db, patch) {
         if (key === 'staff_max_discount_percent' && !(value >= 0 && value <= 100)) {
             throw badValue('حد الخصم يجب أن يكون بين 0 و100%');
         }
+        if (['company_cr', 'company_vat_number', 'bank_account_number', 'bank_iban'].includes(key) && String(value ?? '').trim().length > 40) {
+            throw badValue('السجل التجاري والرقم الضريبي ورقم الحساب وIBAN: 40 حرفاً كحد أقصى');
+        }
+        if (key === 'bank_account_name' && String(value ?? '').trim().length > 80) throw badValue('اسم الحساب البنكي طويل (80 حرفاً كحد أقصى)');
         if (key === 'min_margin_percent' && !(value >= 0 && value <= 90)) {
             throw badValue('الحد الأدنى لهامش الربح بين 0 و90%');
         }

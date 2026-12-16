@@ -1097,6 +1097,7 @@ function createApp(db, { agentClient } = {}) {
         if (staff.can(user, 'agent')) add(['agent_knowledge', 'agent_instructions']);
         if (staff.can(user, 'integrations')) add([
             'company_name', 'company_tagline', 'company_phone', 'company_address', 'company_website',
+            'company_cr', 'company_vat_number', 'bank_account_name', 'bank_account_number', 'bank_iban',
             'calculator_notice', 'calculator_notes', 'quote_terms', 'mazbot_agent_enabled',
             'website_chat_enabled', 'website_chat_greeting'
         ]);
