@@ -60,7 +60,7 @@ function list(db) {
                              WHERE l.phone IS NOT NULL AND l.status NOT IN ('won', 'lost')
                              AND EXISTS (SELECT 1 FROM lead_messages m WHERE m.lead_id = l.id AND m.role = 'customer' AND m.created_at >= datetime('now', ?))
                              ORDER BY last_customer_at DESC`).all(`-${WINDOW_DAYS} days`);
-    const hasQuote = db.prepare("SELECT 1 FROM quotes WHERE substr(replace(replace(customer_phone, '+', ''), ' ', ''), -8) = ? LIMIT 1");
+    const hasQuote = db.prepare("SELECT 1 FROM quotes WHERE substr(replace(replace(customer_phone, '+', ''), ' ', ''), -8) = ? AND cancelled_at IS NULL LIMIT 1");
     const lastOf = db.prepare('SELECT * FROM lead_reminders WHERE phone = ? ORDER BY id DESC LIMIT 1');
     const declined = db.prepare("SELECT 1 FROM lead_reminders WHERE phone = ? AND response = 'no' LIMIT 1");
     const autoreply = require('./autoreply');

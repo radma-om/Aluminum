@@ -43,8 +43,9 @@
 التفاصيل والأمثلة في `README.md` ← «المسار الداخلي لبانوراما».
 
 ### أحداث Webhooks
-`quote.created` · `quote.status_changed` · `invoice.created` · `invoice.updated` · `invoice.cancelled` · `payment.created` · `work_order.created` · `work_order.status_changed` · `work_order.updated` · `product.created` · `product.updated` · `product.deleted` · `purchase.created` · `settings.updated` · `database.restored` · `webhook.test`
+`quote.created` · `quote.status_changed` · `quote.cancelled` · `invoice.created` · `invoice.updated` · `invoice.cancelled` · `payment.created` · `work_order.created` · `work_order.status_changed` · `work_order.updated` · `product.created` · `product.updated` · `product.deleted` · `purchase.created` · `settings.updated` · `database.restored` · `webhook.test`
 
+- **`quote.cancelled` (جديد، 3.70.0):** عند إلغاء عرض سعر من الموظف الذي أعدّه أو المدير. البيانات كائن العرض بنفس شكل `quote.status_changed`، ومعه ثلاثة حقول جديدة: `cancelled_at` و`cancelled_by` و`cancel_reason`. حقل `status` لا يتغير بالإلغاء (لا قيمة جديدة فيه). اشترك فيه من «الربط» ← Webhooks إن أراد المتجر معرفة العروض الملغاة.
 - **جديد في `work_order.created` و`work_order.status_changed`:** داخل `data` حقلان إضافيان، `business` (`radma` أو `panorama`) و`external_ref`. كل الحقول القديمة كما هي.
 - **`work_order.updated` (جديد، 3.65.0):** من نافذة «تعديل / جدولة» حين تبقى الحالة كما هي ويتغير الموعد أو الفني. البيانات كائن أمر العمل بنفس شكل `work_order.status_changed`، ومعها `business` و`external_ref`. يُعاد بعد 1 ثم 5 ثم 15 دقيقة. وتغيير الحالة من هذه النافذة (مثل الجدولة) يرسل الآن `work_order.status_changed`، لا الحدثين معاً.
 - **`lead.message` و`handoff.requested` يُطلقان في الوضع `PANORAMA_TOOLS_ENABLED=1` فقط** (3.63.0): `lead.message` بعد كل رد على رسالة بانوراما أو مختلطة، و`handoff.requested` عند التحويل لفريق بانوراما. الشكل في `README.md` ← «ربط وكيل بانوراما».
@@ -73,6 +74,7 @@
 ## آخر التغييرات
 | التاريخ | التغيير | PR |
 |---|---|---|
+| 2026-12-16 | 3.70.0: إلغاء عرض السعر من الموظف الذي أعدّه أو المدير، مع سبب (`POST /api/admin/quotes/:id/cancel`). العرض الملغى يبقى «ملغى» ويخرج من الإحصاءات و«تتبع» والتذكيرات، وصفحة العميل تقول إنه لم يعد متاحاً. حدث جديد `quote.cancelled`، وحقول جديدة في العرض (`cancelled_at`، `cancelled_by`، `cancel_reason`) دون تغيير `status` ولا أي حدث قائم | PR_NUM |
 | 2026-12-03 | 3.69.1: «المستخدمون والصلاحيات» — عمود «حد الخصم» لكل حساب، وخانة للمدير لتغيير الحد العام (`staff_max_discount_percent`، 10% افتراضياً). الحد الخاص لكل موظف كان موجوداً («أقصى خصم يعطيه»، حتى 100%). حقل جديد `discount_default` في `GET /api/admin/users` (مسار داخلي للوحة). لا تغيير في أي endpoint أو حدث يستخدمه المتجر | #243 |
 | 2026-12-02 | 3.69.0 (أمان، من الفحص الأمني — الملاحظة 9): رمز «تأكيد الجوال» من 6 أرقام، و10 رموز يومياً لكل رقم، وحد يومي عام جديد `public_verify_daily_max` (200) للمدير، و`verify_codes` في `GET /api/admin/public-caps`. لا تغيير في شكل `/api/public/verify/*` ولا في أي endpoint أو حدث يستخدمه المتجر | #241 |
 | 2026-12-02 | 3.68.0 (أمان، من الفحص الأمني — الملاحظة 6): النسخة المرسلة بالبريد بلا تجزئات كلمات مرور الموظفين (الاستعادة تُبقي كلمة المرور الحالية)، وتشفيرها AES-256-GCM بمتغير جديد `BACKUP_ENCRYPTION_KEY` (`.xlsx.enc`)، والاستعادة من اللوحة تقبل الملف المشفّر، و`scripts/decrypt-backup.js` لفكه بدون الخادم. لا تغيير في أي endpoint أو حدث يستخدمه المتجر | #239 |

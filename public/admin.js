@@ -533,20 +533,20 @@ async function loadQuotes() {
                 ${q.details && q.details.free_lines && ME && ME.role === 'manager' ? `<br><span class="badge" style="background:#fdf2e1;color:#8a5a00" title="أسعار كتبها الموظف يدوياً — لا يراها حد الخصم">بند حر × ${esc(q.details.free_lines)}</span>` : ''}</td>
             <td>${esc(SOURCE_NAMES[q.source] || q.source)}</td>
             <td><small>${esc(q.notify_status || '—')}</small></td>
-            <td>
+            <td>${q.cancelled_at ? `<span class="badge" style="background:#fdecea;color:#a93226" title="${esc(q.cancel_reason || '')}">ملغى</span><br><small>${esc(q.cancelled_by || '')}</small>` : `
                 <select onchange="setQuoteStatus(${q.id}, this.value)">
                     ${Object.entries(STATUS_NAMES).map(([k, v]) => `<option value="${k}" ${k === q.status ? 'selected' : ''}>${v}</option>`).join('')}
-                </select>
+                </select>`}
             </td>
             <td style="white-space:nowrap">${q.valid_until ? `<small>${esc(q.valid_until)}</small>` : '—'}
                 ${q.expired ? '<br><span class="badge" style="background:#fdecea;color:#a93226">منتهي</span>' : ''}
-                ${q.valid_until && !q.invoice && ['new', 'contacted'].includes(q.status) ? `<br><button class="link-btn" style="margin:0" onclick="extendQuote(${q.id}, '${esc(q.valid_until)}')">تمديد</button>` : ''}</td>
+                ${q.valid_until && !q.invoice && !q.cancelled_at && ['new', 'contacted'].includes(q.status) ? `<br><button class="link-btn" style="margin:0" onclick="extendQuote(${q.id}, '${esc(q.valid_until)}')">تمديد</button>` : ''}</td>
             <td style="white-space:nowrap">${q.invoice
                 ? `<button class="btn btn-outline btn-sm" onclick="openInvoice(${q.invoice.id})">${esc(q.invoice.number)}</button>`
-                : canSee('invoices') && !['rejected'].includes(q.status) ? `<button class="btn btn-primary btn-sm" onclick="newInvoice(${q.id})">إصدار فاتورة</button>` : '—'}</td>
+                : canSee('invoices') && !['rejected'].includes(q.status) && !q.cancelled_at ? `<button class="btn btn-primary btn-sm" onclick="newInvoice(${q.id})">إصدار فاتورة</button>` : '—'}</td>
             <td style="white-space:nowrap"><button class="btn btn-primary btn-sm" onclick="viewQuote(${q.id})"><i class="fas fa-eye"></i> عرض</button>
                 <button class="btn btn-outline btn-sm" onclick="openQuotePdf(${q.id})">PDF</button>
-                ${q.details && q.details.staff_quote && !q.invoice && ['new', 'contacted'].includes(q.status) ? `<br><button class="link-btn" style="margin:4px 0 0" onclick="openQuoteBuilder({ quote: quotesCache.find((x) => x.id === ${q.id}) })">تعديل البنود</button>` : ''}</td>
+                ${q.details && q.details.staff_quote && !q.invoice && !q.cancelled_at && ['new', 'contacted'].includes(q.status) ? `<br><button class="link-btn" style="margin:4px 0 0" onclick="openQuoteBuilder({ quote: quotesCache.find((x) => x.id === ${q.id}) })">تعديل البنود</button>` : ''}</td>
         </tr>`).join('');
     quotesCache = rows;
     if (ME && ME.role === 'manager') api('GET', '/api/admin/settings').then((st) => { $id('quoteValidityDays').value = st.quote_validity_days; $id('staffFreeLines').checked = st.staff_free_lines !== false; }).catch(() => {});
@@ -618,11 +618,15 @@ async function viewQuote(id) {
         ['المجموع قبل الضريبة', amount(q.subtotal, range.subtotal_to)],
         [`ضريبة القيمة المضافة ${q.vat_percent}%`, amount(q.vat, range.vat_to)]
     ];
-    const canEdit = d.staff_quote && !q.invoice && ['new', 'contacted'].includes(q.status) && canSee('quotes');
+    const cancelled = Boolean(q.cancelled_at);
+    const canEdit = d.staff_quote && !q.invoice && !cancelled && ['new', 'contacted'].includes(q.status) && canSee('quotes');
+    // Cancel: the employee who made it, or a manager; not once it has an invoice (the server checks the same)
+    const canCancel = !cancelled && !q.invoice && canSee('quotes') && ME && (ME.role === 'manager' || (d.created_by && d.created_by === ME.display_name));
     $id('quoteDetail').innerHTML = `
         <h3><i class="fas fa-file-invoice-dollar"></i> عرض سعر <span dir="ltr">${esc(q.ref)}</span>
-            <span class="badge">${esc(STATUS_NAMES[q.status] || q.status)}</span>
-            ${q.expired ? '<span class="badge" style="background:#fdecea;color:#a93226">منتهي</span>' : ''}</h3>
+            ${cancelled ? '<span class="badge" style="background:#fdecea;color:#a93226">ملغى</span>' : `<span class="badge">${esc(STATUS_NAMES[q.status] || q.status)}</span>`}
+            ${q.expired && !cancelled ? '<span class="badge" style="background:#fdecea;color:#a93226">منتهي</span>' : ''}</h3>
+        ${cancelled ? `<p class="status-text" style="color:#a93226;font-weight:700">🚫 أُلغي هذا العرض — ${esc(q.cancelled_by || '')} — ${esc(String(q.cancelled_at).slice(0, 16))}<br>السبب: <span class="no-i18n">${esc(q.cancel_reason || '')}</span></p>` : ''}
         <div class="wo-line"><i class="fas fa-user"></i> <strong class="no-i18n">${esc(q.customer_name || '—')}</strong>
             ${phone ? ` — <a href="tel:+${esc(phone)}" dir="ltr">+${esc(phone)}</a> — <a href="https://wa.me/${esc(phone)}" target="_blank" rel="noopener">واتساب</a>` : ''}
             ${q.customer_city ? ` — <span class="no-i18n">${esc(q.customer_city)}</span>` : ''}</div>
@@ -648,12 +652,13 @@ async function viewQuote(id) {
         ${q.notes ? `<div class="wo-desc no-i18n">${esc(q.notes)}</div>` : ''}
         ${d.free_lines && ME && ME.role === 'manager' ? `<p class="status-text" style="color:#8a5a00">⚠️ في هذا العرض ${esc(d.free_lines)} بند حر بسعر كتبه الموظف يدوياً — راجع سعره، فحد الخصم لا يراه.</p>` : ''}
         ${q.accepted_via === 'customer_page' ? `<p class="status-text" style="color:#1e8449;font-weight:700">✅ وافق العميل على العرض من صفحة العرض${q.accepted_at ? ` — ${esc(String(q.accepted_at).slice(0, 16))}` : ''}</p>` : ''}
-        ${q.customer_url ? quoteShareRow(q) : ''}
+        ${q.customer_url && !cancelled ? quoteShareRow(q) : ''}
         <div class="form-buttons">
             <button class="btn btn-outline" onclick="openQuotePdf(${q.id})"><i class="fas fa-file-pdf"></i> تحميل PDF</button>
             ${canEdit ? `<button class="btn btn-outline" onclick="viewQuoteEdit(${q.id})"><i class="fas fa-pen"></i> تعديل البنود</button>` : ''}
             ${q.invoice ? (canSee('invoices') ? `<button class="btn btn-outline" onclick="closeSheet('quoteSheet'); openInvoice(${q.invoice.id})">${esc(q.invoice.number)}</button>` : '')
-                : canSee('invoices') && q.status !== 'rejected' ? `<button class="btn btn-primary" onclick="closeSheet('quoteSheet'); newInvoice(${q.id})">إصدار فاتورة</button>` : ''}
+                : canSee('invoices') && q.status !== 'rejected' && !cancelled ? `<button class="btn btn-primary" onclick="closeSheet('quoteSheet'); newInvoice(${q.id})">إصدار فاتورة</button>` : ''}
+            ${canCancel ? `<button class="btn btn-outline" style="color:#a93226;border-color:#a93226" onclick="cancelQuote(${q.id})"><i class="fas fa-ban"></i> إلغاء العرض</button>` : ''}
         </div>`;
     viewedQuote = q;
     // Opened from a customer's file: the invoice window finds the quote in this list
@@ -661,6 +666,19 @@ async function viewQuote(id) {
     $id('quoteSheet').hidden = false;
 }
 let viewedQuote = null;
+
+/* Cancel the quote (its maker or a manager): a reason is required; it stays in the list as «ملغى» */
+async function cancelQuote(id) {
+    const reason = await askText('سبب إلغاء العرض (يُحفظ مع العرض):', '', { placeholder: 'مثال: العميل طلب مقاساً آخر / عرض مكرر' });
+    if (reason === null) return;
+    if (reason.trim().length < 3) return tell('اكتب سبب الإلغاء');
+    try {
+        await api('POST', `/api/admin/quotes/${id}/cancel`, { reason: reason.trim() });
+        await tell('أُلغي العرض ✓ — يبقى في القائمة بحالة «ملغى»، ولا يُحسب في الإحصاءات، وصفحته للعميل تقول إنه لم يعد متاحاً.');
+        viewQuote(id);
+        if (document.querySelector('#tab-quotes.active')) loadQuotes().catch(() => {});
+    } catch (err) { tell(err.message); }
+}
 function viewQuoteEdit() { closeSheet('quoteSheet'); openQuoteBuilder({ quote: viewedQuote }); }
 
 /* The admin PDF needs the auth header, so fetch it as a blob and download it */

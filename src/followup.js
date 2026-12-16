@@ -112,7 +112,7 @@ function buildWeekly(db, { today = leads.localToday() } = {}) {
     const fromUtc = new Date(Date.parse(start + 'T00:00:00Z') - 4 * 3600_000).toISOString().replace('T', ' ').slice(0, 19);
     const toUtc = new Date(Date.parse(end + 'T00:00:00Z') + 20 * 3600_000).toISOString().replace('T', ' ').slice(0, 19);
     const between = 'BETWEEN ? AND ?';
-    const quotes = db.prepare(`SELECT status, total FROM quotes WHERE created_at ${between}`).all(fromUtc, toUtc);
+    const quotes = db.prepare(`SELECT status, total FROM quotes WHERE created_at ${between} AND cancelled_at IS NULL`).all(fromUtc, toUtc);
     const won = quotes.filter((q) => q.status === 'accepted' || q.status === 'done');
     const sum = (list) => round2(list.reduce((s, q) => s + Number(q.total || 0), 0));
     const newLeads = db.prepare(`SELECT channel, COUNT(*) AS n FROM leads WHERE created_at ${between} GROUP BY channel`).all(fromUtc, toUtc);
