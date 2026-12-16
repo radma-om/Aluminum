@@ -90,6 +90,7 @@ async function newInvoice(quoteId) {
 function invFinalChanged(which) {
     if (which === 'total' && $id('invFinalTotal').value !== '') $id('invFinal').value = '';
     if (which === 'subtotal' && $id('invFinal').value !== '') $id('invFinalTotal').value = '';
+    invAskPreview(); // the deposit asked follows the final total
     const out = $id('invFinalPreview');
     out.style.color = '';
     if (!invQuote) return;
@@ -142,11 +143,17 @@ async function submitNewInvoice() {
 }
 
 /* The invoice total as it will be issued (the final amount if typed, with the quote's VAT) */
+/* The invoice's total as it will be issued: the final total with VAT, or from the amount before VAT
+   with the server's sums (100 baisa, VAT from the subtotal), or the quote's own */
 function invTotalPreview() {
     if (!invQuote) return 0;
+    const r = (n) => Math.round((Number(n) + (Number(n) >= 0 ? 1 : -1) * 1e-9) * 10) / 10;
+    const p = Number(invQuote.vat_percent) || 0;
+    if ($id('invFinalTotal').value !== '') return r(Number($id('invFinalTotal').value));
     const final = $id('invFinal').value;
     if (final === '') return Number(invQuote.total) || 0;
-    return Math.round(Number(final) * (1 + (Number(invQuote.vat_percent) || 0) / 100) * 100) / 100;
+    const sub = r(Number(final));
+    return r(sub + r(sub * p / 100));
 }
 
 /* The deposit asked, in rials, while it is typed */
@@ -161,7 +168,7 @@ function invAskPreview() {
     $id('invAskAmount').textContent = value > 0 ? `${money2(amount)} ر.ع من ${money2(total)}` : '—';
     $id('invAskAmount').style.color = amount > total + 0.0005 ? '#a93226' : '';
 }
-for (const id of ['invAskType', 'invAskValue', 'invFinal']) {
+for (const id of ['invAskType', 'invAskValue', 'invFinal', 'invFinalTotal']) {
     $id(id).addEventListener('input', invAskPreview);
     $id(id).addEventListener('change', invAskPreview);
 }

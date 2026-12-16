@@ -89,3 +89,12 @@ test('a quote priced as a range is invoiced with its final total', async (t) => 
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.equal(r.body.total, 600);
 });
+
+test('a deposit asked as a percentage counts from the final total', async (t) => {
+    const { db, call } = await start(t);
+    const q = quote560(db);
+    const r = await call('POST', `/api/admin/quotes/${q.id}/invoice`, { final_total: 550, deposit_required: { type: 'percent', value: 50 } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.total, 550);
+    assert.equal(r.body.deposit.amount, 275, '50% of 550.000, not of the quote\'s 560.600');
+});
