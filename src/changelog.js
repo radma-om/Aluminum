@@ -6,6 +6,11 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.72.0', date: '2026-12-16',
+        ar: ['إنشاء عرض السعر: في «خصم على الإجمالي» خيار جديد «الإجمالي المطلوب شامل الضريبة» — اكتب ما يدفعه العميل (مثلاً 550.000 بدل 560.600) فيُحسب الخصم على إجمالي العرض تلقائياً', 'يدخل في حد خصم الموظف، ويبقى الإجمالي كما هو عند «تعديل البنود»، والفاتورة تصدر بنفس المبلغ'],
+        en: ['Creating a quote: «Discount on the total» has a new choice, «Required total including VAT» — type what the customer pays (e.g. 550.000 instead of 560.600) and the discount on the whole quote is worked out', 'It counts against the employee\'s discount limit, the total stays when the lines are edited, and the invoice is issued at the same amount']
+    },
+    {
         version: '3.71.0', date: '2026-12-16',
         ar: ['إصدار الفاتورة: خانة «الإجمالي النهائي شامل الضريبة» — اكتب المبلغ الذي يدفعه العميل (مثلاً 550.000 بدل 560.600) فيُحسب الخصم على إجمالي الفاتورة تلقائياً، مع سطر يعرض قبل الإصدار المبلغ قبل الضريبة والضريبة ومقدار الخصم', 'حد خصم الموظف يُطبَّق عليها، وإن لم يُوصل إلى المبلغ بالضبط (تقريب 100 بيسة) يقترح النظام أقرب مبلغين'],
         en: ['Issuing an invoice: a «Final total including VAT» field — type what the customer pays (e.g. 550.000 instead of 560.600) and the discount on the invoice total is worked out, with a line showing the amount before VAT, the VAT and the discount before issuing', 'The employee\'s discount limit applies; when a total cannot be reached exactly (100-baisa rounding), the two nearest are suggested']

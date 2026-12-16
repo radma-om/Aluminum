@@ -33,6 +33,19 @@ function discountOf(d, base, what) {
     return { type, value: round2(value), amount };
 }
 
+/* The discount that makes the quote's total with VAT exactly `wanted` */
+function totalDiscount(wanted, linesTotal, vatPercent) {
+    const value = num(wanted);
+    if (!Number.isFinite(value) || value <= 0) throw err(400, 'الإجمالي المطلوب غير صالح (خصم الإجمالي)');
+    const target = require('./invoices').subtotalForTotal(value, vatPercent);
+    const amount = roundMoney(linesTotal - target);
+    if (amount < -0.0005) {
+        const now = roundMoney(linesTotal + roundMoney(linesTotal * vatPercent / 100));
+        throw err(400, `الإجمالي المطلوب ${value.toFixed(3)} أعلى من سعر العرض ${now.toFixed(3)} — الخصم يخفض السعر فقط`);
+    }
+    return { type: 'total', value: roundMoney(value), amount: Math.max(0, amount) };
+}
+
 /* A calculator line (a whole gate or motor kit, as the customer calculators price it, with the
    installation of the quote's wilayah) → its priced lines. Prices never come from the screen.
    The lines are the prices before the customer promotion (price() applies it per gate). */
@@ -192,9 +205,13 @@ function price(db, input, settings) {
     const promoAmount = roundMoney(items.filter((i) => !i.gift).reduce((s, i) => s + (i.promo || 0), 0));
     const afterPromo = roundMoney(grossSubtotal - promoAmount - giftAmount);
     const linesTotal = roundMoney(items.reduce((s, i) => s + i.line_total, 0));
-    const quoteDiscount = discountOf(input.discount, linesTotal, 'خصم الإجمالي');
-    const subtotal = roundMoney(linesTotal - quoteDiscount.amount);
     const vatPercent = Number(settings.vat_percent) || 0;
+    // «الإجمالي المطلوب شامل الضريبة» (3.72.0): the discount is what brings the quote, with VAT, to exactly
+    // that total — the same sums as the invoice's «الإجمالي النهائي» (src/invoices.js subtotalForTotal)
+    const quoteDiscount = input.discount && input.discount.type === 'total' && input.discount.value !== '' && input.discount.value !== null && input.discount.value !== undefined
+        ? totalDiscount(input.discount.value, linesTotal, vatPercent)
+        : discountOf(input.discount, linesTotal, 'خصم الإجمالي');
+    const subtotal = roundMoney(linesTotal - quoteDiscount.amount);
     const vat = roundMoney(subtotal * vatPercent / 100);
     const staffDiscount = roundMoney(afterPromo - subtotal);
     return {
@@ -205,7 +222,8 @@ function price(db, input, settings) {
             ...(promoAmount ? { promo_label: promoUsed.label, promo_percent: promoUsed.percent, promo_amount: promoAmount } : {}),
             ...(giftAmount ? { gift_name: giftUsed.name, gift_amount: giftAmount } : {}),
             lines_discount: roundMoney(afterPromo - linesTotal),
-            quote_discount: quoteDiscount.amount ? quoteDiscount : null,
+            // A required total is kept even at a zero discount, so a later edit of the lines still aims at it
+            quote_discount: quoteDiscount.amount || quoteDiscount.type === 'total' ? quoteDiscount : null,
             discount_total: roundMoney(grossSubtotal - subtotal),
             staff_discount: staffDiscount,
             // The employee's own discount, from the price after the promotion: this is what the limit checks
