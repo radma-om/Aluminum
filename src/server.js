@@ -1077,7 +1077,8 @@ function createApp(db, { agentClient } = {}) {
         users: staff.list(db), sections: staff.SECTIONS, roles: staff.ROLES, scopes: staff.SCOPES,
         names: getSettings(db).staff_members || [],
         // The general discount limit, for accounts with none of their own (src/staffquotes.js limitFor)
-        discount_default: Number(getSettings(db).staff_max_discount_percent ?? 10)
+        discount_default: Number(getSettings(db).staff_max_discount_percent ?? 10),
+        min_margin: Number(getSettings(db).min_margin_percent ?? 10)
     }));
     admin.post('/users', (req, res) => res.status(201).json(staff.create(db, req.body || {})));
     admin.put('/users/:id', (req, res) => res.json(staff.update(db, req.params.id, req.body || {})));
@@ -1409,6 +1410,18 @@ function createApp(db, { agentClient } = {}) {
 
     // Costs are shown only to whoever may see purchase prices (managers and the «أسعار الشراء» section)
     const seesCost = (user) => user.role === 'manager' || staff.can(user, 'purchases');
+    // «أقل هامش ربح» (3.73.0): a discount that leaves less than the minimum margin (or a loss) is refused, for
+    // everyone. Whoever may not see purchase prices is not told the cost (nor the lowest price, which shows it).
+    const marginMessage = (user, m) => (seesCost(user)
+        ? `السعر بعد الخصم يحقق هامش ربح ${m.margin}% — أقل من الحد الأدنى ${m.min}%. أقل إجمالي مسموح: ${m.min_total.toFixed(3)} شامل الضريبة (${m.min_subtotal.toFixed(3)} قبل الضريبة)`
+        : `الخصم ينزل السعر تحت الحد الأدنى للربح (${m.min}%) — قلّل الخصم أو اطلب من المدير`);
+    // Recorded costs only (the installation cost typed in the preview is not saved, so it does not count here)
+    const marginFor = (b, priced, settings) => (priced.pricing.staff_discount > 0.005
+        ? costs.marginCheck(costs.quoteCost(db, { ...b, extra_cost: 0 }, priced, settings).total_cost, priced.subtotal, priced.vat_percent, settings) : null);
+    const checkMargin = (req, b, priced, settings) => {
+        const m = marginFor(b, priced, settings);
+        if (m) throw httpError(400, marginMessage(req.user, m));
+    };
     const hideCost = (rows, user) => (seesCost(user) ? rows : rows.map(({ cost, ...r }) => r));
     admin.get('/quotes/catalog', (req, res) => {
         const settings = getSettings(db);
@@ -1433,8 +1446,11 @@ function createApp(db, { agentClient } = {}) {
         const settings = getSettings(db);
         const priced = staffquotes.price(db, req.body || {}, settings);
         const limit = staffquotes.limitFor(req.user, settings);
+        const margin = marginFor(req.body || {}, priced, settings);
         res.json({
             ...priced, discount_limit: limit, over_limit: limit !== null && priced.pricing.discount_percent > limit + 0.005,
+            below_margin: margin ? { message: marginMessage(req.user, margin), min: margin.min,
+                ...(seesCost(req.user) ? { margin: margin.margin, min_total: margin.min_total } : {}) } : null,
             // May this user put free lines in a quote (the builder warns before saving)
             free_lines_allowed: settings.staff_free_lines !== false || limit === null,
             // Cost and profit: only for whoever may see purchase prices
@@ -1464,6 +1480,7 @@ function createApp(db, { agentClient } = {}) {
         if (!customer.name) throw httpError(400, 'اكتب اسم العميل');
         const priced = staffquotes.price(db, b, settings);
         staffquotes.checkLimit(req.user, settings, priced.pricing.discount_percent);
+        checkMargin(req, b, priced, settings);
         staffquotes.checkFreeLines(req.user, settings, b);
         const region = b.region_id ? doors.getRegion(db, b.region_id) : null;
         const quote = saveQuote(db, {
@@ -1493,6 +1510,7 @@ function createApp(db, { agentClient } = {}) {
         const priced = staffquotes.price(db, b, settings);
         staffquotes.checkFreeLines(req.user, settings, b);
         staffquotes.checkLimit(req.user, settings, priced.pricing.discount_percent);
+        checkMargin(req, b, priced, settings);
         const region = b.region_id ? doors.getRegion(db, b.region_id) : null;
         const { calc_groups, region_id, region: oldRegion, free_lines: oldFree, ...kept } = row.details;
         const details = { ...kept, ...staffDetails(req, priced, region), created_by: row.details.created_by, created_by_id: row.details.created_by_id ?? null, quote_discount: priced.pricing.quote_discount, edited_by: staffName(req) };
@@ -1527,6 +1545,12 @@ function createApp(db, { agentClient } = {}) {
             const final = Number(b.final_subtotal);
             if (base > 0 && Number.isFinite(final) && final < base) {
                 staffquotes.checkLimit(req.user, getSettings(db), Math.round(((base - final) / base) * 10000) / 100);
+            }
+            // A lower final amount must still keep the minimum margin over the quote's known cost
+            if (Number.isFinite(final) && final < quote.subtotal - 0.0005) {
+                const settings = getSettings(db);
+                const m = costs.marginCheck(costs.recordCost(db, quote, settings).cost, final, quote.vat_percent, settings);
+                if (m) throw httpError(400, marginMessage(req.user, m));
             }
         }
         const inv = invoices.createFromQuote(db, quote, b, staffName(req));
@@ -1566,6 +1590,7 @@ function createApp(db, { agentClient } = {}) {
         const settings = getSettings(db);
         const priced = staffquotes.price(db, b, settings);
         staffquotes.checkLimit(req.user, settings, priced.pricing.discount_percent);
+        checkMargin(req, b, priced, settings);
         const region = b.region_id ? doors.getRegion(db, b.region_id) : null;
         const old = before.details || {};
         // The sale stays its owner's (commissions); the calculator's own fields (sizes, range…) no longer describe it

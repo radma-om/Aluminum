@@ -570,7 +570,9 @@ async function qbPreview() {
         // Free lines switched off by the manager (an invoice being edited keeps its own lines)
         const freeBlocked = !qbInvoice && !r.free_lines_allowed && Number(p.free_lines) > 0;
         if (freeBlocked) $id('qbTotals').innerHTML += '<div class="status-text" style="color:#a93226">⚠️ البنود الحرة (بسعر يُكتب يدوياً) للمديرين فقط — اختر البند من المنتجات أو الحاسبات، أو اطلب من المدير.</div>';
-        $id('qbSave').disabled = Boolean(r.over_limit) || freeBlocked || Boolean(qbInvoice && r.total + 0.005 < qbInvoice.paid);
+        // «أقل هامش ربح»: a discount that sells at a loss or under the minimum margin is not saved
+        if (r.below_margin) $id('qbTotals').innerHTML += `<div class="status-text" style="color:#a93226">⚠️ ${esc(r.below_margin.message)}</div>`;
+        $id('qbSave').disabled = Boolean(r.over_limit) || Boolean(r.below_margin) || freeBlocked || Boolean(qbInvoice && r.total + 0.005 < qbInvoice.paid);
         renderQbCost(r.cost);
         setStatus('qbStatus', '');
     } catch (err) {
