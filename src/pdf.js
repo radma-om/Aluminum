@@ -126,7 +126,9 @@ class RtlWriter {
     }
 
     /* Word-wrapped paragraph; returns the y below it */
-    paragraph(text, x, y, width, opts = {}) {
+    paragraph(text, x, y, width, opts = {}, fit = (yy) => yy) {
+        // fit(y, lineHeight) → the y to draw the line at (a new page when it does not fit): a long paragraph
+        // continues on the next page line by line instead of running off the bottom
         const size = opts.size || 10;
         const lineHeight = size * 1.9;
         for (const para of String(text ?? '').split('\n')) {
@@ -134,12 +136,13 @@ class RtlWriter {
             for (const word of para.split(/\s+/).filter(Boolean)) {
                 const candidate = current ? current + ' ' + word : word;
                 if (current && this.width(candidate, opts) > width) {
+                    y = fit(y, lineHeight);
                     this.line(current, x, y, width, opts);
                     y += lineHeight;
                     current = word;
                 } else current = candidate;
             }
-            if (current) this.line(current, x, y, width, opts);
+            if (current) { y = fit(y, lineHeight); this.line(current, x, y, width, opts); }
             y += lineHeight;
         }
         return y;
@@ -190,6 +193,7 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
     // (text past the bottom margin) is switched off — it put each stray amount on a page of its own (5 pages)
     const pageBottom = doc.page.height - 50;
     const ensureSpace = (h) => { if (y + h > pageBottom) { doc.addPage(); y = 40; } };
+    const fitLine = (yy, h) => { if (yy + h > pageBottom) { doc.addPage(); return 40; } return yy; };
     doc.page.margins.bottom = 0;
     doc.on('pageAdded', () => { doc.page.margins.bottom = 0; });
     const details = quote.details || {};
@@ -450,7 +454,7 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
     if (quote.notes) notes.push((inv ? 'ملاحظات: ' : 'ملاحظات العميل: ') + quote.notes);
     if (details.fees_note) notes.push(details.fees_note);
     if (details.extra_fees_note) notes.push(details.extra_fees_note);
-    for (const n of notes) { ensureSpace(20); y = w.paragraph('• ' + n, left, y, width, { size: 9.5, color: COLORS.light }) - 4; }
+    for (const n of notes) { ensureSpace(20); y = w.paragraph('• ' + n, left, y, width, { size: 9.5, color: COLORS.light }, fitLine) - 4; }
 
     // ---- Terms and conditions (admin setting; one term per line, numbered here) ----
     // The same terms on the quote and on its invoice
@@ -468,7 +472,8 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
             // Number in its own column at the right, so it never mixes into the Arabic text order
             doc.font('Helvetica-Bold').fontSize(9.5).fillColor(COLORS.text)
                 .text(`${i + 1})`, right - numW, y + 2.5, { width: numW, align: 'right', lineBreak: false });
-            y = w.paragraph(term, left, y, width - numW - 4, { size: 9.5, color: COLORS.text }) - 2;
+            // A long term continues on the next page (ensureSpace above keeps its first line with its number)
+            y = w.paragraph(term, left, y, width - numW - 4, { size: 9.5, color: COLORS.text }, fitLine) - 2;
         });
     }
 

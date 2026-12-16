@@ -48,3 +48,25 @@ test('a gate + extra lines + deposit + payment: 2 pages, nothing scattered, with
         assert.ok(lines.includes('مدة التنفيذ 14 يوم عمل'));
     }
 });
+
+test('a term longer than the page continues on the next pages, every line inside the page', async (t) => {
+    const db = openDatabase(':memory:');
+    const long = Array.from({ length: 400 }, (_, i) => `كلمة${i}`).join(' ');
+    saveSettings(db, { quote_terms: `شرط قصير\n${long}` });
+    const { saveQuote } = require('../src/server');
+    const server = http.createServer(createApp(db));
+    await new Promise((r) => server.listen(0, r));
+    t.after(() => server.close());
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const q = saveQuote(db, { customer_name: 'علي', customer_phone: '96891234567', source: 'web',
+        priced: { items: [{ name: 'بوابة', quantity: 1, unit: 'piece', unit_price: 100, line_total: 100 }], subtotal: 100, vat_percent: 5, vat: 5, total: 105 } });
+    const inv = await (await fetch(base + `/api/admin/quotes/${q.id}/invoice`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + OWNER }, body: '{}' })).json();
+    const ys = [];
+    const original = RtlWriter.prototype.line;
+    RtlWriter.prototype.line = function (text, x, y, ...rest) { if (/كلمة\d/.test(String(text))) ys.push(y); return original.call(this, text, x, y, ...rest); };
+    t.after(() => { RtlWriter.prototype.line = original; });
+    const pdf = Buffer.from(await (await fetch(base + `/api/admin/invoices/${inv.id}/pdf`, { headers: { Authorization: 'Bearer ' + OWNER } })).arrayBuffer());
+    assert.ok(pages(pdf) >= 2, 'the long term runs onto another page');
+    assert.ok(ys.length > 20);
+    assert.ok(ys.every((y) => y >= 40 && y + 9.5 * 1.9 <= 841.89 - 50 + 0.5), 'every line within the page');
+});
