@@ -698,6 +698,8 @@ window.I18N_EN = {
     "رمز QR يظهر بعد كتابة كلمة مرور حسابك": "The QR code shows once you type your account password",
     "عرض رمز QR": "Show the QR code",
     "الإجمالي النهائي شامل الضريبة": "Final total including VAT",
+    "الإجمالي المطلوب شامل الضريبة": "Required total including VAT",
+    "الإجمالي المطلوب (ر.ع، شامل الضريبة)": "Required total (OMR, including VAT)",
     "مثال: 550.000": "e.g. 550.000",
     "(اختياري — للخصم على إجمالي الفاتورة)": "(optional — a discount on the invoice total)",
     "أو المبلغ النهائي قبل الضريبة": "Or the final amount before VAT",
