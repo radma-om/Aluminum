@@ -7,7 +7,7 @@
 module.exports = [
     {
         version: '3.74.0', date: '2026-12-16',
-        ar: ['فاتورة PDF: بيانات العميل وتفاصيل البوابة في العمود الأيمن، وفي العمود الأيسر رقم السجل التجاري والرقم التعريفي الضريبي وتفاصيل الحساب البنكي (اسم الحساب ورقمه وIBAN)', 'تُعدَّل من «الإعدادات» مع بيانات الشركة، والخانة الفارغة لا تُطبع. عرض السعر لا تتغير'],
+        ar: ['فاتورة PDF: بجانب بيانات العميل (العمود الأيسر) رقم السجل التجاري والرقم التعريفي الضريبي وتفاصيل الحساب البنكي (اسم الحساب ورقمه وIBAN)، وتفاصيل البوابة في قسم منفصل أسفلهما', 'تُعدَّل من «الإعدادات» مع بيانات الشركة، والخانة الفارغة لا تُطبع. عرض السعر لا تتغير'],
         en: ['Invoice PDF: beside the customer (left column) the commercial registration, the tax number and the bank account (name, number and IBAN)', 'Edited in «Settings» with the company details; an empty one is not printed. Quotes are unchanged']
     },
     {

@@ -85,3 +85,18 @@ test('a long bank account name wraps inside its column instead of running off th
     assert.equal(parts.map((c) => c.text).join(' '), long, 'nothing lost');
     for (const c of parts) assert.ok(c.x >= 40 && c.size <= c.width + 0.5, `«${c.text}» fits its column`);
 });
+
+test('the invoice PDF puts the gate\'s details in their own box «تفاصيل البوابة»; a quote keeps them beside the customer', async (t) => {
+    const { db, call } = await start(t);
+    const details = { shutter_type: 'رول شتر', variant: '0.8 مم', width_cm: 300, height_cm: 250, count: 1 };
+    const q = saveQuote(db, { customer_name: 'خالد', customer_phone: '96891234567', source: 'web', priced, details });
+    const inv = (await call('POST', `/api/admin/quotes/${q.id}/invoice`, {})).body;
+    const lines = capture(t);
+    await call('GET', `/api/admin/invoices/${inv.id}/pdf`);
+    const title = lines.indexOf('تفاصيل البوابة');
+    assert.ok(title > lines.indexOf('IBAN:'), 'below the customer and the company');
+    assert.ok(lines.indexOf('نوع البوابة:') > title && lines.indexOf('المقاس:') > title);
+    lines.length = 0;
+    await call('GET', `/api/admin/quotes/${q.id}/pdf`);
+    assert.ok(!lines.includes('تفاصيل البوابة') && lines.includes('نوع البوابة:'));
+});
