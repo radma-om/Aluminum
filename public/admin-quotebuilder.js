@@ -48,6 +48,7 @@ async function openQuoteBuilder({ customer = null, quote = null, costOnly = fals
         : customer ? `${customer.name || ''} — +${customer.phone}${customer.city ? ' — ' + customer.city : ''}` : '';
     for (const id of ['qbPhone', 'qbName', 'qbCity', 'qbNotes', 'qbDiscValue']) $id(id).value = '';
     $id('qbDiscType').value = '';
+    qbDiscTypeChanged();
     $id('qbValidity').value = qbCatalog.validity_days;
     $id('qbValidity').disabled = Boolean(quote);
     if (quote) {
@@ -82,7 +83,7 @@ async function openQuoteBuilder({ customer = null, quote = null, costOnly = fals
                 ...(invoice ? { product_id: '', unit_price: i.gross != null && i.quantity ? Math.round((i.gross / i.quantity) * 1000) / 1000 : i.unit_price } : {})
             });
         }
-        if (d.quote_discount) { $id('qbDiscType').value = d.quote_discount.type; $id('qbDiscValue').value = d.quote_discount.value; }
+        if (d.quote_discount) { $id('qbDiscType').value = d.quote_discount.type; $id('qbDiscValue').value = d.quote_discount.value; qbDiscTypeChanged(); }
         // An invoice opens at its own amount: whatever is above it on the first pricing (a promotion that has ended,
         // today's prices, the «المبلغ النهائي» agreed at issue) becomes a discount on the total — see qbPreview
         // (only when the gate was rebuilt as it was: with a choice to pick again, the employee sets the price)
@@ -399,6 +400,15 @@ function qbOnChange(e) {
     qbSchedule();
 }
 for (const id of ['qbDiscType', 'qbDiscValue', 'qbExtraCost']) $id(id).addEventListener('input', () => qbSchedule());
+
+/* «الإجمالي المطلوب شامل الضريبة»: the employee types what the customer pays (e.g. 550.000) and the
+   server works out the discount on the whole quote (3.72.0) */
+function qbDiscTypeChanged() {
+    const total = $id('qbDiscType').value === 'total';
+    $id('qbDiscValueLabel').textContent = total ? 'الإجمالي المطلوب (ر.ع، شامل الضريبة)' : 'قيمة الخصم';
+    $id('qbDiscValue').step = total ? '0.1' : '0.01';
+    $id('qbDiscValue').placeholder = total ? 'مثال: 550.000' : '';
+}
 $id('qbRegion').addEventListener('change', () => qbSchedule());
 
 /* A choice changed in a gate / motor card; a parent choice (type, thickness, height, section) resets what depends on it */

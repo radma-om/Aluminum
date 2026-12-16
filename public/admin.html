@@ -2589,8 +2589,8 @@ X-Aluminum-Signature: sha256=HMAC_SHA256(secret, body)
             <div id="qbLines"></div>
             <div class="qb-add" id="qbAdd"></div>
             <div class="form-grid" style="margin-top:10px">
-                <div class="form-group"><label>خصم على الإجمالي</label><select id="qbDiscType"><option value="">بدون</option><option value="amount">مبلغ (ر.ع)</option><option value="percent">نسبة %</option></select></div>
-                <div class="form-group"><label>قيمة الخصم</label><input type="number" id="qbDiscValue" min="0" step="0.01"></div>
+                <div class="form-group"><label>خصم على الإجمالي</label><select id="qbDiscType" onchange="qbDiscTypeChanged()"><option value="">بدون</option><option value="amount">مبلغ (ر.ع)</option><option value="percent">نسبة %</option><option value="total">الإجمالي المطلوب شامل الضريبة</option></select></div>
+                <div class="form-group"><label id="qbDiscValueLabel">قيمة الخصم</label><input type="number" id="qbDiscValue" min="0" step="0.01"></div>
                 <div class="form-group qb-quote-only"><label>صلاحية العرض <span class="unit">(أيام)</span></label><input type="number" id="qbValidity" min="1" max="365" step="1"></div>
             </div>
             <div class="form-group qb-quote-only"><label>ملاحظات على العرض <span class="unit">(تظهر في PDF)</span></label><input type="text" id="qbNotes" maxlength="1000"></div>
