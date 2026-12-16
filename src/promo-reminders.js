@@ -66,7 +66,7 @@ function list(db) {
                                     json_extract(q.details_json, '$.promo_label') AS promo_label, json_extract(q.details_json, '$.gift_name') AS gift_name,
                                     json_extract(q.details_json, '$.discount_total') AS saving
                              FROM quotes q
-                             WHERE q.status IN ('new', 'contacted') AND q.access_key IS NOT NULL
+                             WHERE q.status IN ('new', 'contacted') AND q.access_key IS NOT NULL AND q.cancelled_at IS NULL
                              AND q.created_at >= datetime('now', '-90 days')
                              AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.quote_id = q.id AND i.status = 'issued')
                              ORDER BY q.id DESC`).all();

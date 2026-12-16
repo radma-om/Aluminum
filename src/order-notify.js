@@ -159,7 +159,7 @@ function trackingFor(db, phone, origin) {
                              FROM invoices i WHERE i.customer_phone IN (${marks}) AND i.status = 'issued' ORDER BY i.id DESC LIMIT 3`).all(...phones);
     const orders = db.prepare(`SELECT * FROM work_orders WHERE customer_phone IN (${marks}) AND invoice_id IS NULL AND status IN ('new', 'scheduled', 'in_progress') ORDER BY id DESC LIMIT 3`).all(...phones);
     const quotes = db.prepare(`SELECT q.ref, q.access_key, q.total, q.valid_until FROM quotes q
-                               WHERE q.customer_phone IN (${marks}) AND q.status IN ('new', 'contacted', 'accepted') AND q.access_key IS NOT NULL
+                               WHERE q.customer_phone IN (${marks}) AND q.status IN ('new', 'contacted', 'accepted') AND q.access_key IS NOT NULL AND q.cancelled_at IS NULL
                                AND q.created_at >= datetime('now', '-90 days')
                                AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.quote_id = q.id AND i.status = 'issued')
                                ORDER BY q.id DESC LIMIT 3`).all(...phones);

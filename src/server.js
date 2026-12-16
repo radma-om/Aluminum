@@ -700,7 +700,7 @@ function createApp(db, { agentClient } = {}) {
         // The promotion is part of what is saved: compare like with like (no duplicate on a second press)
         details = { ...details, ...promotions.quoteDetails(priced.promo) };
         const same = db.prepare(`SELECT * FROM quotes WHERE customer_phone = ? AND customer_name = ? AND details_json = ?
-                                 AND total = ? AND IFNULL(notes, '') = ? AND created_at >= datetime('now', '-30 minutes')
+                                 AND total = ? AND IFNULL(notes, '') = ? AND created_at >= datetime('now', '-30 minutes') AND cancelled_at IS NULL
                                  ORDER BY id DESC LIMIT 1`)
             .get(customer.customer_phone, String(customer.customer_name).trim().slice(0, 120), JSON.stringify(details),
                 priced.total, customer.notes ? String(customer.notes).slice(0, 1000) : '');
@@ -1308,7 +1308,9 @@ function createApp(db, { agentClient } = {}) {
     admin.get('/quotes', (req, res) => {
         const where = [];
         const args = [];
-        if (req.query.status) { where.push('status = ?'); args.push(String(req.query.status)); }
+        // «ملغى» is not a status: the quote keeps its own; a status filter shows the quotes still in force
+        if (req.query.status === 'cancelled') where.push('cancelled_at IS NOT NULL');
+        else if (req.query.status) { where.push('status = ? AND cancelled_at IS NULL'); args.push(String(req.query.status)); }
         // Search by the customer's name or mobile (with or without 968), or the quote number
         const q = String(req.query.q || '').trim().slice(0, 60);
         if (q) {
@@ -1335,7 +1337,7 @@ function createApp(db, { agentClient } = {}) {
        30 days' already invoiced (with who issued it); only the customers this account may see */
     admin.get('/quotes/accepted', (req, res) => {
         quotePage.ensureColumns(db);
-        const rows = db.prepare(`SELECT * FROM quotes WHERE accepted_via = 'customer_page' AND accepted_at >= datetime('now', '-30 days')
+        const rows = db.prepare(`SELECT * FROM quotes WHERE accepted_via = 'customer_page' AND accepted_at >= datetime('now', '-30 days') AND cancelled_at IS NULL
                                  ORDER BY accepted_at DESC LIMIT 100`).all().filter((r) => staff.seesQuote(db, req.user, r));
         res.json(rows.map((r) => {
             const inv = invoices.activeForQuote(db, r.id);
@@ -1355,9 +1357,36 @@ function createApp(db, { agentClient } = {}) {
         if (!row || !staff.seesQuote(db, req.user, row)) throw httpError(404, 'العرض غير موجود');
         return row;
     };
+    const notCancelled = (row) => {
+        if (row.cancelled_at) throw httpError(400, `هذا العرض ملغى (${row.cancelled_by || '—'}) — أنشئ عرضاً جديداً`);
+        return row;
+    };
+
+    /* Cancel a quote: the employee who made it, or a manager. Not once it has an invoice (cancel the
+       invoice first). The quote stays in the list as «ملغى» with who, when and why; the customer's page
+       says it is no longer available; it leaves the statistics, reminders and «تتبع». */
+    admin.post('/quotes/:id/cancel', (req, res) => {
+        const row = notCancelled(quoteFor(req, req.params.id));
+        const quote = parseQuote(row);
+        const who = staffName(req);
+        // Its maker: by account when the quote records it (3.70.0 on); older quotes only have the name
+        const d = quote.details || {};
+        const own = !req.user.owner && (d.created_by_id != null
+            ? d.created_by_id === req.user.id
+            : Boolean(d.created_by) && d.created_by === req.user.display_name);
+        if (req.user.role !== 'manager' && !own) throw httpError(403, 'يلغي العرض من أنشأه أو المدير فقط');
+        if (invoices.activeForQuote(db, row.id)) throw httpError(400, 'لهذا العرض فاتورة — ألغِ الفاتورة أولاً من «الفواتير»');
+        const reason = String((req.body || {}).reason || '').trim().slice(0, 300);
+        if (reason.length < 3) throw httpError(400, 'اكتب سبب الإلغاء');
+        db.prepare("UPDATE quotes SET cancelled_at = datetime('now'), cancelled_by = ?, cancel_reason = ? WHERE id = ? AND cancelled_at IS NULL")
+            .run(who || 'المدير العام', reason, row.id);
+        const { access_key, ...out } = parseQuote(db.prepare('SELECT * FROM quotes WHERE id = ?').get(row.id));
+        webhooks.emit(db, 'quote.cancelled', out);
+        res.json(out);
+    });
 
     admin.patch('/quotes/:id', (req, res) => {
-        quoteFor(req, req.params.id);
+        notCancelled(quoteFor(req, req.params.id));
         const b = req.body || {};
         if (b.status === undefined && b.valid_until === undefined) throw httpError(400, 'لا يوجد ما يُحفظ');
         if (b.status !== undefined && !QUOTE_STATUSES.includes(b.status)) throw httpError(400, 'الحالة غير صالحة');
@@ -1447,14 +1476,15 @@ function createApp(db, { agentClient } = {}) {
     });
     // What an employee quote keeps: who, the discounts, the wilayah and each gate / kit (to edit it later)
     const staffDetails = (req, priced, region) => ({
-        staff_quote: true, created_by: staffName(req), ...priced.pricing,
+        // created_by_id: the account, stable if the name changes or two share it (who may cancel it)
+        staff_quote: true, created_by: staffName(req), created_by_id: req.user.id || null, ...priced.pricing,
         ...(region ? { region_id: region.id, region: region.name } : {}),
         ...(priced.groups.length ? { calc_groups: priced.groups } : {})
     });
 
     /* Change the lines of an employee's quote (before it is invoiced) */
     admin.put('/quotes/:id', (req, res) => {
-        const row = parseQuote(quoteFor(req, req.params.id));
+        const row = parseQuote(notCancelled(quoteFor(req, req.params.id)));
         if (!(row.details && row.details.staff_quote)) throw httpError(400, 'هذا العرض من حاسبة العملاء أو المساعد — لا تُعدَّل بنوده (أنشئ عرضاً جديداً)');
         if (!['new', 'contacted'].includes(row.status)) throw httpError(400, 'لا تُعدَّل بنود عرض مقبول أو مرفوض أو مكتمل');
         if (invoices.activeForQuote(db, row.id)) throw httpError(400, 'لهذا العرض فاتورة — ألغها أولاً لتعديل البنود');
@@ -1465,7 +1495,7 @@ function createApp(db, { agentClient } = {}) {
         staffquotes.checkLimit(req.user, settings, priced.pricing.discount_percent);
         const region = b.region_id ? doors.getRegion(db, b.region_id) : null;
         const { calc_groups, region_id, region: oldRegion, free_lines: oldFree, ...kept } = row.details;
-        const details = { ...kept, ...staffDetails(req, priced, region), created_by: row.details.created_by, quote_discount: priced.pricing.quote_discount, edited_by: staffName(req) };
+        const details = { ...kept, ...staffDetails(req, priced, region), created_by: row.details.created_by, created_by_id: row.details.created_by_id ?? null, quote_discount: priced.pricing.quote_discount, edited_by: staffName(req) };
         db.prepare(`UPDATE quotes SET items_json = ?, details_json = ?, subtotal = ?, vat_percent = ?, vat = ?, total = ?, notes = ? WHERE id = ?`)
             .run(JSON.stringify(priced.items), JSON.stringify(details), priced.subtotal, priced.vat_percent, priced.vat, priced.total,
                 b.notes !== undefined ? (clip(b.notes, 1000) || null) : row.notes, row.id);
@@ -1482,7 +1512,7 @@ function createApp(db, { agentClient } = {}) {
         return inv;
     };
     admin.post('/quotes/:id/invoice', (req, res) => {
-        const quote = parseQuote(quoteFor(req, req.params.id));
+        const quote = parseQuote(notCancelled(quoteFor(req, req.params.id)));
         // A lower final amount is a discount too: the employee's limit counts from the price before any discount
         const b = req.body || {};
         if (b.final_subtotal !== undefined && b.final_subtotal !== null && b.final_subtotal !== '') {
@@ -2226,7 +2256,7 @@ function createApp(db, { agentClient } = {}) {
     }));
     admin.patch('/whatsapp-forms/:id', (req, res) => res.json(require('./whatsapp-forms').setStatus(db, formFor(req, req.params.id), String((req.body || {}).status || ''))));
     admin.post('/quotes/:id/whatsapp', asyncRoute(async (req, res) => {
-        const row = quoteFor(req, req.params.id);
+        const row = notCancelled(quoteFor(req, req.params.id));
         if (!row.access_key) throw httpError(400, 'هذا العرض بلا رابط للعميل');
         const r = await customerNotify.sendQuote(db, parseQuote(row), { link: systemOrigin(req, db) + quotePage.path(row), by: staffName(req) });
         res.json({ ...r, messages: customerNotify.quoteHistory(db, row.id) });

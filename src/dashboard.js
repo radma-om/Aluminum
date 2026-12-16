@@ -48,7 +48,7 @@ function build(db, { days = 30, user = null } = {}) {
                                     json_extract(details_json, '$.created_by') AS d_by, json_extract(details_json, '$.region') AS d_region,
                                     json_extract(details_json, '$.calculator') AS d_calc, json_extract(details_json, '$.staff_quote') AS d_staff,
                                     json_extract(details_json, '$.width_cm') AS d_width, json_extract(details_json, '$.shutter_type') AS d_type
-                             FROM quotes WHERE created_at >= ? ORDER BY id`)
+                             FROM quotes WHERE created_at >= ? AND cancelled_at IS NULL ORDER BY id`) // a cancelled quote is not counted
         .all(utcOf(previousFrom))
         .map(({ d_by: by, d_region: region, d_calc: calculator, d_staff: staffQuote, d_width: width, d_type: type, ...q }) => ({
             ...q, date: local(q.created_at),
