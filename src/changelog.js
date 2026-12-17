@@ -6,6 +6,15 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.76.0', date: '2026-12-17',
+        ar: ['«الموارد البشرية» المرحلة الثانية: المصروفات (مصروف شركة لا يصبح ديناً على الموظف، ومطالبة تعويض مستحقة له حتى تُدفع)، وتكلفة تجديد الوثيقة تُسجَّل مصروفاً مرة واحدة',
+            'السلف بجدول أقساط ورصيد يُحسب من السداد المسجل فقط، بلا فوائد ولا خصم من الراتب قبل مسير الرواتب، ويُعكس السداد الخاطئ بسبب ولا يُحذف — وكشف حساب لكل موظف يفصل المستحق له وما عليه والعهدة النقدية (من «العهدة») وتكاليف الشركة',
+            'العهد والأصول: تسليم وإرجاع ونقل بين الموظفين، والأصل مع شخص واحد في كل وقت، والتلف أو الفقد يفتح مراجعة بلا خصم تلقائي. الاعتماد والدفع لمدير غير الذي طلب'],
+        en: ['«Human resources» phase two: expenses (a company expense never becomes a debt on the employee; a claim is owed to them until paid), and a document\'s renewal cost becomes an expense once',
+            'Advances with an instalment schedule and a balance from the recorded repayments only, no interest and no salary deduction before the payroll, a wrong repayment reversed with its reason, never deleted — and a statement per employee keeping apart what is owed to them, what they owe, their petty cash (from «Petty cash») and the company\'s costs',
+            'Custody and assets: handover, return and transfer between employees, one holder at a time, damage or loss opens a review without automatic deduction. Approving and paying: a manager other than the one who asked']
+    },
+    {
         version: '3.75.0', date: '2026-12-17',
         ar: ['جديد: «الموارد البشرية» (المرحلة الأولى) — ملف لكل موظف (البيانات الشخصية والوظيفية، الربط الاختياري بحساب الدخول، سجل الخدمة بتاريخ السريان)، والعقود كإصدارات لا تُعدَّل، والوثائق (البطاقة، الجواز، تصريح العمل…) بملفاتها وتجديدها وتكلفته',
             'تنبيهات انتهاء الوثائق 90/60/30/7 أيام ويوم الانتهاء، مرة واحدة لكل مرحلة، وصفحة «وثائق تحتاج إجراءً»', 'الحساب البنكي يظهر كاملاً للمديرين فقط، وأي تغيير فيه يعتمده مدير غير الذي طلبه — والأرقام الحساسة لا تُكتب في سجل التدقيق. يُمنح القسم من «المستخدمون والصلاحيات» ← «الموارد البشرية»'],

@@ -2114,6 +2114,8 @@
                 <div class="chips" id="hrViews">
                     <button class="chip on" data-view="employees" onclick="hrView('employees')">الموظفون</button>
                     <button class="chip" data-view="attention" onclick="hrView('attention')">وثائق تحتاج إجراءً</button>
+                    <button class="chip" data-view="money" onclick="hrView('money')">المصروفات والسلف</button>
+                    <button class="chip" data-view="assets" onclick="hrView('assets')">العهد والأصول</button>
                     <button class="chip" data-view="types" onclick="hrView('types')">أنواع الوثائق</button>
                 </div>
                 <div id="hrEmployeesView">
@@ -2136,6 +2138,18 @@
                         </select>
                     </div>
                     <div id="hrAttention"></div>
+                </div>
+                <div id="hrMoneyView" hidden>
+                    <p class="status-text">مصروف الشركة تكلفة عليها وليس ديناً على الموظف. مطالبة التعويض مستحقة للموظف حتى تُدفع. السلفة دين على الموظف يُحسب رصيدها من السداد المسجل فقط، بلا فوائد. يعتمد المصروف والسلفة مديرٌ غير الذي طلبها.</p>
+                    <div id="hrMoney"></div>
+                </div>
+                <div id="hrAssetsView" hidden>
+                    <div class="filter-row">
+                        <select id="hrAssetStatus" onchange="loadHrAssets()"></select>
+                        <button class="btn btn-accent btn-sm" onclick="hrNewAsset()"><i class="fas fa-plus"></i> أصل جديد</button>
+                    </div>
+                    <p class="status-text">الأصل مع شخص واحد في كل وقت. التلف أو الفقد يفتح مراجعة، ولا يُخصم شيء من الموظف تلقائياً.</p>
+                    <div id="hrAssets"></div>
                 </div>
                 <div id="hrTypesView" hidden>
                     <p class="status-text">أيام التنبيه قبل الانتهاء لكل نوع (افتراضياً 90، 60، 30، 7، ويوم الانتهاء 0). يصل التنبيه إشعاراً للمديرين ومن له صلاحية «الموارد البشرية» والمسؤول عن متابعة الوثيقة، مرة واحدة لكل مرحلة، دون رقم الوثيقة.</p>
