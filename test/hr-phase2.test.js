@@ -200,3 +200,25 @@ test('an advance shows its number of instalments and its schedule separately', (
     assert.equal(a.installment_count, 3);
     assert.equal(a.installments.length, 3);
 });
+
+test('Codex #263: the asker is the account (not its name); balances from every record; no overlapping holders', async (t) => {
+    // 1) The general manager renaming themselves (X-Staff-Name) is still the same identity
+    const { call, emp, db } = await start(t);
+    const own = (await call('POST', `/api/admin/hr/employees/${emp.id}/expenses`, { kind: 'claim', category: 'سفر', reason: 'r', amount: '1' })).body.id;
+    assert.throws(() => fin.expenseAction(db, own, 'approve', {}, { id: null, name: 'اسم آخر', manager: true }), /حساب آخر/);
+    const adv = fin.addAdvance(db, emp.id, { amount: '10', installments: 1, first_month: '2027-01', agreement: 'x' }, { id: 7, name: 'قديم' });
+    assert.throws(() => fin.advanceAction(db, adv, 'approve', {}, { id: 7, name: 'اسم جديد', manager: true }), /حساب آخر/, 'a renamed account is still the asker');
+    // 2) 501 approved claims of 1 OMR → 501 owed (not capped at 500)
+    const ins = db.prepare("INSERT INTO hr_expenses (employee_id, kind, category, expense_date, amount_bz, reason, status) VALUES (?, 'claim', 'سفر', '2026-01-01', 1000, 'r', 'approved')");
+    for (let i = 0; i < 501; i++) ins.run(emp.id);
+    assert.equal(fin.ledger(db, emp.id).owed_to_employee.claims_approved_unpaid, 501);
+    // 3) A handover dated before the last return is refused (transfer and a separate assignment)
+    const boss = { id: null, name: 'المدير العام', manager: true };
+    const other = hr.create(db, { name_ar: 'آخر' }, boss);
+    const asset = fin.saveAsset(db, null, { code: 'X-1', description: 'سلم' }, boss);
+    fin.assetAction(db, asset, 'assign', { employee_id: emp.id, assigned_on: '2026-12-01' }, boss);
+    assert.throws(() => fin.assetAction(db, asset, 'transfer', { employee_id: other, returned_on: '2026-12-10', assigned_on: '2026-12-05' }, boss), /قبل آخر إرجاع/);
+    fin.assetAction(db, asset, 'return', { returned_on: '2026-12-10' }, boss);
+    assert.throws(() => fin.assetAction(db, asset, 'assign', { employee_id: other, assigned_on: '2026-12-05' }, boss), /قبل آخر إرجاع/);
+    fin.assetAction(db, asset, 'assign', { employee_id: other, assigned_on: '2026-12-10' }, boss);
+});

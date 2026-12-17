@@ -154,9 +154,12 @@ const optDate = (v, label, required = false) => {
     if (!isDate(v)) throw err(400, `${label}: تاريخ غير صالح (YYYY-MM-DD)`);
     return String(v);
 };
-/* The account that asked never approves its own request */
+/* The account that asked never approves its own request — by the account itself, never its display name
+   (a name can change, and the general manager's shown name comes from the request): the general manager
+   (ADMIN_TOKEN, no account id) is one identity */
+const accountKey = (id) => (id === null || id === undefined ? 'owner' : `u:${Number(id)}`);
 const notSelf = (row, actor, what) => {
-    if ((row.requested_by_id ?? null) === (actor.id ?? null) && row.requested_by === actor.name) throw err(403, `يعتمد ${what} حساب آخر غير الذي طلبه`);
+    if (accountKey(row.requested_by_id) === accountKey(actor.id)) throw err(403, `يعتمد ${what} حساب آخر غير الذي طلبه`);
 };
 
 /* ------------------------------ Expenses and claims ------------------------------ */
@@ -400,6 +403,9 @@ function assetAction(db, id, action, input, actor) {
             const e = employeeOf(db, employeeId);
             if (['terminated', 'archived'].includes(e.status)) throw err(400, 'لا يُسلَّم أصل لموظف منتهية خدمته');
             const on = optDate(input.assigned_on, 'تاريخ التسليم') || today();
+            // Never two holders for overlapping periods: a handover starts on or after the last return
+            const last = db.prepare('SELECT MAX(returned_on) AS d FROM hr_asset_assignments WHERE asset_id = ? AND returned_on IS NOT NULL').get(a.id).d;
+            if (last && on < last) throw err(400, `تاريخ التسليم قبل آخر إرجاع للأصل (${last})`);
             const due = optDate(input.due_return, 'موعد الإرجاع');
             if (due && due < on) throw err(400, 'موعد الإرجاع قبل التسليم');
             db.prepare(`INSERT INTO hr_asset_assignments (asset_id, employee_id, assigned_on, due_return, condition_out, assigned_by, acknowledged) VALUES (?, ?, ?, ?, ?, ?, ?)`)
@@ -448,10 +454,13 @@ function ledger(db, employeeId) {
     const e = employeeOf(db, employeeId);
     const xs = expenses(db, { employeeId: e.id });
     const ads = advances(db, { employeeId: e.id });
-    const claimsOwed = xs.filter((x) => x.kind === 'claim' && x.status === 'approved').reduce((s, x) => s + x.amount_bz, 0);
-    const claimsPending = xs.filter((x) => x.kind === 'claim' && x.status === 'submitted').reduce((s, x) => s + x.amount_bz, 0);
-    const companyPaid = xs.filter((x) => x.kind === 'company' && x.status === 'paid').reduce((s, x) => s + x.amount_bz, 0);
-    const advanceOwed = ads.reduce((s, a) => s + Math.round(a.outstanding * 1000), 0);
+    // The balances from every record (the lists above are capped for display only)
+    const sum = (kind, status) => db.prepare('SELECT IFNULL(SUM(amount_bz), 0) AS s FROM hr_expenses WHERE employee_id = ? AND kind = ? AND status = ?').get(e.id, kind, status).s;
+    const claimsOwed = sum('claim', 'approved');
+    const claimsPending = sum('claim', 'submitted');
+    const companyPaid = sum('company', 'paid');
+    const advanceOwed = db.prepare(`SELECT IFNULL(SUM(a.amount_bz - IFNULL((SELECT SUM(r.amount_bz) FROM hr_advance_repayments r WHERE r.advance_id = a.id AND r.reversed_at IS NULL), 0)), 0) AS s
+        FROM hr_advances a WHERE a.employee_id = ? AND a.status = 'disbursed'`).get(e.id).s;
     const wallet = e.user_id ? require('./wallets').balanceOf(db, e.user_id) : null;
     const held = db.prepare(`SELECT a.code, a.description, a.value_bz, s.assigned_on, s.due_return FROM hr_asset_assignments s JOIN hr_assets a ON a.id = s.asset_id
         WHERE s.employee_id = ? AND s.returned_on IS NULL ORDER BY s.assigned_on`).all(e.id).map((r) => ({ ...r, value: r.value_bz == null ? null : omr(r.value_bz) }));
