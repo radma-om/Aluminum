@@ -6,6 +6,15 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.80.0', date: '2026-12-17',
+        ar: ['«الموارد البشرية» المرحلة السادسة: «الدوام والإجازات» — أيام الراحة والعطلات، وأنواع الإجازات وأرصدتها، وطلب الإجازة ومراجعته بحساب غير الذي سجّله (ولا يعتمد الموظف إجازته)، وإشعار الموظف. ويطلب الموظف إجازته من «العهدة» ← «إجازاتي»',
+            'الحضور يدوياً أو باستيراد CSV مع تقرير الأخطاء ومنع التكرار، والتصحيح يحفظ القيم القديمة وسببه. الحضور وحده لا يخصم شيئاً. الإجازة بدون راتب المعتمدة تُخصم في المسير بأيامها، والعمل الإضافي المعتمد يُحسب بقاعدة معتمدة بمرجعها',
+            'تسوية نهاية الخدمة: قائمة تحقق من السجلات (السلف، العهد، المخالفات، العمولات، المطالبات، رصيد الإجازات)، ومكافأة بقاعدة معتمدة فقط، واعتماد مستقل، وكشف تسوية وشهادة خدمة PDF، وتعطيل الدخول عند الطلب. لا أرقام قانونية افتراضية'],
+        en: ['«Human resources» phase six: «Time and leave» — rest days and holidays, leave types and balances, a leave request reviewed by an account other than the one that recorded it (never by the employee), and the employee notified. Employees request their own leave from «Custody» → «My leave»',
+            'Attendance by hand or by CSV import with an error report and no duplicates; a correction keeps the old values and its reason. Attendance alone deducts nothing. An approved unpaid leave is deducted in the payroll by its days, and approved overtime is valued by an approved rule with its reference',
+            'End-of-service settlement: a checklist from the books (advances, assets, violations, commissions, claims, leave balance), a gratuity only under an approved rule, independent approval, a settlement statement and a service certificate as PDF, and login disabled on request. No default legal numbers']
+    },
+    {
         version: '3.79.0', date: '2026-12-17',
         ar: ['«الموارد البشرية» المرحلة الخامسة: «الرواتب» — هيكل راتب مؤرخ لكل موظف يعتمده مدير غير الذي كتبه، ومسير شهري يجمع الثابت (بالأيام عند التعيين أو التغيير منتصف الشهر) والعمولات المعتمدة وأقساط السلف والاستقطاعات المأذونة والبنود اليدوية بسببها',
             'المسير يعتمده مدير غير الذي احتسبه، ويُقفل بعدها — التصحيح بمسير تكميلي. يمنع الاعتماد صافٍ سالب، أو موظف مشمول بالحماية الاجتماعية بلا قاعدة معتمدة بمرجعها الرسمي (لا نسب افتراضية)',
