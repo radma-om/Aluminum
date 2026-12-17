@@ -338,7 +338,9 @@ function reviewBank(db, id, approve, actor) {
         if (!e) throw err(404, 'الموظف غير موجود');
         if (!e.bank_pending_json) throw err(400, 'لا يوجد تغيير بنكي بانتظار المراجعة');
         const p = JSON.parse(e.bank_pending_json);
-        const same = (p.requested_by_id ?? null) === (actor.id ?? null) && p.requested_by === actor.name;
+        // By the account, never its display name (the general manager, without an account id, is one identity)
+        const key = (id) => (id === null || id === undefined ? 'owner' : `u:${Number(id)}`);
+        const same = key(p.requested_by_id) === key(actor.id);
         if (same) throw err(403, 'يراجع التغيير البنكي حساب آخر غير الذي طلبه');
         if (approve) {
             db.prepare(`UPDATE hr_employees SET bank_name = ?, bank_holder = ?, bank_account = ?, bank_code = ?, bank_reviewed_by = ?, bank_reviewed_at = datetime('now'),
