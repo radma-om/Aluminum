@@ -230,3 +230,27 @@ test('backup: the phase 6 sheets go out and come back', async () => {
     assert.deepEqual(time.settings(dst).rest_days, [5]);
     assert.equal(time.balances(dst, emp, 2026)[0].pending, 2);
 });
+
+test('Codex #272: a leave across two years is refused (one request per year, each against its own balance)', () => {
+    const { db, emp } = base();
+    assert.throws(() => time.requestLeave(db, { employee_id: emp, type_id: annual(db).id, from_date: '2026-12-31', to_date: '2027-01-05' }, CLERK), /سنتين/);
+});
+
+test('Codex #272: approving or cancelling a less-than-full-pay leave sends a calculated run back to be calculated again', () => {
+    const { db, emp, structure } = base();
+    structure(emp, '2026-01-01', { BASIC: '300' });
+    const l = time.requestLeave(db, { employee_id: emp, type_id: unpaid(db).id, from_date: '2026-11-10', to_date: '2026-11-14' }, CLERK);
+    time.leaveAction(db, l, 'approve', {}, OTHER);
+    const run = pay.createRun(db, { period: '2026-11' }, BOSS);
+    pay.calculate(db, run, BOSS);
+    assert.equal(pay.getRun(db, run).employees[0].net, 250);
+    time.leaveAction(db, l, 'cancel', {}, OTHER);
+    assert.equal(pay.getRun(db, run).status, 'draft', 'the stale deduction cannot be approved');
+    assert.throws(() => pay.action(db, run, 'approve', {}, OTHER), /المحسوب/);
+    pay.calculate(db, run, BOSS);
+    assert.equal(pay.getRun(db, run).employees[0].net, 300);
+    // The other way: a leave approved after the calculation
+    const l2 = time.requestLeave(db, { employee_id: emp, type_id: unpaid(db).id, from_date: '2026-11-20', to_date: '2026-11-21' }, CLERK);
+    time.leaveAction(db, l2, 'approve', {}, OTHER);
+    assert.equal(pay.getRun(db, run).status, 'draft');
+});

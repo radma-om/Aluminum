@@ -330,6 +330,8 @@ function requestLeave(db, input, actor) {
     if (!isDate(input.from_date) || !isDate(input.to_date)) throw err(400, 'تاريخ البداية والنهاية (YYYY-MM-DD)');
     if (input.to_date < input.from_date) throw err(400, 'النهاية قبل البداية');
     if (daysIncl(input.from_date, input.to_date) > 366) throw err(400, 'الإجازة أطول من سنة');
+    // Each year's balance is its own: a leave across the new year is two requests
+    if (input.from_date.slice(0, 4) !== input.to_date.slice(0, 4)) throw err(400, `الإجازة تمتد على سنتين — قسّمها إلى طلبين (حتى ${input.from_date.slice(0, 4)}-12-31، ومن ${input.to_date.slice(0, 4)}-01-01)`);
     const overlap = db.prepare("SELECT id FROM hr_leave_requests WHERE employee_id = ? AND status IN ('requested', 'approved') AND from_date <= ? AND to_date >= ?").get(e.id, input.to_date, input.from_date);
     if (overlap) throw err(400, `تتداخل مع طلب إجازة قائم (#${overlap.id})`);
     const work = workingDays(db, input.from_date, input.to_date);
@@ -343,6 +345,12 @@ function lockedFor(db, employeeId, from, to) {
     const { LOCKED } = require('./hr-payroll');
     return db.prepare(`SELECT r.period FROM hr_payroll_runs r JOIN hr_payroll_employees pe ON pe.run_id = r.id WHERE pe.employee_id = ? AND r.kind = 'regular'
         AND r.status IN (${LOCKED.map(() => '?').join(', ')}) AND r.period >= ? AND r.period <= ? ORDER BY r.period LIMIT 1`).get(Number(employeeId), ...LOCKED, from.slice(0, 7), to.slice(0, 7));
+}
+
+/* A calculated (not yet approved) run of these months no longer matches the approved leaves: back to draft,
+   so it is calculated again before anyone can approve it */
+function invalidateRuns(db, from, to) {
+    db.prepare("UPDATE hr_payroll_runs SET status = 'draft' WHERE kind = 'regular' AND status IN ('calculated', 'review') AND period >= ? AND period <= ?").run(from.slice(0, 7), to.slice(0, 7));
 }
 
 /* Returns { id, notify } — notify: the employee's account to tell (the caller sends the app notification) */
@@ -369,6 +377,7 @@ function leaveAction(db, id, what, input, actor) {
             } else if (!optText(input.note, 300)) throw err(400, 'اكتب سبب الرفض');
             db.prepare("UPDATE hr_leave_requests SET status = ?, decided_by = ?, decided_by_id = ?, decided_at = datetime('now'), decision_note = ? WHERE id = ?")
                 .run(what === 'approve' ? 'approved' : 'rejected', actor.name, actor.id ?? null, optText(input.note, 300), r.id);
+            if (what === 'approve' && t.pay_percent < 100) invalidateRuns(db, r.from_date, r.to_date);
         } else if (what === 'cancel') {
             if (r.status === 'requested') {
                 const own = accountKey(r.requested_by_id) === accountKey(actor.id) || (e.user_id && Number(e.user_id) === Number(actor.id));
@@ -379,6 +388,7 @@ function leaveAction(db, id, what, input, actor) {
             } else throw err(400, 'لا يُلغى هذا الطلب');
             db.prepare("UPDATE hr_leave_requests SET status = 'cancelled', decided_by = ?, decided_by_id = ?, decided_at = datetime('now'), decision_note = ? WHERE id = ?")
                 .run(actor.name, actor.id ?? null, optText(input.note, 300), r.id);
+            if (r.status === 'approved' && t.pay_percent < 100) invalidateRuns(db, r.from_date, r.to_date);
         } else throw err(400, 'إجراء غير معروف');
         return { id: r.id, notify: what !== 'cancel' && e.user_id ? { user_id: e.user_id, text: `${t.name} ${r.from_date} ← ${r.to_date}: ${what === 'approve' ? 'اعتُمدت' : 'رُفضت'}` } : null };
     });
