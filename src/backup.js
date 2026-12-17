@@ -61,15 +61,54 @@ const TABLES = [
     ['lead_assignments', 'سجل إسناد المتابعة'],
     ['lead_messages', 'رسائل العملاء'],
     ['lead_notes', 'تقارير المتابعة'],
-    ['customer_external_refs', 'أرقام العملاء في الأنظمة الأخرى']
+    ['customer_external_refs', 'أرقام العملاء في الأنظمة الأخرى'],
+    // الموارد البشرية (3.75.0) — the documents' files are not in the workbook (see docs/hr)
+    ['hr_document_types', 'أنواع وثائق الموظفين'],
+    ['hr_employees', 'الموظفون'],
+    ['hr_employee_history', 'سجل خدمة الموظفين'],
+    ['hr_contracts', 'عقود الموظفين'],
+    ['hr_documents', 'وثائق الموظفين'],
+    // Phase 2 (3.76.0)
+    ['hr_expenses', 'مصروفات الموظفين'],
+    ['hr_advances', 'السلف'],
+    ['hr_advance_installments', 'أقساط السلف'],
+    ['hr_advance_repayments', 'سداد السلف'],
+    ['hr_assets', 'الأصول'],
+    ['hr_asset_assignments', 'تسليم الأصول'],
+    ['hr_asset_events', 'سجل الأصول'],
+    // Phase 3 (3.77.0)
+    ['hr_violation_types', 'أنواع المخالفات'],
+    ['hr_deduction_rules', 'قواعد الاستقطاع'],
+    ['hr_violations', 'المخالفات'],
+    ['hr_violation_employees', 'موظفو المخالفات'],
+    ['hr_violation_steps', 'إجراءات المخالفات'],
+    ['hr_violation_settlements', 'تسويات المخالفات'],
+    // Phase 4 (3.78.0)
+    ['hr_incentive_policies', 'سياسات العمولات'],
+    ['hr_incentive_versions', 'إصدارات سياسات العمولات'],
+    ['hr_incentive_txns', 'معاملات العمولات'],
+    // Phase 5 (3.79.0)
+    ['hr_salary_components', 'بنود الرواتب'],
+    ['hr_payroll_rules', 'قواعد المسير'],
+    ['hr_salary_structures', 'هياكل الرواتب'],
+    ['hr_salary_structure_lines', 'بنود هياكل الرواتب'],
+    ['hr_payroll_runs', 'مسيرات الرواتب'],
+    ['hr_payroll_employees', 'موظفو المسيرات'],
+    ['hr_payroll_lines', 'بنود المسيرات'],
+    ['hr_payroll_payments', 'دفعات الرواتب']
 ];
+const HR_PHASE5 = ['hr_salary_structures', 'hr_salary_structure_lines', 'hr_payroll_runs', 'hr_payroll_employees', 'hr_payroll_lines', 'hr_payroll_payments'];
+const HR_PHASE4 = ['hr_incentive_policies', 'hr_incentive_versions', 'hr_incentive_txns'];
+const HR_PHASE3 = ['hr_violations', 'hr_violation_employees', 'hr_violation_steps', 'hr_violation_settlements'];
+// HR money and assets point at the employees: restored with them, or cleared when an older file brings employees without them
+const HR_PHASE2 = ['hr_expenses', 'hr_advances', 'hr_advance_installments', 'hr_advance_repayments', 'hr_assets', 'hr_asset_assignments', 'hr_asset_events'];
 /* Sheets added after the first backups: an older file without them keeps the current data */
 const OPTIONAL = new Set(['invoice_revisions', 'overhead_sizes', 'overhead_motors', 'overhead_types', 'bonus_months', 'knowledge_items', 'motor_sections', 'motor_items', 'motor_extra_fees',
     'staff_users', 'leads', 'lead_assignments', 'lead_messages', 'lead_notes', 'invoices', 'payments', 'work_orders', 'work_order_events', 'customers', 'service_requests',
-    'wallet_requests', 'wallet_entries', 'customer_external_refs']);
+    'wallet_requests', 'wallet_entries', 'customer_external_refs', 'hr_document_types', 'hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents', ...HR_PHASE2, 'hr_violation_types', 'hr_deduction_rules', ...HR_PHASE3, ...HR_PHASE4, 'hr_salary_components', 'hr_payroll_rules', ...HR_PHASE5]);
 /* Restored together or not at all (a customer without its messages, or messages of another
    backup's customers, would be inconsistent) */
-const GROUPS = [['leads', 'lead_messages', 'lead_notes'], ['invoices', 'payments'], ['work_orders', 'work_order_events'], ['wallet_requests', 'wallet_entries']];
+const GROUPS = [['leads', 'lead_messages', 'lead_notes'], ['invoices', 'payments'], ['work_orders', 'work_order_events'], ['wallet_requests', 'wallet_entries'], ['hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents'], HR_PHASE2, HR_PHASE3, HR_PHASE4, HR_PHASE5];
 const INFO_SHEET = 'معلومات';
 /* Receipt photos (wallet_receipts) are images: each one is written as Base64 text in pieces of
    at most 30,000 characters (an Excel cell holds 32,767), one piece per row, joined on restore. */
@@ -93,6 +132,8 @@ const exportedColumns = (db, table) => columnsOf(db, table).filter((c) => !(NOT_
    each account's current password; an account that no longer exists gets none (a reset link). */
 async function exportWorkbook(db, { receipts = true, passwords = true } = {}) {
     require('./wallets').ensureTables(db);
+    require('./hr-violations').ensureTables(db);
+    require('./hr-payroll').ensureTables(db);
     const wb = new (xl().Workbook)();
     wb.creator = 'Radma pricing';
     wb.created = new Date();
@@ -190,6 +231,8 @@ async function readWorkbook(buffer) {
 /* Replace all the data with the workbook's; all-or-nothing */
 async function restoreWorkbook(db, buffer) {
     require('./wallets').ensureTables(db);
+    require('./hr-violations').ensureTables(db);
+    require('./hr-payroll').ensureTables(db);
     const data = await readWorkbook(buffer);
     if (!data.settings.rows.length) throw err400('ورقة الإعدادات فارغة — الملف غير صالح للاستعادة');
     for (const group of GROUPS) {
@@ -215,11 +258,18 @@ async function restoreWorkbook(db, buffer) {
             const livePasswords = noPasswords ? db.prepare('SELECT username, password_hash FROM staff_users').all() : [];
             const webhookSecrets = data.webhooks
                 ? db.prepare('SELECT id, name, url, secret FROM webhooks WHERE secret IS NOT NULL').all() : [];
+            // HR documents: what identifies each one before the restore (its files and alerts stay only on the same document)
+            const docKey = (d) => [d.id, d.employee_id, d.type_id, d.doc_number || '', d.expiry_date || '', d.created_at || ''].join('|');
+            const hrDocsBefore = data.hr_documents ? new Set(db.prepare('SELECT * FROM hr_documents').all().map(docKey)) : null;
             for (const [table] of [...present].reverse()) db.prepare(`DELETE FROM ${table}`).run();
             // Assignment history was added after the first follow-up backups. If an older
             // file contains leads but no assignment sheet, remove the current history too;
             // otherwise it would refer to the newly restored (different) lead IDs.
             if (data.leads && !data.lead_assignments) db.prepare('DELETE FROM lead_assignments').run();
+            // A 3.75.0 file: its employees, without the money and assets that pointed at the current ones
+            if (data.hr_employees && !data.hr_expenses) for (const t of [...HR_PHASE2].reverse()) db.prepare(`DELETE FROM ${t}`).run();
+            if (data.hr_employees && !data.hr_violations) for (const t of [...HR_PHASE3].reverse()) db.prepare(`DELETE FROM ${t}`).run();
+            if (data.hr_employees && !data.hr_payroll_runs) for (const t of [...HR_PHASE5].reverse()) db.prepare(`DELETE FROM ${t}`).run();
             for (const [table, label] of present) {
                 const cols = exportedColumns(db, table).filter((c) => data[table].header.includes(c));
                 if (!cols.length) throw err400(`ورقة «${label}» لا تحتوي أسماء الأعمدة في الصف الأول`);
@@ -253,6 +303,16 @@ async function restoreWorkbook(db, buffer) {
                 counts.wallet_receipts = data.wallet_receipts.length;
             }
             db.prepare('DELETE FROM wallet_receipts WHERE entry_id NOT IN (SELECT id FROM wallet_entries)').run();
+            // HR: the files and alerts stay only on the very same document (same ID, employee, type, number, dates) —
+            // a restored document that reuses an ID of another one never shows that one's files
+            if (hrDocsBefore) {
+                const same = db.prepare('SELECT * FROM hr_documents').all().filter((d) => hrDocsBefore.has(docKey(d))).map((d) => d.id);
+                const keep = same.length ? `WHERE document_id NOT IN (${same.map(Number).join(', ')})` : '';
+                db.prepare(`DELETE FROM hr_document_files ${keep}`).run();
+                db.prepare(`DELETE FROM hr_document_alerts ${keep}`).run();
+            }
+            db.prepare('DELETE FROM hr_document_files WHERE document_id NOT IN (SELECT id FROM hr_documents)').run();
+            db.prepare('DELETE FROM hr_document_alerts WHERE document_id NOT IN (SELECT id FROM hr_documents)').run();
             db.prepare('UPDATE wallet_entries SET has_receipt = EXISTS (SELECT 1 FROM wallet_receipts r WHERE r.entry_id = wallet_entries.id)').run();
             const keep2fa = db.prepare('UPDATE staff_users SET totp_secret = ?, totp_last_step = ? WHERE username = ?');
             for (const u of twoStep) keep2fa.run(u.totp_secret, u.totp_last_step, u.username);

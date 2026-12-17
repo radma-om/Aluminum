@@ -11,7 +11,8 @@
    ============================================================= */
 
 const RETENTION_DAYS = 365;
-const SENSITIVE = /pass|secret|token|api_?key|^code$|totp|hash|access_key/i;
+// HR (3.75.0): ID, document and bank numbers are not written into the log either
+const SENSITIVE = /pass|secret|token|api_?key|^code$|totp|hash|access_key|civil_id|doc_number|bank_account|iban/i;
 
 /* Records whose "before" is read so the log can show exactly what changed */
 const RECORDS = [

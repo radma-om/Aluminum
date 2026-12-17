@@ -1,0 +1,1133 @@
+/* =============================================================
+   «الموارد البشرية» (3.75.0, phase 1): the employees, each one's file (details, service history,
+   contracts, documents with their files and renewals, bank account and its review), the documents
+   that need action, and the document types with their alert days. The server checks every right;
+   this page only follows (src/hr.js, /api/admin/hr/*).
+   Uses api(), $id(), esc(), setStatus(), askText(), askYes(), muscatTime(), ME, online from the other admin scripts.
+   ============================================================= */
+let hrMeta = null;
+let hrCurrent = null;
+let hrTimer = null;
+const hrMoney = (n) => (n == null ? '—' : Number(n).toFixed(3));
+/* The session, for the raw file requests (api() sends JSON only) */
+const hrAuth = () => { let t = ''; try { t = localStorage.getItem('adminToken') || ''; } catch { /* storage blocked */ } return { Authorization: 'Bearer ' + t }; };
+
+async function hrEnsureMeta() {
+    if (hrMeta) return hrMeta;
+    hrMeta = await api('GET', '/api/admin/hr/meta');
+    $id('hrStatus').innerHTML = '<option value="">الحالي (بدون المؤرشفين)</option>' + Object.entries(hrMeta.statuses).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+    $id('hrAttType').innerHTML = '<option value="">كل الأنواع</option>' + hrMeta.types.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
+    return hrMeta;
+}
+
+function hrView(view) {
+    document.querySelectorAll('#hrViews .chip').forEach((c) => c.classList.toggle('on', c.dataset.view === view));
+    $id('hrEmployeesView').hidden = view !== 'employees';
+    $id('hrAttentionView').hidden = view !== 'attention';
+    $id('hrTypesView').hidden = view !== 'types';
+    if (view === 'attention') loadHrAttention();
+    if (view === 'types') renderHrTypes();
+}
+
+function hrSchedule() { clearTimeout(hrTimer); hrTimer = setTimeout(loadHr, 300); }
+
+async function loadHr() {
+    try {
+        await hrEnsureMeta();
+        const q = new URLSearchParams({ q: $id('hrSearch').value.trim(), status: $id('hrStatus').value, department: $id('hrDept').value });
+        const [r, s] = await Promise.all([api('GET', '/api/admin/hr/employees?' + q), api('GET', '/api/admin/hr/summary')]);
+        const dept = $id('hrDept').value;
+        $id('hrDept').innerHTML = '<option value="">كل الأقسام</option>' + r.departments.map((d) => `<option ${d === dept ? 'selected' : ''}>${esc(d)}</option>`).join('');
+        $id('hrSummary').innerHTML = `<div><small>موظفون فعّالون</small><strong>${s.active}</strong></div>
+            <div><small>في إجازة</small><strong>${s.on_leave}</strong></div>
+            <div><small>وثائق منتهية</small><strong style="color:${s.docs_expired ? '#a93226' : 'inherit'}">${s.docs_expired}</strong></div>
+            <div><small>وثائق قريبة الانتهاء</small><strong style="color:${s.docs_expiring ? '#b9770e' : 'inherit'}">${s.docs_expiring}</strong></div>
+            ${hrMeta.full_bank ? `<div><small>حسابات بنكية بانتظار المراجعة</small><strong>${s.bank_pending}</strong></div>` : ''}`;
+        const badge = s.docs_expired + s.docs_expiring;
+        $id('hrBadge').hidden = !badge;
+        $id('hrBadge').textContent = badge;
+        $id('hrList').innerHTML = r.employees.length ? `<table class="stack-table"><thead><tr><th>الرقم</th><th>الاسم</th><th>القسم / المسمى</th><th>الجوال</th><th>التعيين</th><th>الحالة</th><th></th></tr></thead><tbody>
+            ${r.employees.map((e) => `<tr><td data-label="الرقم">${esc(e.emp_no)}</td>
+                <td data-label="الاسم"><b>${esc(e.name_ar)}</b>${e.name_en ? `<br><small dir="ltr">${esc(e.name_en)}</small>` : ''}${e.user_id ? ' <span class="badge on" title="مرتبط بحساب دخول">حساب</span>' : ''}</td>
+                <td data-label="القسم">${esc(e.department || '—')}<br><small>${esc(e.job_title || '')}</small></td>
+                <td data-label="الجوال"><small dir="ltr">${esc(e.phone || '—')}</small></td>
+                <td data-label="التعيين">${esc(e.hire_date || '—')}</td>
+                <td data-label="الحالة">${esc(e.status_label)}${e.docs_expired ? ` <span class="badge" style="background:#fdecea;color:#a93226">${e.docs_expired} وثيقة منتهية</span>` : ''}</td>
+                <td><button class="btn btn-outline btn-sm" onclick="hrOpen(${Number(e.id)})">الملف</button></td></tr>`).join('')}</tbody></table>`
+            : '<p class="status-text">لا يوجد موظفون بهذه التصفية. أضف أول موظف من «إضافة موظف».</p>';
+        setStatus('hrStatusMsg', '');
+    } catch (err) { setStatus('hrStatusMsg', err.message, 'err'); }
+}
+
+async function loadHrAttention() {
+    try {
+        await hrEnsureMeta();
+        const q = new URLSearchParams({ type: $id('hrAttType').value, state: $id('hrAttState').value });
+        const r = await api('GET', '/api/admin/hr/documents/attention?' + q);
+        const color = { expired: '#a93226', expiring: '#b9770e', renewing: '#1f618d' };
+        $id('hrAttention').innerHTML = r.documents.length ? `<table class="stack-table"><thead><tr><th>الموظف</th><th>الوثيقة</th><th>الانتهاء</th><th>الحالة</th><th>تكلفة التجديد</th><th></th></tr></thead><tbody>
+            ${r.documents.map((d) => `<tr><td data-label="الموظف">${esc(d.employee_name)} <small>(${esc(d.emp_no)})</small><br><small>${esc(d.department || '')}</small></td>
+                <td data-label="الوثيقة">${esc(d.type_name)}</td>
+                <td data-label="الانتهاء">${esc(d.expiry_date || '—')}${d.days_left != null ? `<br><small>${d.days_left < 0 ? `منذ ${-d.days_left} يوماً` : d.days_left === 0 ? 'اليوم' : `بعد ${d.days_left} يوماً`}</small>` : ''}</td>
+                <td data-label="الحالة"><b style="color:${color[d.state] || 'inherit'}">${esc(d.state_label)}</b></td>
+                <td data-label="تكلفة التجديد">${hrMoney(d.renewal_cost)}</td>
+                <td><button class="btn btn-outline btn-sm" onclick="hrOpen(${Number(d.employee_id)})">الملف</button></td></tr>`).join('')}</tbody></table>`
+            : '<p class="status-text">لا توجد وثائق تحتاج إجراءً ✓</p>';
+    } catch (err) { setStatus('hrStatusMsg', err.message, 'err'); }
+}
+
+function renderHrTypes() {
+    $id('hrTypes').innerHTML = `<table class="stack-table"><thead><tr><th>النوع</th><th>أيام التنبيه</th><th>فعّال</th><th></th></tr></thead><tbody>
+        ${hrMeta.types.map((t) => `<tr><td data-label="النوع">${esc(t.name)}</td><td data-label="أيام التنبيه" dir="ltr">${esc(t.alert_days.join(', '))}</td>
+            <td data-label="فعّال">${t.active ? '✓' : '—'}</td>
+            <td><button class="link-btn" onclick="hrEditType(${Number(t.id)})">تعديل</button></td></tr>`).join('')}</tbody></table>
+        <button class="btn btn-outline btn-sm" style="margin-top:8px" onclick="hrEditType(null)"><i class="fas fa-plus"></i> نوع جديد</button>`;
+}
+
+async function hrEditType(id) {
+    const t = id ? hrMeta.types.find((x) => x.id === id) : { name: '', alert_days: [90, 60, 30, 7, 0], active: true };
+    const name = await askText('اسم نوع الوثيقة:', t.name);
+    if (name === null) return;
+    const days = await askText('أيام التنبيه قبل الانتهاء (مفصولة بفواصل، 0 = يوم الانتهاء):', t.alert_days.join(', '));
+    if (days === null) return;
+    const active = id ? await askYes('هل النوع فعّال (يظهر عند إضافة وثيقة)؟', { okLabel: 'فعّال' }) : true;
+    try {
+        const r = await api(id ? 'PUT' : 'POST', '/api/admin/hr/document-types' + (id ? `/${id}` : ''), { name, alert_days: days, active });
+        hrMeta.types = r.types;
+        renderHrTypes();
+        hrMeta = null;
+        await hrEnsureMeta();
+    } catch (err) { tell(err.message); }
+}
+
+/* ------------------------------ The employee's file ------------------------------ */
+
+const HR_FIELDS = [
+    ['name_ar', 'الاسم بالعربية *'], ['name_en', 'الاسم بالإنجليزية'], ['emp_no', 'الرقم الوظيفي (تلقائي إن تُرك)'],
+    ['civil_id', 'رقم البطاقة المدنية / المقيم'], ['nationality', 'الجنسية'], ['birth_date', 'تاريخ الميلاد', 'date'],
+    ['phone', 'الجوال', 'tel'], ['email', 'البريد', 'email'], ['address', 'العنوان'], ['emergency_contact', 'جهة اتصال للطوارئ'],
+    ['branch', 'الفرع'], ['department', 'القسم'], ['job_title', 'المسمى الوظيفي'], ['cost_center', 'مركز التكلفة'], ['work_location', 'موقع العمل'],
+    ['hire_date', 'تاريخ التعيين', 'date'], ['start_date', 'تاريخ المباشرة', 'date'], ['service_end_date', 'تاريخ انتهاء الخدمة', 'date']
+];
+
+function hrForm(e = {}) {
+    const users = hrMeta.users.map((u) => `<option value="${u.id}" ${e.user_id === u.id ? 'selected' : ''}>${esc(u.display_name)}</option>`).join('');
+    return `<div class="form-grid">${HR_FIELDS.map(([k, label, type]) => `<div class="form-group"><label>${esc(label)}</label>
+            <input id="hrf_${k}" type="${type || 'text'}" value="${esc(e[k] ?? '')}" ${['phone', 'email', 'civil_id', 'emp_no', 'name_en'].includes(k) ? 'dir="ltr"' : ''}></div>`).join('')}
+        <div class="form-group"><label>الحالة</label><select id="hrf_status">${Object.entries(hrMeta.statuses).map(([k, v]) => `<option value="${k}" ${(e.status || 'active') === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
+        <div class="form-group"><label>حساب الدخول (اختياري)</label><select id="hrf_user_id"><option value="">— بدون حساب —</option>${users}</select></div>
+        ${e.id ? `<div class="form-group"><label>تاريخ سريان تغيير القسم / المسمى / الحالة</label><input id="hrf_effective_date" type="date"></div>` : ''}
+        <div class="form-group" style="grid-column:1/-1"><label>ملاحظات داخلية</label><textarea id="hrf_notes" rows="2">${esc(e.notes || '')}</textarea></div></div>`;
+}
+
+function hrReadForm(isNew) {
+    const body = {};
+    for (const [k] of HR_FIELDS) body[k] = $id('hrf_' + k).value.trim();
+    body.status = $id('hrf_status').value;
+    body.user_id = $id('hrf_user_id').value || null;
+    body.notes = $id('hrf_notes').value.trim();
+    if (!isNew && $id('hrf_effective_date')) body.effective_date = $id('hrf_effective_date').value || undefined;
+    if (isNew && !body.emp_no) delete body.emp_no;
+    return body;
+}
+
+async function hrNew() {
+    await hrEnsureMeta();
+    hrCurrent = null;
+    $id('hrFileCard').hidden = false;
+    $id('hrFileTitle').textContent = 'موظف جديد';
+    $id('hrFile').innerHTML = `${hrForm()}<div class="db-actions"><button class="btn btn-accent" onclick="hrSaveNew()">حفظ</button><span class="status-text" id="hrFileStatus"></span></div>`;
+    $id('hrFileCard').scrollIntoView({ behavior: 'smooth' });
+}
+
+async function hrSaveNew() {
+    try {
+        const r = await api('POST', '/api/admin/hr/employees', hrReadForm(true));
+        hrCurrent = r;
+        renderHrFile();
+        loadHr();
+    } catch (err) { setStatus('hrFileStatus', err.message, 'err'); }
+}
+
+async function hrOpen(id) {
+    try {
+        await hrEnsureMeta();
+        hrCurrent = await api('GET', `/api/admin/hr/employees/${id}`);
+        renderHrFile();
+        $id('hrFileCard').hidden = false;
+        $id('hrFileCard').scrollIntoView({ behavior: 'smooth' });
+    } catch (err) { tell(err.message); }
+}
+
+function hrCloseFile() { $id('hrFileCard').hidden = true; hrCurrent = null; }
+
+function renderHrFile() {
+    const { employee: e, contracts, documents, history } = hrCurrent;
+    $id('hrFileCard').hidden = false;
+    $id('hrFileTitle').textContent = `${e.name_ar} — ${e.emp_no}`;
+    const bank = e.bank_account ? `${esc(e.bank_name || '')} — ${esc(e.bank_holder || '')} — <span dir="ltr">${esc(e.bank_account)}</span>${e.bank_reviewed_by ? ` <small>(روجع: ${esc(e.bank_reviewed_by)})</small>` : ''}` : 'لا يوجد حساب معتمد';
+    const pending = e.bank_pending ? `<div class="status-text" style="color:#b9770e;margin-top:6px">⏳ تغيير بانتظار المراجعة: ${esc(e.bank_pending.bank_name || '')} — <span dir="ltr">${esc(e.bank_pending.bank_account)}</span> — طلبه ${esc(e.bank_pending.requested_by)}
+        ${hrMeta.full_bank ? `<button class="btn btn-sm btn-accent" onclick="hrBankReview(true)">اعتماد</button> <button class="btn btn-sm btn-outline" onclick="hrBankReview(false)">رفض</button>` : ''}</div>` : '';
+    const docRow = (d) => `<tr style="${d.state === 'renewed' ? 'opacity:.55' : ''}"><td data-label="النوع">${esc(d.type_name)}${d.previous_id ? ' <small>(تجديد)</small>' : ''}</td>
+        <td data-label="الرقم" dir="ltr">${esc(d.doc_number || '—')}</td>
+        <td data-label="الإصدار / الانتهاء">${esc(d.issue_date || '—')} ← ${esc(d.expiry_date || '—')}</td>
+        <td data-label="الحالة"><b>${esc(d.state_label)}</b>${d.days_left != null && d.state !== 'renewed' ? ` <small>(${d.days_left} يوماً)</small>` : ''}${d.verified ? ' ✓' : ''}</td>
+        <td data-label="التكلفة">${hrMoney(d.renewal_cost)}</td>
+        <td data-label="الملفات">${d.files.map((f) => `<a href="#" onclick="hrOpenFile(${d.id}, ${f.id});return false">${esc(f.name)}</a>`).join('<br>') || '—'}</td>
+        <td>${d.state === 'renewed' ? '' : `<button class="link-btn" onclick="hrUpload(${d.id})">رفع ملف</button><br><button class="link-btn" onclick="hrRenew(${d.id})">تجديد</button><br>
+            <button class="link-btn" onclick="hrDocStatus(${d.id}, '${d.status === 'renewing' ? 'active' : 'renewing'}')">${d.status === 'renewing' ? 'إلغاء «قيد التجديد»' : 'قيد التجديد'}</button>
+            ${d.verified ? '' : `<br><button class="link-btn" onclick="hrDocVerify(${d.id})">تم التحقق</button>`}
+            ${d.renewal_cost ? `<br><button class="link-btn" data-doc-cost hidden onclick="hrNewExpense(${d.id}, ${Number(d.renewal_cost)})">سجّل التكلفة مصروفاً</button>` : ''}`}</td></tr>`;
+    $id('hrFile').innerHTML = `
+        <h4>البيانات</h4>${hrForm(e)}
+        <div class="db-actions"><button class="btn btn-accent" onclick="hrSave()">حفظ البيانات</button><span class="status-text" id="hrFileStatus"></span></div>
+        <h4>الحساب البنكي</h4><p>${bank}</p>${pending}
+        <button class="btn btn-outline btn-sm" onclick="hrBankRequest()">${e.bank_account ? 'طلب تغيير الحساب' : 'إضافة حساب'}</button>
+        <p class="status-text">أي تغيير في الحساب البنكي يُعتمد بمراجعة مدير غير الذي طلبه، ولا يُستخدم قبل ذلك.${hrMeta.full_bank ? '' : ' يظهر لك الرقم مخفياً.'}</p>
+        <h4>العقود</h4>
+        ${contracts.length ? `<table class="stack-table"><thead><tr><th>الإصدار</th><th>النوع</th><th>البداية</th><th>النهاية</th><th>نهاية التجربة</th><th>أضافه</th></tr></thead><tbody>
+            ${contracts.map((c) => `<tr><td data-label="الإصدار">${c.version}</td><td data-label="النوع">${esc(c.type_label)}</td><td data-label="البداية">${esc(c.start_date)}</td>
+                <td data-label="النهاية">${esc(c.end_date || '—')}</td><td data-label="التجربة">${esc(c.probation_end || '—')}</td><td data-label="أضافه">${esc(c.created_by || '')}</td></tr>`).join('')}</tbody></table>` : '<p class="status-text">لا توجد عقود مسجلة.</p>'}
+        <button class="btn btn-outline btn-sm" onclick="hrAddContract()"><i class="fas fa-plus"></i> عقد جديد (إصدار)</button>
+        <h4>الوثائق</h4>
+        ${documents.length ? `<table class="stack-table"><thead><tr><th>النوع</th><th>الرقم</th><th>الإصدار ← الانتهاء</th><th>الحالة</th><th>تكلفة التجديد</th><th>الملفات</th><th></th></tr></thead><tbody>${documents.map(docRow).join('')}</tbody></table>` : '<p class="status-text">لا توجد وثائق.</p>'}
+        <button class="btn btn-outline btn-sm" onclick="hrAddDocument()"><i class="fas fa-plus"></i> وثيقة جديدة</button>
+        <h4>سجل الخدمة</h4>
+        ${history.length ? `<ul class="status-text">${history.map((h) => `<li>${esc(h.effective_date)} — ${esc(h.field_label)}: ${esc(h.old_label || '—')} ← ${esc(h.new_label || '—')} <small>(${esc(h.by_name || '')} — ${esc(muscatTime(h.at))})</small></li>`).join('')}</ul>` : '<p class="status-text">لا تغييرات بعد.</p>'}`;
+}
+
+async function hrRefresh(r) { hrCurrent = r; renderHrFile(); loadHr(); }
+
+async function hrSave() {
+    try { await hrRefresh(await api('PATCH', `/api/admin/hr/employees/${hrCurrent.employee.id}`, hrReadForm(false))); setStatus('hrFileStatus', 'تم الحفظ ✓', 'ok'); }
+    catch (err) { setStatus('hrFileStatus', err.message, 'err'); }
+}
+
+async function hrBankRequest() {
+    const bank_name = await askText('اسم البنك:', hrCurrent.employee.bank_name || '');
+    if (bank_name === null) return;
+    const bank_holder = await askText('اسم صاحب الحساب (كما في البنك):', hrCurrent.employee.bank_holder || hrCurrent.employee.name_en || '');
+    if (bank_holder === null) return;
+    const bank_account = await askText('رقم الحساب أو IBAN:', '');
+    if (!bank_account) return;
+    try { await hrRefresh(await api('POST', `/api/admin/hr/employees/${hrCurrent.employee.id}/bank`, { bank_name, bank_holder, bank_account })); }
+    catch (err) { tell(err.message); }
+}
+
+async function hrBankReview(approve) {
+    if (!await askYes(approve ? 'اعتماد الحساب البنكي الجديد؟ سيُستخدم في الرواتب.' : 'رفض التغيير البنكي؟', { danger: !approve })) return;
+    try { await hrRefresh(await api('POST', `/api/admin/hr/employees/${hrCurrent.employee.id}/bank/review`, { approve })); }
+    catch (err) { tell(err.message); }
+}
+
+async function hrAddContract() {
+    const types = Object.entries(hrMeta.contract_types).map(([k, v]) => `${k} = ${v}`).join('\n');
+    const contract_type = await askText(`نوع العقد (اكتب الرمز):\n${types}`, 'unlimited');
+    if (contract_type === null) return;
+    const start_date = await askText('تاريخ بداية العقد (YYYY-MM-DD):', '');
+    if (start_date === null) return;
+    const end_date = await askText('تاريخ النهاية (فارغ لغير محدد المدة):', '');
+    if (end_date === null) return;
+    const probation_end = await askText('نهاية فترة التجربة (اختياري):', '');
+    if (probation_end === null) return;
+    try { await hrRefresh(await api('POST', `/api/admin/hr/employees/${hrCurrent.employee.id}/contracts`, { contract_type: contract_type.trim(), start_date, end_date, probation_end })); }
+    catch (err) { tell(err.message); }
+}
+
+async function hrAddDocument() {
+    const active = hrMeta.types.filter((t) => t.active);
+    const pick = await askText(`نوع الوثيقة (اكتب رقمه):\n${active.map((t, i) => `${i + 1}) ${t.name}`).join('\n')}`, '1');
+    if (pick === null) return;
+    const type = active[Number(pick) - 1];
+    if (!type) return tell('اختر رقماً من القائمة');
+    const doc_number = await askText('رقم الوثيقة (اختياري):', '');
+    if (doc_number === null) return;
+    const issue_date = await askText('تاريخ الإصدار (YYYY-MM-DD، اختياري):', '');
+    if (issue_date === null) return;
+    const expiry_date = await askText('تاريخ الانتهاء (YYYY-MM-DD، اختياري):', '');
+    if (expiry_date === null) return;
+    const renewal_cost = await askText('تكلفة التجديد (ر.ع، اختياري):', '');
+    if (renewal_cost === null) return;
+    try { await hrRefresh(await api('POST', `/api/admin/hr/employees/${hrCurrent.employee.id}/documents`, { type_id: type.id, doc_number, issue_date, expiry_date, renewal_cost })); }
+    catch (err) { tell(err.message); }
+}
+
+async function hrRenew(docId) {
+    const expiry_date = await askText('تاريخ الانتهاء الجديد (YYYY-MM-DD):', '');
+    if (!expiry_date) return;
+    const issue_date = await askText('تاريخ الإصدار الجديد (اختياري):', '');
+    if (issue_date === null) return;
+    const doc_number = await askText('رقم الوثيقة الجديد (اتركه فارغاً لنفس الرقم):', '');
+    if (doc_number === null) return;
+    const renewal_cost = await askText('تكلفة التجديد (ر.ع، اختياري):', '');
+    if (renewal_cost === null) return;
+    try { await hrRefresh(await api('POST', `/api/admin/hr/documents/${docId}/renew`, { expiry_date, issue_date, renewal_cost, ...(doc_number ? { doc_number } : {}) })); }
+    catch (err) { tell(err.message); }
+}
+
+async function hrDocStatus(docId, status) {
+    try { await hrRefresh(await api('PATCH', `/api/admin/hr/documents/${docId}`, { status })); } catch (err) { tell(err.message); }
+}
+async function hrDocVerify(docId) {
+    try { await hrRefresh(await api('PATCH', `/api/admin/hr/documents/${docId}`, { verified: true })); } catch (err) { tell(err.message); }
+}
+
+/* A PDF or a photo, sent as the file itself (3 MB at most), with the signed-in session */
+function hrUpload(docId) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/pdf,image/jpeg,image/png,image/webp';
+    input.onchange = async () => {
+        const f = input.files[0];
+        if (!f) return;
+        if (f.size > 3 * 1024 * 1024) return tell('الملف أكبر من 3 ميجابايت');
+        try {
+            const res = await fetch(`/api/admin/hr/documents/${docId}/files`, { method: 'POST',
+                headers: { ...hrAuth(), 'Content-Type': f.type, 'X-File-Name': encodeURIComponent(f.name) }, body: f });
+            const r = await res.json();
+            if (!res.ok) throw new Error(r.error || 'تعذر الرفع');
+            await hrRefresh(r);
+        } catch (err) { tell(err.message); }
+    };
+    input.click();
+}
+
+async function hrOpenFile(docId, fileId) {
+    try {
+        const res = await fetch(`/api/admin/hr/documents/${docId}/files/${fileId}`, { headers: hrAuth() });
+        if (!res.ok) throw new Error('تعذر فتح الملف');
+        const url = URL.createObjectURL(await res.blob());
+        window.open(url, '_blank', 'noopener');
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) { tell(err.message); }
+}
+
+const switchTabBeforeHr = window.switchTab;
+window.switchTab = function (tabId) {
+    switchTabBeforeHr(tabId);
+    if (typeof online !== 'undefined' && !online) return;
+    if (tabId === 'hr') loadHr();
+};
+
+/* ============================================================= 
+   Phase 2 (3.76.0): expenses and claims, advances, the employee's statement, assets (src/hr-finance.js)
+   ============================================================= */
+let hrFin = null;
+const hrPick = async (title, map, def = '') => {
+    const keys = Object.keys(map);
+    const v = await askText(`${title}\n${keys.map((k, i) => `${i + 1}) ${map[k]}`).join('\n')}`, def);
+    if (v === null) return null;
+    const k = keys[Number(v) - 1] || (map[v] ? v : null);
+    if (!k) { tell('اختر رقماً من القائمة'); return null; }
+    return k;
+};
+const hrList = (arr) => Object.fromEntries(arr.map((x) => [x, x]));
+
+async function hrFinMeta(force = false) {
+    if (!hrFin || force) hrFin = await api('GET', '/api/admin/hr/finance/meta');
+    return hrFin;
+}
+
+const switchHrViewBeforeFin = hrView;
+hrView = function (view) {
+    switchHrViewBeforeFin(view);
+    $id('hrMoneyView').hidden = view !== 'money';
+    $id('hrAssetsView').hidden = view !== 'assets';
+    if (view === 'money') loadHrMoney();
+    if (view === 'assets') loadHrAssets();
+};
+
+/* What waits for a decision or a payment, across the employees */
+async function loadHrMoney() {
+    try {
+        const m = await hrFinMeta(true);
+        const [x, a] = await Promise.all([api('GET', '/api/admin/hr/expenses'), api('GET', '/api/admin/hr/advances')]);
+        const s = m.summary;
+        $id('hrMoney').innerHTML = `<div class="money-grid">
+                <div><small>مصروفات بانتظار الاعتماد</small><strong>${s.expenses_pending}</strong></div>
+                <div><small>مطالبات معتمدة لم تُدفع</small><strong>${hrMoney(s.claims_unpaid_bz / 1000)}</strong></div>
+                <div><small>سلف بانتظار الاعتماد أو الصرف</small><strong>${s.advances_pending}</strong></div>
+                <div><small>أرصدة السلف القائمة</small><strong>${hrMoney(s.advances_outstanding_bz / 1000)}</strong></div></div>
+            <h4>المصروفات والمطالبات</h4>${hrExpenseTable(x.expenses, true)}
+            <h4>السلف</h4>${hrAdvanceTable(a.advances, true)}`;
+    } catch (err) { setStatus('hrStatusMsg', err.message, 'err'); }
+}
+
+function hrExpenseTable(rows, withName) {
+    if (!rows.length) return '<p class="status-text">لا توجد مصروفات.</p>';
+    return `<table class="stack-table"><thead><tr>${withName ? '<th>الموظف</th>' : ''}<th>التاريخ</th><th>النوع</th><th>الفئة / السبب</th><th>المبلغ</th><th>الحالة</th><th></th></tr></thead><tbody>
+        ${rows.map((x) => `<tr>${withName ? `<td data-label="الموظف">${esc(x.employee_name)}</td>` : ''}<td data-label="التاريخ">${esc(x.expense_date)}</td>
+            <td data-label="النوع">${esc(x.kind_label)}</td><td data-label="الفئة">${esc(x.category)}<br><small>${esc(x.reason)}</small></td>
+            <td data-label="المبلغ">${hrMoney(x.amount)}</td>
+            <td data-label="الحالة">${esc(x.status_label)}${x.requested_by ? `<br><small>طلبه ${esc(x.requested_by)}${x.reviewed_by ? ` — اعتمده ${esc(x.reviewed_by)}` : ''}</small>` : ''}</td>
+            <td>${x.status === 'submitted' && hrFin && hrFin.manager ? `<button class="link-btn" onclick="hrExpenseDo(${x.id}, 'approve')">اعتماد</button><br><button class="link-btn" onclick="hrExpenseDo(${x.id}, 'reject')">رفض</button>` : ''}
+                ${x.status === 'approved' && hrFin && hrFin.manager ? `<button class="link-btn" onclick="hrExpenseDo(${x.id}, 'pay')">تسجيل الدفع</button>` : ''}
+                ${['submitted', 'approved'].includes(x.status) ? `<br><button class="link-btn" onclick="hrExpenseDo(${x.id}, 'cancel')">إلغاء</button>` : ''}</td></tr>`).join('')}</tbody></table>`;
+}
+
+function hrAdvanceTable(rows, withName) {
+    if (!rows.length) return '<p class="status-text">لا توجد سلف.</p>';
+    return `<table class="stack-table"><thead><tr>${withName ? '<th>الموظف</th>' : ''}<th>المبلغ</th><th>الأقساط</th><th>المسدد / المتبقي</th><th>الحالة</th><th></th></tr></thead><tbody>
+        ${rows.map((a) => `<tr>${withName ? `<td data-label="الموظف">${esc(a.employee_name)}</td>` : ''}<td data-label="المبلغ">${hrMoney(a.amount)}</td>
+            <td data-label="الأقساط">${a.installment_count} × من ${esc(a.first_month)}<br><small>${esc(String(a.agreement || '').slice(0, 80))}</small></td>
+            <td data-label="المسدد">${hrMoney(a.repaid)} / <b>${hrMoney(a.outstanding)}</b></td>
+            <td data-label="الحالة">${esc(a.status_label)}</td>
+            <td>${a.status === 'requested' && hrFin && hrFin.manager ? `<button class="link-btn" onclick="hrAdvanceDo(${a.id}, 'approve')">اعتماد</button><br><button class="link-btn" onclick="hrAdvanceDo(${a.id}, 'reject')">رفض</button>` : ''}
+                ${a.status === 'approved' && hrFin && hrFin.manager ? `<button class="link-btn" onclick="hrAdvanceDo(${a.id}, 'disburse')">تسجيل الصرف</button>` : ''}
+                ${a.status === 'disbursed' ? `<button class="link-btn" onclick="hrAdvanceDo(${a.id}, 'repay')">تسجيل سداد</button>` : ''}
+                ${a.repayments.some((r) => !r.reversed) && hrFin && hrFin.manager ? `<br><button class="link-btn" onclick="hrAdvanceReverse(${a.id})">عكس سداد</button>` : ''}
+                ${['requested', 'approved'].includes(a.status) ? `<br><button class="link-btn" onclick="hrAdvanceDo(${a.id}, 'cancel')">إلغاء</button>` : ''}</td></tr>`).join('')}</tbody></table>`;
+}
+
+async function hrAfterMoney() {
+    if (!$id('hrMoneyView').hidden) await loadHrMoney();
+    if (hrCurrent && hrCurrent.employee) await hrLoadLedger(hrCurrent.employee.id);
+}
+
+async function hrExpenseDo(id, action) {
+    const body = {};
+    if (action === 'reject' || action === 'cancel') { body.note = await askText(action === 'reject' ? 'سبب الرفض:' : 'سبب الإلغاء:', ''); if (!body.note) return; }
+    if (action === 'pay') {
+        body.method = await hrPick('طريقة الدفع:', hrFin.pay_methods, '1'); if (!body.method) return;
+        body.reference = await askText('رقم المرجع (اختياري):', ''); if (body.reference === null) return;
+    }
+    try { await api('POST', `/api/admin/hr/expenses/${id}/${action}`, body); await hrAfterMoney(); } catch (err) { tell(err.message); }
+}
+
+async function hrAdvanceDo(id, action) {
+    const body = {};
+    if (action === 'reject' || action === 'cancel') { body.note = await askText(action === 'reject' ? 'سبب الرفض:' : 'سبب الإلغاء:', ''); if (!body.note) return; }
+    if (action === 'disburse' || action === 'repay') {
+        if (action === 'repay') { body.amount = await askText('مبلغ السداد (ر.ع):', ''); if (!body.amount) return; }
+        body.method = await hrPick(action === 'repay' ? 'طريقة السداد (الخصم من الراتب يأتي مع مسير الرواتب):' : 'طريقة الصرف:', hrFin.pay_methods, '1'); if (!body.method) return;
+        body.reference = await askText('رقم المرجع (اختياري):', ''); if (body.reference === null) return;
+    }
+    if (action === 'approve' && !await askYes('اعتماد السلفة وفق الاتفاق والأقساط المسجلة؟')) return;
+    try { await api('POST', `/api/admin/hr/advances/${id}/${action}`, body); await hrAfterMoney(); } catch (err) { tell(err.message); }
+}
+
+async function hrAdvanceReverse(id) {
+    try {
+        const a = (await api('GET', `/api/admin/hr/advances?employee=${hrCurrent ? hrCurrent.employee.id : ''}`)).advances.find((x) => x.id === id)
+            || (await api('GET', '/api/admin/hr/advances')).advances.find((x) => x.id === id);
+        const live = a.repayments.filter((r) => !r.reversed);
+        const pick = await askText(`أي سداد تعكس؟\n${live.map((r, i) => `${i + 1}) ${r.paid_on} — ${hrMoney(r.amount)} — ${r.method_label}`).join('\n')}`, '1');
+        const r = live[Number(pick) - 1];
+        if (!r) return;
+        const reason = await askText('سبب العكس:', '');
+        if (!reason) return;
+        await api('POST', `/api/admin/hr/advances/${id}/reverse`, { repayment_id: r.id, reason });
+        await hrAfterMoney();
+    } catch (err) { tell(err.message); }
+}
+
+/* In the employee's file: the statement, then the lists, with «new expense» and «new advance» */
+async function hrLoadLedger(employeeId) {
+    const box = $id('hrLedger');
+    if (!box) return;
+    try {
+        await hrFinMeta();
+        const r = await api('GET', `/api/admin/hr/employees/${employeeId}/ledger`);
+        const l = r.ledger;
+        box.innerHTML = `<div class="money-grid">
+                <div><small>مستحق للموظف (مطالبات معتمدة)</small><strong>${hrMoney(l.owed_to_employee.claims_approved_unpaid)}</strong></div>
+                <div><small>مطالبات بانتظار الاعتماد</small><strong>${hrMoney(l.owed_to_employee.claims_pending)}</strong></div>
+                <div><small>على الموظف (أرصدة السلف)</small><strong>${hrMoney(l.owed_by_employee.advances_outstanding)}</strong></div>
+                <div><small>رصيد العهدة النقدية</small><strong>${l.custody.petty_cash_balance == null ? '<small>لا حساب مرتبط</small>' : hrMoney(l.custody.petty_cash_balance)}</strong></div>
+                <div><small>مصروفات دفعتها الشركة</small><strong>${hrMoney(l.company_costs.expenses_paid)}</strong></div></div>
+            ${l.custody.assets.length ? `<p class="status-text">العهد العينية: ${l.custody.assets.map((a) => `${esc(a.code)} — ${esc(a.description)}${a.due_return ? ` (الإرجاع ${esc(a.due_return)})` : ''}`).join('، ')}</p>` : ''}
+            <button class="btn btn-outline btn-sm" onclick="hrNewExpense()"><i class="fas fa-plus"></i> مصروف / مطالبة</button>
+            <button class="btn btn-outline btn-sm" onclick="hrNewAdvance()"><i class="fas fa-plus"></i> سلفة</button>
+            <h5>المصروفات والمطالبات</h5>${hrExpenseTable(r.expenses, false)}
+            <h5>السلف</h5>${hrAdvanceTable(r.advances, false)}
+            <h5>الحركة</h5>${l.lines.length ? `<ul class="status-text">${l.lines.map((x) => `<li>${esc(x.date)} — ${esc(x.label)} — <b>${hrMoney(x.amount)}</b> — ${esc(x.status)} <small>(${esc(x.ref)})</small></li>`).join('')}</ul>` : '<p class="status-text">لا حركة بعد.</p>'}`;
+    } catch (err) { box.innerHTML = `<p class="status-text">${esc(err.message)}</p>`; }
+}
+
+const renderHrFileBeforeFin = renderHrFile;
+renderHrFile = function () {
+    renderHrFileBeforeFin();
+    $id('hrFile').insertAdjacentHTML('beforeend', '<h4>المصروفات والسلف وكشف الحساب</h4><div id="hrLedger"><p class="status-text">…</p></div>');
+    hrLoadLedger(hrCurrent.employee.id);
+    // A document's renewal cost → one company expense
+    document.querySelectorAll('#hrFile [data-doc-cost]').forEach((b) => { b.hidden = false; });
+};
+
+async function hrNewExpense(documentId = null, cost = '') {
+    await hrFinMeta();
+    const kind = documentId ? 'company' : await hrPick('النوع:', hrFin.expense_kinds, '1');
+    if (!kind) return;
+    const category = documentId ? 'تصاريح وتجديد وثائق' : await hrPick('الفئة:', hrList(hrFin.categories), '1');
+    if (!category) return;
+    const amount = await askText('المبلغ (ر.ع):', String(cost || ''));
+    if (!amount) return;
+    const reason = await askText('السبب / التفاصيل:', documentId ? 'تكلفة تجديد وثيقة' : '');
+    if (!reason) return;
+    const expense_date = await askText('التاريخ (YYYY-MM-DD، فارغ = اليوم):', '');
+    if (expense_date === null) return;
+    try {
+        await api('POST', `/api/admin/hr/employees/${hrCurrent.employee.id}/expenses`, { kind, category, amount, reason, expense_date, ...(documentId ? { document_id: documentId } : {}) });
+        await hrAfterMoney();
+    } catch (err) { tell(err.message); }
+}
+
+async function hrNewAdvance() {
+    const amount = await askText('مبلغ السلفة (ر.ع):', '');
+    if (!amount) return;
+    const installments = await askText('عدد الأقساط:', '1');
+    if (!installments) return;
+    const first_month = await askText('شهر أول قسط (YYYY-MM):', new Date(Date.now() + 4 * 3600_000 + 31 * 86400000).toISOString().slice(0, 7));
+    if (!first_month) return;
+    const agreement = await askText('نص الاتفاق مع الموظف (المبلغ، الأقساط، طريقة السداد) — بلا فوائد:', '', { multiline: true });
+    if (!agreement) return;
+    try {
+        await api('POST', `/api/admin/hr/employees/${hrCurrent.employee.id}/advances`, { amount, installments: Number(installments), first_month, agreement });
+        await hrAfterMoney();
+    } catch (err) { tell(err.message); }
+}
+
+/* ------------------------------ Assets ------------------------------ */
+
+async function loadHrAssets() {
+    try {
+        const m = await hrFinMeta();
+        const sel = $id('hrAssetStatus');
+        if (!sel.options.length) sel.innerHTML = '<option value="">كل الأصول</option><option value="overdue">متأخرة الإرجاع</option>' + Object.entries(m.asset_states).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+        const r = await api('GET', '/api/admin/hr/assets?status=' + encodeURIComponent(sel.value));
+        $id('hrAssets').innerHTML = r.assets.length ? `<table class="stack-table"><thead><tr><th>الرمز</th><th>الوصف</th><th>الحالة</th><th>مع</th><th></th></tr></thead><tbody>
+            ${r.assets.map((a) => `<tr><td data-label="الرمز" dir="ltr">${esc(a.code)}</td><td data-label="الوصف">${esc(a.description)}<br><small>${esc(a.category)}${a.serial ? ` — ${esc(a.serial)}` : ''}${a.value != null ? ` — ${hrMoney(a.value)} ر.ع` : ''}</small></td>
+                <td data-label="الحالة">${esc(a.status_label)}${a.overdue ? ' <span class="badge" style="background:#fdecea;color:#a93226">متأخر الإرجاع</span>' : ''}</td>
+                <td data-label="مع">${a.holder ? `${esc(a.holder.employee_name)}<br><small>منذ ${esc(a.holder.assigned_on)}${a.holder.due_return ? ` — الإرجاع ${esc(a.holder.due_return)}` : ''}</small>` : '—'}</td>
+                <td>${a.status === 'available' ? `<button class="link-btn" onclick="hrAssetDo(${a.id}, 'assign')">تسليم</button>` : ''}
+                    ${a.holder && a.status === 'assigned' ? `<button class="link-btn" onclick="hrAssetDo(${a.id}, 'return')">إرجاع</button><br><button class="link-btn" onclick="hrAssetDo(${a.id}, 'transfer')">نقل لموظف آخر</button>` : ''}
+                    <br><button class="link-btn" onclick="hrAssetDo(${a.id}, 'status')">تغيير الحالة</button>
+                    <br><button class="link-btn" onclick="hrAssetHistory(${a.id})">السجل</button></td></tr>`).join('')}</tbody></table>`
+            : '<p class="status-text">لا توجد أصول بهذه التصفية.</p>';
+    } catch (err) { setStatus('hrStatusMsg', err.message, 'err'); }
+}
+
+async function hrPickEmployee() {
+    const r = await api('GET', '/api/admin/hr/employees?status=active');
+    const list = r.employees;
+    const v = await askText(`الموظف (اكتب رقمه):\n${list.map((e, i) => `${i + 1}) ${e.name_ar} (${e.emp_no})`).join('\n')}`, '');
+    const e = list[Number(v) - 1];
+    if (v !== null && !e) tell('اختر رقماً من القائمة');
+    return e || null;
+}
+
+async function hrNewAsset() {
+    const m = await hrFinMeta();
+    const code = await askText('رمز الأصل (أحرف وأرقام):', '');
+    if (!code) return;
+    const description = await askText('الوصف:', '');
+    if (!description) return;
+    const category = await hrPick('الفئة:', hrList(m.asset_categories), '1');
+    if (!category) return;
+    const serial = await askText('الرقم التسلسلي (اختياري):', '');
+    if (serial === null) return;
+    const value = await askText('القيمة (ر.ع، اختياري):', '');
+    if (value === null) return;
+    try { await api('POST', '/api/admin/hr/assets', { code, description, category, serial, value }); await loadHrAssets(); } catch (err) { tell(err.message); }
+}
+
+async function hrAssetDo(id, action) {
+    const body = {};
+    if (action === 'assign' || action === 'transfer') {
+        const e = await hrPickEmployee();
+        if (!e) return;
+        body.employee_id = e.id;
+        if (action === 'transfer') { body.condition_in = await askText('حالة الأصل عند استلامه من الحائز الحالي:', 'سليم'); if (body.condition_in === null) return; }
+        body.condition = await askText('حالة الأصل عند التسليم:', 'سليم'); if (body.condition === null) return;
+        body.due_return = await askText('موعد الإرجاع (YYYY-MM-DD، اختياري):', ''); if (body.due_return === null) return;
+        body.acknowledged = await askYes('هل وقّع الموظف إقرار الاستلام؟', { okLabel: 'نعم' });
+    } else if (action === 'return') {
+        body.condition_in = await askText('حالة الأصل عند الإرجاع:', 'سليم'); if (body.condition_in === null) return;
+    } else if (action === 'status') {
+        const m = await hrFinMeta();
+        const states = Object.fromEntries(Object.entries(m.asset_states).filter(([k]) => ['available', 'maintenance', 'damaged', 'lost', 'retired'].includes(k)));
+        body.status = await hrPick('الحالة الجديدة:', states, '');
+        if (!body.status) return;
+        body.note = await askText(['damaged', 'lost'].includes(body.status) ? 'ماذا حدث؟ (تُفتح مراجعة، ولا خصم تلقائي)' : 'ملاحظة (اختياري):', '');
+        if (body.note === null) return;
+    }
+    try { await api('POST', `/api/admin/hr/assets/${id}/${action}`, body); await loadHrAssets(); } catch (err) { tell(err.message); }
+}
+
+async function hrAssetHistory(id) {
+    try {
+        const a = (await api('GET', `/api/admin/hr/assets/${id}`)).asset;
+        tell(`${a.code} — ${a.description}\n\nالتسليم والإرجاع:\n${a.assignments.map((s) => `• ${s.employee_name}: ${s.assigned_on} ← ${s.returned_on || 'معه الآن'}${s.condition_out ? ` (عند التسليم: ${s.condition_out})` : ''}${s.condition_in ? ` (عند الإرجاع: ${s.condition_in})` : ''}${s.acknowledged ? ' ✓ إقرار' : ''}`).join('\n') || '—'}\n\nالسجل:\n${a.events.map((e) => `• ${muscatTime(e.at)} — ${e.event}${e.note ? `: ${e.note}` : ''} (${e.by_name || ''})`).join('\n')}`);
+    } catch (err) { tell(err.message); }
+}
+
+/* =============================================================
+   Phase 3 (3.77.0): violations — their own stricter section «hr_violations» (src/hr-violations.js)
+   ============================================================= */
+let hrVio = null;
+
+const hrViewBeforeVio = hrView;
+hrView = function (view) {
+    hrViewBeforeVio(view);
+    $id('hrViolationsView').hidden = view !== 'violations';
+    if (view === 'violations') loadHrViolations();
+};
+
+/* Whoever has only one of the two sections sees only its views */
+function hrApplySections() {
+    const full = canSee('hr');
+    const vio = canSee('hr_violations');
+    document.querySelectorAll('#hrViews .chip').forEach((c) => { c.hidden = c.dataset.view === 'violations' ? !vio : c.dataset.view === 'incentives' ? ME.role !== 'manager' : !full; });
+    $id('hrSummary').hidden = !full;
+    return { full, vio };
+}
+
+const loadHrBeforeVio = loadHr;
+loadHr = async function () {
+    const { full, vio } = hrApplySections();
+    if (full) return loadHrBeforeVio();
+    if (vio) hrView('violations');
+};
+
+async function loadHrViolations() {
+    try {
+        hrVio = await api('GET', '/api/admin/hr/violation-meta');
+        const st = $id('hrVioStatus');
+        if (!st.options.length) {
+            st.innerHTML = '<option value="">كل الحالات</option>' + Object.entries(hrVio.states).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+            $id('hrVioNature').innerHTML = '<option value="">كل الطبائع</option>' + Object.entries(hrVio.natures).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+        }
+        const q = new URLSearchParams({ status: st.value, nature: $id('hrVioNature').value });
+        const r = await api('GET', '/api/admin/hr/violations?' + q);
+        const s = hrVio.summary;
+        $id('hrViolations').innerHTML = `<div class="money-grid"><div><small>مفتوحة</small><strong>${s.open}</strong></div><div><small>قرارات بانتظار الاعتماد</small><strong>${s.awaiting_approval}</strong></div>
+            <div><small>معترض عليها</small><strong>${s.appealed}</strong></div><div><small>معتمدة للتسوية</small><strong>${s.to_settle}</strong></div><div><small>قواعد استقطاع معتمدة</small><strong>${s.rules_approved}</strong></div></div>
+            ${r.violations.length ? `<table class="stack-table"><thead><tr><th>الرقم</th><th>الموظف</th><th>النوع / الطبيعة</th><th>الوقوع</th><th>الحالة</th><th>المسؤولية</th><th></th></tr></thead><tbody>
+            ${r.violations.map((v) => `<tr><td data-label="الرقم">${esc(v.internal_no)}${v.external_no ? `<br><small dir="ltr">${esc(v.external_no)}</small>` : ''}</td>
+                <td data-label="الموظف">${v.employees.map((p) => esc(p.name_ar)).join('، ')}</td>
+                <td data-label="النوع">${esc(v.type_name)}<br><small>${esc(v.nature_label)}</small></td><td data-label="الوقوع">${esc(v.occurred_on)}</td>
+                <td data-label="الحالة">${esc(v.status_label)}</td><td data-label="المسؤولية">${esc(v.liability_label || '—')}${v.decided ? ` — ${hrMoney(v.decided)}` : ''}</td>
+                <td><button class="btn btn-outline btn-sm" onclick="hrOpenViolation(${v.id})">فتح</button></td></tr>`).join('')}</tbody></table>` : '<p class="status-text">لا توجد مخالفات بهذه التصفية.</p>'}`;
+    } catch (err) { setStatus('hrStatusMsg', err.message, 'err'); }
+}
+
+async function hrNewViolation() {
+    const m = hrVio || await api('GET', '/api/admin/hr/violation-meta');
+    const typeIdx = await askText(`نوع المخالفة:\n${m.types.map((t, i) => `${i + 1}) ${t.name}`).join('\n')}`, '1');
+    const type = m.types[Number(typeIdx) - 1];
+    if (!type) return;
+    const nature = await hrPick('الطبيعة (لكل منها أساس وإجراء مختلف):', m.natures, '1');
+    if (!nature) return;
+    // Compensation for damaged custody names the asset
+    let asset_id = null;
+    if (nature === 'asset_damage') {
+        if (!m.assets.length) return tell('لا توجد أصول مسجلة — أضف الأصل من «العهد والأصول» أولاً');
+        const pick = await askText(`الأصل المعني:\n${m.assets.map((a, i) => `${i + 1}) ${a.code} — ${a.description}`).join('\n')}`, '');
+        const asset = m.assets[Number(pick) - 1];
+        if (!asset) return pick === null ? undefined : tell('اختر رقماً من القائمة');
+        asset_id = asset.id;
+    }
+    const who = await askText(`الموظف أو الموظفون (أرقام مفصولة بفواصل):\n${m.employees.map((e, i) => `${i + 1}) ${e.name_ar} (${e.emp_no})`).join('\n')}`, '');
+    if (!who) return;
+    const employee_ids = who.split(/[,،\s]+/).map((n) => (m.employees[Number(n) - 1] || {}).id).filter(Boolean);
+    const occurred_on = await askText('تاريخ الوقوع (YYYY-MM-DD):', '');
+    if (!occurred_on) return;
+    const description = await askText('وصف واقعي لما حدث:', '', { multiline: true });
+    if (!description) return;
+    const issuer = await askText('الجهة المصدرة (للمخالفات الخارجية، اختياري):', '');
+    if (issuer === null) return;
+    const external_no = await askText('رقم المخالفة الخارجي (اختياري):', '');
+    if (external_no === null) return;
+    const claimed = await askText('المبلغ المطالب به (ر.ع، اختياري):', '');
+    if (claimed === null) return;
+    try {
+        const r = await api('POST', '/api/admin/hr/violations', { type_id: type.id, nature, employee_ids, occurred_on, description, issuer, external_no, claimed, ...(asset_id ? { asset_id } : {}) });
+        await loadHrViolations();
+        hrOpenViolation(r.violation.id);
+    } catch (err) { tell(err.message); }
+}
+
+async function hrOpenViolation(id) {
+    try {
+        const v = (await api('GET', `/api/admin/hr/violations/${id}`)).violation;
+        const can = (states) => states.includes(v.status);
+        const btn = (label, fn) => `<button class="btn btn-outline btn-sm" onclick="${fn}">${esc(label)}</button>`;
+        $id('hrViolation').innerHTML = `<div class="card" style="margin-top:12px"><div class="card-title">${esc(v.internal_no)} — ${esc(v.type_name)} <small>(${esc(v.nature_label)})</small>
+                <button class="link-btn" style="margin-inline-start:auto" onclick="$id('hrViolation').innerHTML=''">إغلاق ✕</button></div>
+            <p>${esc(v.description)}</p>
+            <p class="status-text">الوقوع ${esc(v.occurred_on)}${v.notified_on ? ` — الإخطار ${esc(v.notified_on)}` : ''}${v.issuer ? ` — ${esc(v.issuer)}` : ''}${v.claimed != null ? ` — المطالب به ${hrMoney(v.claimed)}` : ''}${v.external_paid_on ? ` — سُددت للجهة ${esc(v.external_paid_on)}` : ''}</p>
+            <p><b>الحالة:</b> ${esc(v.status_label)}${v.liability_label ? ` — <b>المسؤولية:</b> ${esc(v.liability_label)}${v.decision_reason ? ` (${esc(v.decision_reason)})` : ''}` : ''}${v.approved_by ? ` — اعتمده ${esc(v.approved_by)}` : ''}</p>
+            <table class="stack-table"><thead><tr><th>الموظف</th><th>الحصة</th><th>مسدد</th><th>مصرّح للراتب</th><th>المتبقي</th></tr></thead><tbody>
+                ${v.employees.map((p) => `<tr><td data-label="الموظف">${esc(p.name_ar)}</td><td data-label="الحصة">${hrMoney(p.share)}</td><td data-label="مسدد">${hrMoney(p.paid)}</td><td data-label="للراتب">${hrMoney(p.authorized)}</td><td data-label="المتبقي"><b>${hrMoney(p.outstanding)}</b></td></tr>`).join('')}</tbody></table>
+            <div class="db-actions" style="flex-wrap:wrap">
+                ${can(['recorded']) ? btn('إخطار الموظف', `hrVioDo(${v.id}, 'notify')`) : ''}
+                ${can(['notified', 'investigating']) ? btn('دفاع الموظف', `hrVioDo(${v.id}, 'defence')`) + btn('نتيجة التحقيق', `hrVioDo(${v.id}, 'investigation')`) : ''}
+                ${can(['recorded', 'notified', 'investigating']) ? btn('القرار', `hrVioDecide(${v.id})`) : ''}
+                ${can(['decided']) && hrVio.manager && (v.decided_by_id ?? null) !== (ME.id ?? null) ? btn('اعتماد القرار', `hrVioDo(${v.id}, 'approve')`) : ''}
+                ${can(['decided', 'approved']) ? btn('اعتراض الموظف', `hrVioDo(${v.id}, 'appeal')`) : ''}
+                ${can(['appealed']) && hrVio.manager ? btn('البت في الاعتراض', `hrVioRule(${v.id})`) : ''}
+                ${can(['approved']) ? btn('تسوية', `hrVioSettle(${v.id})`) : ''}
+                ${v.nature === 'external_fine' && !v.external_paid_on ? btn('سُددت للجهة الخارجية', `hrVioDo(${v.id}, 'external_paid')`) : ''}
+                ${can(['recorded', 'notified', 'investigating', 'decided']) ? btn('إلغاء', `hrVioDo(${v.id}, 'cancel')`) : ''}
+                ${btn('ملاحظة', `hrVioDo(${v.id}, 'note')`)}</div>
+            <h5>الإجراءات</h5><ul class="status-text">${v.steps.map((s) => `<li>${esc(muscatTime(s.at))} — <b>${esc(s.kind_label)}</b>${s.text ? `: ${esc(s.text)}` : ''} <small>(${esc(s.by_name || '')})</small></li>`).join('')}</ul>
+            ${v.settlements.length ? `<h5>التسويات</h5><ul class="status-text">${v.settlements.map((s) => `<li style="${s.reversed ? 'text-decoration:line-through' : ''}">${esc(s.name_ar)} — ${hrMoney(s.amount)} — ${esc(s.method_label)} — ${s.status === 'authorized' ? 'مصرّح — ينتظر مسير الرواتب' : `مدفوع ${esc(s.paid_on || '')}`}${s.reversed ? ` (معكوسة: ${esc(s.reverse_reason)})` : hrVio.manager ? ` <button class="link-btn" onclick="hrVioReverse(${v.id}, ${s.id})">عكس</button>` : ''}</li>`).join('')}</ul>` : ''}
+        </div>`;
+        $id('hrViolation').scrollIntoView({ behavior: 'smooth' });
+    } catch (err) { tell(err.message); }
+}
+
+async function hrVioRefresh(id) { await loadHrViolations(); await hrOpenViolation(id); }
+
+async function hrVioDo(id, action) {
+    const prompts = { notify: 'كيف أُخطر الموظف؟ (كتابياً، تسليم باليد…)', defence: 'دفاع الموظف كما قدّمه (أو امتناعه بعد إخطاره):', investigation: 'نتيجة التحقيق:',
+        approve: 'ملاحظة الاعتماد (اختياري):', appeal: 'نص اعتراض الموظف:', cancel: 'سبب الإلغاء:', note: 'الملاحظة:', external_paid: 'مرجع السداد للجهة الخارجية:' };
+    const text = await askText(prompts[action], '', { multiline: action !== 'external_paid' });
+    if (text === null || (!text && !['approve'].includes(action))) return;
+    const body = action === 'external_paid' ? { reference: text } : { text };
+    if (action === 'notify') { body.date = await askText('تاريخ الإخطار (YYYY-MM-DD، فارغ = اليوم):', ''); if (body.date === null) return; }
+    try { await api('POST', `/api/admin/hr/violations/${id}/${action}`, body); await hrVioRefresh(id); } catch (err) { tell(err.message); }
+}
+
+async function hrVioDecide(id) {
+    const v = (await api('GET', `/api/admin/hr/violations/${id}`)).violation;
+    const liability = await hrPick('من يتحمل؟', hrVio.liability, '');
+    if (!liability) return;
+    const body = { liability };
+    if (liability === 'employee' || liability === 'split') {
+        body.shares = {};
+        for (const p of v.employees) {
+            const amt = await askText(`المبلغ على ${p.name_ar} (ر.ع، 0 إن لا شيء):`, '');
+            if (amt === null) return;
+            body.shares[p.employee_id] = amt || '0';
+        }
+    }
+    body.reason = await askText('مبررات القرار:', '', { multiline: true });
+    if (!body.reason) return;
+    try { await api('POST', `/api/admin/hr/violations/${id}/decide`, body); await hrVioRefresh(id); } catch (err) { tell(err.message); }
+}
+
+async function hrVioRule(id) {
+    const outcome = await hrPick('البت في الاعتراض:', { upheld: 'تأييد القرار', redecide: 'إعادة القرار (يعود للتحقيق)', cancel: 'إلغاء المسؤولية' }, '');
+    if (!outcome) return;
+    const text = await askText('المبررات:', '', { multiline: true });
+    if (!text) return;
+    try { await api('POST', `/api/admin/hr/violations/${id}/rule_appeal`, { outcome, text }); await hrVioRefresh(id); } catch (err) { tell(err.message); }
+}
+
+async function hrVioSettle(id) {
+    const v = (await api('GET', `/api/admin/hr/violations/${id}`)).violation;
+    const owing = v.employees.filter((p) => p.outstanding > 0);
+    if (!owing.length) return tell('لا شيء متبقٍ');
+    const pick = owing.length === 1 ? '1' : await askText(`الموظف:\n${owing.map((p, i) => `${i + 1}) ${p.name_ar} — المتبقي ${hrMoney(p.outstanding)}`).join('\n')}`, '1');
+    const p = owing[Number(pick) - 1];
+    if (!p) return;
+    const amount = await askText(`المبلغ (المتبقي ${hrMoney(p.outstanding)}):`, String(p.outstanding));
+    if (!amount) return;
+    const method = await hrPick('الطريقة:', hrVio.settle_methods, '1');
+    if (!method) return;
+    const reference = await askText('المرجع (إيصال، تحويل…):', '');
+    if (reference === null) return;
+    try { await api('POST', `/api/admin/hr/violations/${id}/settle`, { employee_id: p.employee_id, amount, method, reference }); await hrVioRefresh(id); } catch (err) { tell(err.message); }
+}
+
+async function hrVioReverse(id, sid) {
+    const reason = await askText('سبب عكس التسوية:', '');
+    if (!reason) return;
+    try { await api('POST', `/api/admin/hr/violations/${id}/settlements/${sid}/reverse`, { reason }); await hrVioRefresh(id); } catch (err) { tell(err.message); }
+}
+
+/* The deduction rules: written by a manager with their legal reference, approved by another one */
+async function hrRules() {
+    try {
+        const r = await api('GET', '/api/admin/hr/deduction-rules');
+        const list = r.rules.map((x) => `• [${x.status === 'approved' ? 'معتمدة' : x.status === 'draft' ? 'مسودة' : 'ملغاة'}] #${x.id} ${x.title} — ${x.nature_label} — من ${x.effective_from}${x.effective_to ? ` إلى ${x.effective_to}` : ''}${x.max_percent ? ` — حد ${x.max_percent}%` : ''}\n  المرجع: ${x.legal_reference}`).join('\n') || 'لا توجد قواعد — لا يُستقطع شيء من الراتب.';
+        const choice = await askText(`قواعد الاستقطاع:\n${list}\n\nاكتب «جديد» لإضافة قاعدة، أو «اعتماد 3» أو «إلغاء 3»:`, '');
+        if (!choice) return;
+        const [cmd, num] = choice.trim().split(/\s+/);
+        if (cmd === 'جديد') {
+            const nature = await hrPick('الطبيعة:', hrVio.natures, '');
+            if (!nature) return;
+            const title = await askText('عنوان القاعدة:', '');
+            if (!title) return;
+            const legal_reference = await askText('المرجع القانوني (المادة والقرار) بعد مراجعة مختص:', '', { multiline: true });
+            if (!legal_reference) return;
+            const effective_from = await askText('تاريخ السريان (YYYY-MM-DD):', '');
+            if (!effective_from) return;
+            const max_percent = await askText('الحد الأقصى % من الأجر (اختياري):', '');
+            if (max_percent === null) return;
+            await api('POST', '/api/admin/hr/deduction-rules', { nature, title, legal_reference, effective_from, max_percent });
+        } else if (cmd === 'اعتماد' || cmd === 'إلغاء') {
+            await api('POST', `/api/admin/hr/deduction-rules/${Number(num)}/${cmd === 'اعتماد' ? 'approve' : 'retire'}`);
+        }
+        await loadHrViolations();
+    } catch (err) { tell(err.message); }
+}
+
+/* =============================================================
+   Phase 4 (3.78.0): commission policies with versions, the month's calculation, approval (src/hr-incentives.js)
+   ============================================================= */
+let hrInc = null;
+
+const hrViewBeforeInc = hrView;
+hrView = function (view) {
+    hrViewBeforeInc(view);
+    $id('hrIncentivesView').hidden = view !== 'incentives';
+    if (view === 'incentives') loadHrIncentives();
+};
+
+async function loadHrIncentives() {
+    try {
+        if (!$id('hrIncMonth').value) $id('hrIncMonth').value = new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 7);
+        const month = $id('hrIncMonth').value;
+        hrInc = await api('GET', '/api/admin/hr/incentives/meta?month=' + month);
+        const [p, t] = await Promise.all([api('GET', '/api/admin/hr/incentives/policies'), api('GET', '/api/admin/hr/incentives/transactions?month=' + month)]);
+        const s = hrInc.summary;
+        const mine = (id) => (id ?? null) === (ME.id ?? null);
+        const toApprove = t.transactions.filter((x) => x.status === 'calculated' && !mine(x.calculated_by_id));
+        $id('hrIncentives').innerHTML = `<div class="money-grid"><div><small>السياسات</small><strong>${s.policies}</strong></div><div><small>إصدارات بانتظار الاعتماد</small><strong>${s.versions_draft}</strong></div>
+                <div><small>معاملات بانتظار الاعتماد</small><strong>${s.to_approve}</strong></div><div><small>بانتظار التكلفة</small><strong>${s.pending_cost}</strong></div>
+                <div><small>المعتمد هذا الشهر</small><strong>${hrMoney(s.approved_bz / 1000)}</strong></div></div>
+            <h4>السياسات</h4>
+            ${p.policies.length ? p.policies.map((x) => `<div class="card" style="margin:8px 0;padding:10px"><b>${esc(x.name)}</b> <small>(${esc(x.kind_label)})</small>
+                <button class="link-btn" onclick="hrIncNewVersion(${x.id})">إصدار جديد</button>
+                <ul class="status-text">${x.versions.map((v) => `<li>الإصدار ${v.version} — <b>${v.status === 'approved' ? 'معتمد' : v.status === 'draft' ? 'مسودة' : 'منتهٍ'}</b> — ${esc(v.basis_label)}
+                    — ${v.fixed != null ? `${hrMoney(v.fixed)} ر.ع` : v.tiers ? `شرائح (${v.tier_mode === 'whole' ? 'على الإجمالي' : 'هامشية'}): ${v.tiers.map((x) => `${hrMoney(x.from_bz / 1000)}+ → ${x.percent}%`).join('، ')}` : `${v.rate_percent}%`}
+                    ${v.threshold ? ` — الهدف ${hrMoney(v.threshold)}` : ''}${v.cap != null ? ` — السقف ${hrMoney(v.cap)}` : ''}
+                    — من ${esc(v.effective_from)}${v.effective_to ? ` إلى ${esc(v.effective_to)}` : ''} — ${esc([...v.scope_names, ...(v.scope.roles || []).map((r) => ({ staff: 'كل الموظفين', marketer: 'كل المسوقين', technician: 'كل الفنيين', manager: 'كل المديرين' })[r] || r)].join('، '))}
+                    ${v.split ? ` — توزيع: ${v.split.map((s) => `${s.percent}%`).join(' / ')}` : ''}
+                    ${v.status === 'draft' && !mine(v.created_by_id) ? `<button class="link-btn" onclick="hrIncVersion(${v.id}, 'approve')">اعتماد</button>` : ''}
+                    ${v.status !== 'retired' ? `<button class="link-btn" onclick="hrIncVersion(${v.id}, 'retire')">إنهاء</button>` : ''}</li>`).join('')}</ul></div>`).join('')
+                : '<p class="status-text">لا توجد سياسات. أنشئ سياسة، أو استورد الخطط الحالية من «المكافآت والعمولات» (تُنشأ مسودات).</p>'}
+            <h4>معاملات ${esc(month)}</h4>
+            ${toApprove.length ? `<button class="btn btn-accent btn-sm" onclick="hrIncApprove([${toApprove.map((x) => x.id).join(',')}])">اعتماد ${toApprove.length} معاملة</button>` : ''}
+            ${t.transactions.length ? `<table class="stack-table"><thead><tr><th>المستفيد</th><th>السياسة</th><th>المصدر</th><th>الأساس</th><th>العمولة</th><th>الحالة</th></tr></thead><tbody>
+                ${t.transactions.map((x) => `<tr><td data-label="المستفيد">${esc(x.user_name)}</td><td data-label="السياسة">${esc(x.policy_name)} <small>(إ${esc(x.detail.version)})</small></td>
+                    <td data-label="المصدر">${esc(x.detail.invoice || x.detail.order || x.detail.month || x.event_key)}${x.detail.share_percent && x.detail.share_percent !== 100 ? ` <small>حصة ${x.detail.share_percent}%</small>` : ''}${x.detail.missing && x.detail.missing.length ? `<br><small>تكلفة ناقصة: ${esc(x.detail.missing.join('، '))}</small>` : ''}</td>
+                    <td data-label="الأساس">${hrMoney(x.basis)}</td><td data-label="العمولة"><b>${hrMoney(x.amount)}</b>${x.note ? `<br><small>${esc(x.note)}</small>` : ''}</td>
+                    <td data-label="الحالة">${esc(x.status_label)}${x.is_reversal ? ' (عكس)' : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="status-text">لا معاملات لهذا الشهر — اضغط «احتساب الشهر» بعد اعتماد سياسة.</p>'}`;
+    } catch (err) { setStatus('hrStatusMsg', err.message, 'err'); }
+}
+
+async function hrIncAskVersion(defaults = {}) {
+    const basis = await hrPick('أساس الاحتساب:', hrInc.bases, '');
+    if (!basis) return null;
+    const body = { basis };
+    if (basis === 'fixed_per_job') { body.fixed = await askText('المبلغ لكل أمر تركيب (ر.ع):', ''); if (!body.fixed) return null; }
+    else {
+        body.rate_percent = await askText('النسبة % (اتركها فارغة لاستخدام الشرائح في الأسس الشهرية):', defaults.rate_percent ?? '');
+        if (body.rate_percent === null) return null;
+        if (basis.startsWith('monthly_')) {
+            body.threshold = await askText('الهدف الشهري (ر.ع، 0 = بلا هدف):', '0'); if (body.threshold === null) return null;
+            if (!body.rate_percent) {
+                const t = await askText('الشرائح فوق الهدف: «من:نسبة» مفصولة بفواصل، مثل 0:2, 1000:4', ''); if (!t) return null;
+                body.tiers = t.split(/[,،]/).map((x) => { const [from, percent] = x.split(':'); return { from: (from || '0').trim(), percent: Number(percent) }; });
+                body.tier_mode = await hrPick('طريقة الشرائح:', { marginal: 'هامشية (كل جزء بنسبته)', whole: 'على الإجمالي (نسبة الشريحة المبلوغة على الكل)' }, '1'); if (!body.tier_mode) return null;
+            }
+        }
+    }
+    const who = await askText(`على من تنطبق؟ أرقام الحسابات مفصولة بفواصل:\n${hrInc.users.map((u, i) => `${i + 1}) ${u.display_name}`).join('\n')}\nأو اكتب دوراً: staff / marketer / technician`, '');
+    if (!who) return null;
+    body.user_ids = who.split(/[,،\s]+/).map((n) => (hrInc.users[Number(n) - 1] || {}).id).filter(Boolean);
+    body.roles = who.split(/[,،\s]+/).filter((r) => ['staff', 'marketer', 'technician'].includes(r));
+    if (!basis.startsWith('monthly_') && await askYes('توزيع العمولة على فريق (بنسب)؟', { okLabel: 'نعم، فريق' })) {
+        const s = await askText('التوزيع «رقم الحساب:النسبة» مفصولة بفواصل، مثل 1:60, 2:40 (المجموع 100):', '');
+        if (!s) return null;
+        body.split = s.split(/[,،]/).map((x) => { const [n, p] = x.split(':'); return { user_id: (hrInc.users[Number(n) - 1] || {}).id, percent: Number(p) }; });
+    }
+    body.cap = await askText('سقف الفترة لكل شخص (ر.ع، اختياري):', ''); if (body.cap === null) return null;
+    body.effective_from = await askText('شهر بداية السريان (YYYY-MM):', $id('hrIncMonth').value); if (!body.effective_from) return null;
+    return body;
+}
+
+async function hrIncNewPolicy() {
+    const name = await askText('اسم السياسة:', '');
+    if (!name) return;
+    const kind = await hrPick('النوع:', hrInc.kinds, '1');
+    if (!kind) return;
+    const v = await hrIncAskVersion();
+    if (!v) return;
+    try { await api('POST', '/api/admin/hr/incentives/policies', { name, kind, ...v }); await loadHrIncentives(); } catch (err) { tell(err.message); }
+}
+
+async function hrIncNewVersion(policyId) {
+    const v = await hrIncAskVersion();
+    if (!v) return;
+    try { await api('POST', `/api/admin/hr/incentives/policies/${policyId}/versions`, v); await loadHrIncentives(); } catch (err) { tell(err.message); }
+}
+
+async function hrIncVersion(id, action) {
+    if (!await askYes(action === 'approve' ? 'اعتماد الإصدار؟ سيُحتسب به من شهر بدايته.' : 'إنهاء الإصدار؟ لا يُحتسب به بعد ذلك (ما احتُسب يبقى).')) return;
+    try { await api('POST', `/api/admin/hr/incentives/versions/${id}/${action}`); await loadHrIncentives(); } catch (err) { tell(err.message); }
+}
+
+async function hrIncImport() {
+    const effective_from = await askText('تسري المسودات المستوردة من شهر (YYYY-MM):', $id('hrIncMonth').value);
+    if (!effective_from) return;
+    try { const r = await api('POST', '/api/admin/hr/incentives/import', { effective_from }); tell(`أُنشئت ${r.made} سياسة كمسودة — تحتاج اعتماد مدير آخر.`); await loadHrIncentives(); } catch (err) { tell(err.message); }
+}
+
+async function hrIncCalculate() {
+    try {
+        const r = await api('POST', '/api/admin/hr/incentives/calculate', { month: $id('hrIncMonth').value });
+        const x = r.result;
+        tell(`الاحتساب: ${x.added} جديدة، ${x.updated} محدّثة، ${x.pending_cost} بانتظار التكلفة، ${x.reversals} عكس، ${x.voided} لاغية.`);
+        await loadHrIncentives();
+    } catch (err) { tell(err.message); }
+}
+
+async function hrIncApprove(ids) {
+    if (!await askYes(`اعتماد ${ids.length} معاملة عمولة؟`)) return;
+    try { await api('POST', '/api/admin/hr/incentives/transactions/approve', { ids }); await loadHrIncentives(); } catch (err) { tell(err.message); }
+}
+
+/* =============================================================
+   Phase 5 (3.79.0): payroll — structures, monthly runs, approval, the bank CSV, payments, payslips (src/hr-payroll.js)
+   ============================================================= */
+let hrPayMeta = null;
+let hrPayRunId = null;
+
+const hrViewBeforePay = hrView;
+hrView = function (view) {
+    hrViewBeforePay(view);
+    $id('hrPayrollView').hidden = view !== 'payroll';
+    if (view === 'payroll') loadHrPayroll();
+};
+
+/* The payroll section alone also opens the HR tab (on its own view) */
+const hrApplySectionsBeforePay = hrApplySections;
+hrApplySections = function () {
+    const r = hrApplySectionsBeforePay();
+    const chip = document.querySelector('#hrViews .chip[data-view="payroll"]');
+    if (chip) chip.hidden = !canSee('payroll');
+    return r;
+};
+const loadHrBeforePay = loadHr;
+loadHr = async function () {
+    const { full, vio } = hrApplySections();
+    if (!full && !vio && canSee('payroll')) return hrView('payroll');
+    return loadHrBeforePay();
+};
+
+/* A protected file (PDF / CSV) with the session's token: a PDF opens, anything else downloads */
+async function hrDownload(url, name) {
+    try {
+        const res = await fetch(url, { headers: hrAuth() });
+        if (!res.ok) { let m = 'تعذر فتح الملف'; try { m = (await res.json()).error || m; } catch { /* not JSON */ } throw new Error(m); }
+        const blobUrl = URL.createObjectURL(await res.blob());
+        if (name) { const a = document.createElement('a'); a.href = blobUrl; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+        else window.open(blobUrl, '_blank', 'noopener');
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+    } catch (err) { tell(err.message); }
+}
+
+async function loadHrPayroll() {
+    try {
+        hrPayMeta = await api('GET', '/api/admin/hr/payroll/meta');
+        const r = await api('GET', '/api/admin/hr/payroll/runs');
+        const spf = hrPayMeta.rules.filter((x) => x.status === 'approved');
+        $id('hrPayroll').innerHTML = `${spf.length ? '' : '<p class="status-text">⚠️ لا توجد قاعدة حماية اجتماعية معتمدة — الموظف المشمول بها يظهر بخطأ مانع حتى تُضاف القاعدة بمرجعها الرسمي ويعتمدها مدير آخر.</p>'}
+            ${r.runs.length ? `<table class="stack-table"><thead><tr><th>الفترة</th><th>النوع</th><th>الموظفون</th><th>الإجمالي</th><th>الصافي</th><th>المدفوع</th><th>الحالة</th><th></th></tr></thead><tbody>
+                ${r.runs.map((x) => `<tr><td data-label="الفترة">${esc(x.period)}</td><td data-label="النوع">${x.kind === 'supplementary' ? 'تكميلي' : 'أساسي'}</td><td data-label="الموظفون">${x.employees}</td>
+                    <td data-label="الإجمالي">${hrMoney(x.gross)}</td><td data-label="الصافي"><b>${hrMoney(x.net)}</b></td><td data-label="المدفوع">${hrMoney(x.paid)}</td>
+                    <td data-label="الحالة">${esc(x.status_label)}</td><td><button class="link-btn" onclick="hrPayOpen(${x.id})">فتح</button></td></tr>`).join('')}</tbody></table>`
+                : '<p class="status-text">لا توجد مسيرات بعد. اعتمد هياكل الرواتب أولاً ثم أنشئ مسير الشهر.</p>'}`;
+        if (hrPayRunId) await hrPayOpen(hrPayRunId);
+    } catch (err) { setStatus('hrStatusMsg', err.message, 'err'); }
+}
+
+async function hrPayNewRun() {
+    const period = await askText('فترة المسير (YYYY-MM):', new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 7));
+    if (!period) return;
+    const kind = await hrPick('نوع المسير:', { regular: 'أساسي (واحد لكل شهر)', supplementary: 'تكميلي (تصحيح بعد اعتماد الأساسي)' }, '1');
+    if (!kind) return;
+    const pay_date = await askText('تاريخ استحقاق الدفع (YYYY-MM-DD، اختياري):', '');
+    if (pay_date === null) return;
+    try {
+        const r = await api('POST', '/api/admin/hr/payroll/runs', { period: period.trim(), kind, pay_date: pay_date.trim() || undefined });
+        hrPayRunId = r.run.id;
+        await api('POST', `/api/admin/hr/payroll/runs/${r.run.id}/calculate`);
+        await loadHrPayroll();
+    } catch (err) { tell(err.message); }
+}
+
+function hrPayLine(l, editable) {
+    const src = { structure: 'الهيكل', incentive: 'عمولة معتمدة', advance: 'قسط سلفة', violation: 'استقطاع مأذون', rule: 'قاعدة معتمدة', manual: 'يدوي' }[l.source_type] || l.source_type;
+    return `<li>${esc(l.name)}: <b>${hrMoney(l.amount)}</b> <small>(${esc(src)}${l.note ? ` — ${esc(l.note)}` : ''})</small>
+        ${editable && l.manual ? `<button class="link-btn" onclick="hrPayRemoveLine(${l.id})">حذف</button>` : ''}</li>`;
+}
+
+async function hrPayOpen(id) {
+    try {
+        const run = (await api('GET', `/api/admin/hr/payroll/runs/${id}`)).run;
+        hrPayRunId = run.id;
+        const editable = ['draft', 'calculated', 'review'].includes(run.status);
+        const mgr = hrPayMeta && hrPayMeta.manager;
+        const mine = (run.calculated_by_id ?? null) === (ME.id ?? null);
+        const btn = (cond, label, fn, cls = 'btn-outline') => (cond ? `<button class="btn ${cls} btn-sm" onclick="${fn}">${label}</button>` : '');
+        $id('hrPayrollRun').innerHTML = `<div class="card" style="margin:10px 0;padding:12px">
+            <h4>مسير ${esc(run.period)} ${run.kind === 'supplementary' ? '(تكميلي)' : ''} — ${esc(run.status_label)}
+                <button class="link-btn" onclick="hrPayRunId=null;$id('hrPayrollRun').innerHTML=''">إغلاق ✕</button></h4>
+            <div class="money-grid"><div><small>الإجمالي</small><strong>${hrMoney(run.gross)}</strong></div><div><small>الصافي</small><strong>${hrMoney(run.net)}</strong></div>
+                <div><small>تكلفة على الشركة</small><strong>${hrMoney(run.employer_cost)}</strong></div><div><small>المدفوع</small><strong>${hrMoney(run.paid)}</strong></div></div>
+            <div class="filter-row">
+                ${btn(editable, '<i class="fas fa-calculator"></i> إعادة الاحتساب', `hrPayDo('calculate')`, 'btn-accent')}
+                ${btn(editable, '<i class="fas fa-plus"></i> بند يدوي', 'hrPayAddLine()')}
+                ${btn(run.status === 'calculated', 'إرسال للمراجعة', `hrPayDo('submit')`)}
+                ${btn(mgr && run.status === 'review', 'إعادة للتعديل', `hrPayDo('reopen')`)}
+                ${btn(mgr && ['calculated', 'review'].includes(run.status) && !mine, '<i class="fas fa-check"></i> اعتماد وإقفال', `hrPayDo('approve')`, 'btn-accent')}
+                ${btn(mgr && ['approved', 'exported', 'partially_paid'].includes(run.status), '<i class="fas fa-file-csv"></i> ملف البنك CSV', `hrDownload('/api/admin/hr/payroll/runs/${run.id}/bank.csv', 'payroll-${esc(run.period)}.csv')`)}
+                ${btn(mgr && ['approved', 'exported', 'partially_paid'].includes(run.status), '<i class="fas fa-money-bill-transfer"></i> تسجيل دفع الكل', 'hrPayPay()')}
+                ${btn(run.status === 'paid', 'إغلاق المسير', `hrPayDo('close')`)}
+            </div>
+            ${editable && mine && mgr ? '<p class="status-text">احتسبت هذا المسير — يعتمده مدير آخر.</p>' : ''}
+            ${run.employees.length ? `<div class="table-wrapper"><table class="stack-table"><thead><tr><th>الموظف</th><th>البنود</th><th>الإجمالي</th><th>الخصومات</th><th>الصافي</th><th>ملاحظات</th><th></th></tr></thead><tbody>
+                ${run.employees.map((e) => `<tr><td data-label="الموظف">${esc(e.name_ar)}<br><small>${esc(e.emp_no || '')} — ${e.days_paid ?? ''} يوم</small></td>
+                    <td data-label="البنود" style="white-space:normal"><ul class="status-text" style="margin:0;padding-inline-start:16px">${e.lines.map((l) => hrPayLine(l, editable)).join('')}</ul></td>
+                    <td data-label="الإجمالي">${hrMoney(e.gross)}</td><td data-label="الخصومات">${hrMoney(e.deductions)}</td>
+                    <td data-label="الصافي"><b>${hrMoney(e.net)}</b>${e.paid ? `<br><small>مدفوع ${hrMoney(e.paid)}</small>` : ''}</td>
+                    <td data-label="ملاحظات" style="white-space:normal;min-width:160px;max-width:320px"><div>${e.errors.map((x) => `<div style="color:var(--danger,#c0392b)">⛔ ${esc(x)}</div>`).join('')}${e.warnings.map((x) => `<div>⚠️ ${esc(x)}</div>`).join('')}
+                        ${e.bank ? `<small>${esc(e.bank.bank_name || '')} ${esc(e.bank.account || '')}</small>` : ''}</div></td>
+                    <td>${['draft', 'calculated', 'review'].includes(run.status) ? '' : `<button class="link-btn" onclick="hrDownload('/api/admin/hr/payroll/runs/${run.id}/payslips/${e.employee_id}.pdf')">القسيمة</button>`}
+                        ${mgr && ['approved', 'exported', 'partially_paid'].includes(run.status) && e.paid < e.net ? `<br><button class="link-btn" onclick="hrPayPay(${e.employee_id}, ${e.net - e.paid})">دفع</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+                : '<p class="status-text">لا موظفين في المسير — اضغط «إعادة الاحتساب» بعد اعتماد هياكل الرواتب.</p>'}
+            ${run.payments.length ? `<h4>الدفعات</h4><ul class="status-text">${run.payments.map((p) => `<li>${esc(p.paid_on)} — ${hrMoney(p.amount)} — ${esc(p.reference)} — ${esc(p.recorded_by || '')}</li>`).join('')}</ul>` : ''}
+        </div>`;
+    } catch (err) { tell(err.message); }
+}
+
+async function hrPayDo(what) {
+    const ask = { approve: 'اعتماد المسير؟ يُقفل بعدها، وتُرحّل إليه العمولات والاستقطاعات. أي تصحيح لاحق بمسير تكميلي.', close: 'إغلاق المسير نهائياً؟', reopen: 'إعادة المسير للتعديل؟' }[what];
+    if (ask && !await askYes(ask)) return;
+    try { await api('POST', `/api/admin/hr/payroll/runs/${hrPayRunId}/${what}`); await loadHrPayroll(); } catch (err) { tell(err.message); await hrPayOpen(hrPayRunId); }
+}
+
+async function hrPayPickEmployee(list) {
+    const pick = await askText(`رقم الموظف:\n${list.map((e, i) => `${i + 1}) ${e.name_ar}${e.emp_no ? ` (${e.emp_no})` : ''}`).join('\n')}`, '');
+    if (!pick) return null;
+    const e = list[Number(pick) - 1];
+    if (!e) { tell('رقم غير صحيح'); return null; }
+    return e;
+}
+
+async function hrPayAddLine() {
+    const run = (await api('GET', `/api/admin/hr/payroll/runs/${hrPayRunId}`)).run;
+    const e = await hrPayPickEmployee(run.employees.length ? run.employees.map((x) => ({ id: x.employee_id, name_ar: x.name_ar, emp_no: x.emp_no })) : hrPayMeta.employees);
+    if (!e) return;
+    const names = Object.fromEntries(hrPayMeta.components.filter((c) => hrPayMeta.manual.includes(c.code)).map((c) => [c.code, c.name]));
+    const component = await hrPick('البند:', names, '');
+    if (!component) return;
+    const amount = await askText('المبلغ (ر.ع):', '');
+    if (!amount) return;
+    const reason = await askText('السبب والمرجع (إلزامي):', '');
+    if (!reason) return;
+    try { await api('POST', `/api/admin/hr/payroll/runs/${hrPayRunId}/lines`, { employee_id: e.id, component, amount, reason }); await loadHrPayroll(); } catch (err) { tell(err.message); }
+}
+
+async function hrPayRemoveLine(lineId) {
+    if (!await askYes('حذف البند اليدوي؟')) return;
+    try { await api('DELETE', `/api/admin/hr/payroll/runs/${hrPayRunId}/lines/${lineId}`); await loadHrPayroll(); } catch (err) { tell(err.message); }
+}
+
+async function hrPayPay(employeeId, left) {
+    const body = {};
+    if (employeeId) {
+        body.employee_id = employeeId;
+        body.amount = await askText('المبلغ المدفوع (ر.ع):', hrMoney(left));
+        if (!body.amount) return;
+    } else if (!await askYes('تسجيل دفع كل الصوافي المتبقية؟ سجّل فقط بعد أن يؤكد البنك التحويل.')) return;
+    body.reference = await askText('مرجع التحويل أو الدفع (إلزامي):', '');
+    if (!body.reference) return;
+    body.paid_on = await askText('تاريخ الدفع (YYYY-MM-DD):', new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 10));
+    if (!body.paid_on) return;
+    try { await api('POST', `/api/admin/hr/payroll/runs/${hrPayRunId}/pay`, body); await loadHrPayroll(); } catch (err) { tell(err.message); }
+}
+
+/* Salary structures: dated, approved by a manager other than their author */
+async function hrPayStructures(employeeId) {
+    if (!hrPayMeta) hrPayMeta = await api('GET', '/api/admin/hr/payroll/meta');
+    const e = employeeId ? hrPayMeta.employees.find((x) => x.id === employeeId) : await hrPayPickEmployee(hrPayMeta.employees);
+    if (!e) return;
+    try {
+        const s = (await api('GET', `/api/admin/hr/payroll/structures/${e.id}`)).structures;
+        hrPayRunId = null;
+        $id('hrPayrollRun').innerHTML = `<div class="card" style="margin:10px 0;padding:12px"><h4>هياكل راتب ${esc(e.name_ar)}
+                <button class="link-btn" onclick="$id('hrPayrollRun').innerHTML=''">إغلاق ✕</button></h4>
+            <button class="btn btn-outline btn-sm" onclick="hrPayNewStructure(${e.id})"><i class="fas fa-plus"></i> هيكل جديد</button>
+            ${s.length ? `<ul class="status-text">${s.map((x) => `<li>من ${esc(x.effective_from)}${x.effective_to ? ` إلى ${esc(x.effective_to)}` : ''} — <b>${x.status === 'approved' ? 'معتمد' : 'مسودة'}</b>
+                — ${x.lines.map((l) => `${esc(l.name)} ${hrMoney(l.amount)}`).join('، ')} — المجموع <b>${hrMoney(x.fixed_total)}</b>${x.social_protection ? ' — مشمول بالحماية الاجتماعية' : ''}
+                ${x.status === 'draft' && hrPayMeta.manager && (x.created_by_id ?? null) !== (ME.id ?? null) ? `<button class="link-btn" onclick="hrPayApproveStructure(${x.id}, ${e.id})">اعتماد</button>` : ''}</li>`).join('')}</ul>`
+                : '<p class="status-text">لا يوجد هيكل راتب لهذا الموظف.</p>'}</div>`;
+    } catch (err) { tell(err.message); }
+}
+
+async function hrPayNewStructure(employeeId) {
+    const effective_from = await askText('تاريخ السريان (YYYY-MM-DD):', new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 8) + '01');
+    if (!effective_from) return;
+    const lines = {};
+    for (const c of hrPayMeta.components.filter((x) => x.category === 'earning_fixed' && x.active)) {
+        const v = await askText(`${c.name} (ر.ع)${c.code === 'BASIC' ? ' — إلزامي' : ' — اتركه فارغاً إن لم يوجد'}:`, '');
+        if (v === null) return;
+        lines[c.code] = v.trim();
+    }
+    const social_protection = await askYes('هل الموظف مشمول بالحماية الاجتماعية (عُماني)؟ يحتاج قاعدة معتمدة بمرجعها.', { okLabel: 'نعم، مشمول' });
+    try { await api('POST', `/api/admin/hr/payroll/structures/${employeeId}`, { effective_from, lines, social_protection }); await hrPayStructures(employeeId); } catch (err) { tell(err.message); }
+}
+
+async function hrPayApproveStructure(id, employeeId) {
+    if (!await askYes('اعتماد هيكل الراتب؟ ينهي الهيكل السابق في اليوم السابق لسريانه.')) return;
+    try { await api('POST', `/api/admin/hr/payroll/structures/${id}/approve`); await hrPayStructures(employeeId); } catch (err) { tell(err.message); }
+}
+
+/* Social protection: no rate by default — each rule carries its official reference and is approved by another manager */
+async function hrPayRules() {
+    if (!hrPayMeta) hrPayMeta = await api('GET', '/api/admin/hr/payroll/meta');
+    const comp = { SPF_EMP: 'اشتراك الموظف (يُخصم)', SPF_ER: 'مساهمة صاحب العمل (تكلفة)' };
+    hrPayRunId = null;
+    $id('hrPayrollRun').innerHTML = `<div class="card" style="margin:10px 0;padding:12px"><h4>قواعد الحماية الاجتماعية
+            <button class="link-btn" onclick="$id('hrPayrollRun').innerHTML=''">إغلاق ✕</button></h4>
+        <p class="status-text">لا توجد نسب افتراضية. أدخل النسب من صندوق الحماية الاجتماعية مع المرجع الرسمي، ويعتمدها مدير غير الذي كتبها.</p>
+        ${hrPayMeta.manager ? '<button class="btn btn-outline btn-sm" onclick="hrPayNewRule()"><i class="fas fa-plus"></i> قاعدة جديدة</button>' : ''}
+        ${hrPayMeta.rules.length ? `<ul class="status-text">${hrPayMeta.rules.map((r) => `<li>${esc(comp[r.component] || r.component)} — ${r.percent}% من ${esc(r.base_components.join(' + '))}
+            — من ${esc(r.effective_from)} — <b>${r.status === 'approved' ? 'معتمدة' : r.status === 'draft' ? 'مسودة' : 'منتهية'}</b><br><small>${esc(r.legal_reference)}</small>
+            ${hrPayMeta.manager && r.status === 'draft' && (r.created_by_id ?? null) !== (ME.id ?? null) ? `<button class="link-btn" onclick="hrPayRule(${r.id}, 'approve')">اعتماد</button>` : ''}
+            ${hrPayMeta.manager && r.status !== 'retired' ? `<button class="link-btn" onclick="hrPayRule(${r.id}, 'retire')">إنهاء</button>` : ''}</li>`).join('')}</ul>` : '<p class="status-text">لا توجد قواعد.</p>'}</div>`;
+}
+
+async function hrPayNewRule() {
+    const component = await hrPick('القاعدة:', { SPF_EMP: 'اشتراك الموظف (يُخصم من الصافي)', SPF_ER: 'مساهمة صاحب العمل (تكلفة على الشركة)' }, '');
+    if (!component) return;
+    const percent = await askText('النسبة % (من الصندوق):', '');
+    if (!percent) return;
+    const base = await askText('بنود أجر الاشتراك (رموز مفصولة بفواصل):', 'BASIC, HOUSING');
+    if (!base) return;
+    const legal_reference = await askText('المرجع الرسمي (القانون/القرار ورقم المادة) — إلزامي:', '');
+    if (!legal_reference) return;
+    const effective_from = await askText('شهر السريان (YYYY-MM):', new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 7));
+    if (!effective_from) return;
+    try {
+        await api('POST', '/api/admin/hr/payroll/rules', { component, percent: Number(percent), base_components: base.split(/[,،\s]+/).filter(Boolean).map((x) => x.toUpperCase()), legal_reference, effective_from });
+        hrPayMeta = null; await hrPayRules();
+    } catch (err) { tell(err.message); }
+}
+
+async function hrPayRule(id, action) {
+    if (!await askYes(action === 'approve' ? 'اعتماد القاعدة؟ تُطبق على المسيرات من شهر سريانها.' : 'إنهاء القاعدة؟')) return;
+    try { await api('POST', `/api/admin/hr/payroll/rules/${id}/${action}`); hrPayMeta = null; await hrPayRules(); } catch (err) { tell(err.message); }
+}
+
+/* «قسائم راتبي» in the wallet tab: the employee's own payslips of approved runs */
+async function loadMyPayslips() {
+    try {
+        const r = await api('GET', '/api/admin/hr/me');
+        const list = r.file && r.file.payslips ? r.file.payslips : [];
+        $id('myPayslipsCard').hidden = !list.length;
+        $id('myPayslips').innerHTML = list.map((p) => `<div class="filter-row"><span>${esc(p.period)}${p.kind === 'supplementary' ? ' (تكميلي)' : ''} — الصافي <b>${hrMoney(p.net)}</b> ${p.paid ? '✓ مدفوع' : ''}</span>
+            <button class="link-btn" onclick="hrDownload('/api/admin/hr/me/payslips/${p.run_id}.pdf')">القسيمة PDF</button></div>`).join('');
+    } catch { $id('myPayslipsCard').hidden = true; }
+}
+const switchTabBeforePay = window.switchTab;
+window.switchTab = function (tabId) {
+    switchTabBeforePay(tabId);
+    if (typeof online !== 'undefined' && !online) return;
+    if (tabId === 'wallet') loadMyPayslips();
+};

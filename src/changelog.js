@@ -6,6 +6,54 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.79.0', date: '2026-12-17',
+        ar: ['«الموارد البشرية» المرحلة الخامسة: «الرواتب» — هيكل راتب مؤرخ لكل موظف يعتمده مدير غير الذي كتبه، ومسير شهري يجمع الثابت (بالأيام عند التعيين أو التغيير منتصف الشهر) والعمولات المعتمدة وأقساط السلف والاستقطاعات المأذونة والبنود اليدوية بسببها',
+            'المسير يعتمده مدير غير الذي احتسبه، ويُقفل بعدها — التصحيح بمسير تكميلي. يمنع الاعتماد صافٍ سالب، أو موظف مشمول بالحماية الاجتماعية بلا قاعدة معتمدة بمرجعها الرسمي (لا نسب افتراضية)',
+            'ملف البنك CSV عادي للمديرين (ليس صيغة WPS الرسمية)، وتسجيل الدفع بمرجعه — والسلف والاستقطاعات لا تُسدَّد إلا عند دفع الصافي كاملاً. قسيمة راتب PDF، ويرى كل موظف قسائمه في «العهدة» ← «قسائم راتبي»'],
+        en: ['«Human resources» phase five: «Payroll» — a dated salary structure for each employee approved by a manager other than its author, and a monthly run gathering the fixed pay (by days when hired or changed mid-month), approved commissions, advance instalments, authorized deductions and manual lines with their reason',
+            'A run is approved by a manager other than the one who calculated it, and then locks — corrections go in a supplementary run. Approval is blocked by a negative net, or by an employee covered by social protection without an approved rule carrying its official reference (no default rates)',
+            'A plain bank CSV for managers (not the official WPS format), and payments recorded with their reference — advances and deductions are settled only when the whole net is paid. A PDF payslip; each employee sees theirs in «Custody» → «My payslips»']
+    },
+    {
+        version: '3.78.0', date: '2026-12-17',
+        ar: ['«الموارد البشرية» المرحلة الرابعة: سياسات المكافآت والعمولات بإصدارات مؤرخة يعتمدها مدير غير الذي كتبها — الأساس: صافي المبيعات، الربح الإجمالي، التحصيل، مبلغ التركيب، مبلغ ثابت لكل تركيب، أو مجموع الشهر فوق الهدف بالشرائح؛ مع سقف ونطاق وتوزيع على فريق',
+            'احتساب الشهر يحوّل الفواتير والدفعات والتركيبات إلى معاملات مرة واحدة لكل حدث، ولا يغيّر إصدارٌ جديد ما احتُسب قبله. عمولة الربح لا تُحسب على تكلفة ناقصة (بانتظار التكلفة)، والإلغاء بعد الاعتماد يصبح معاملة عكس لا تعديلاً',
+            '«المكافآت والعمولات» الحالية تبقى تعمل؛ زر «استيراد الخطط الحالية» ينقلها مسودات لا تُحتسب قبل اعتمادها'],
+        en: ['«Human resources» phase four: commission and incentive policies with dated versions approved by a manager other than their author — basis: net sales, gross profit, collection, installation fee, a fixed amount per installation, or the month\'s total over a target with tiers; with a cap, a scope and a team split',
+            'Calculating a month turns the invoices, payments and installations into transactions once per event, and a new version never changes what was counted before. A profit commission is never computed on a missing cost (waiting for the cost), and a cancellation after approval becomes a reversal, never an edit',
+            'The current «Commissions» keep working; «Import the current plans» copies them as drafts that are not counted before they are approved']
+    },
+    {
+        version: '3.77.0', date: '2026-12-17',
+        ar: ['«الموارد البشرية» المرحلة الثالثة: المخالفات بصلاحية مستقلة مشددة «المخالفات والتحقيقات» — تسجيل، إخطار موثق للموظف، سماع دفاعه والتحقيق، قرار المسؤولية بمبرراته يعتمده مدير غير الذي أصدره، والاعتراض يوقف التسوية حتى البت فيه',
+            'أربع طبائع لا تُخلط: غرامة جهة خارجية، جزاء تأديبي، تعويض تلف عهدة، دين مالي. لا يُحمَّل الموظف شيئاً قبل إخطاره وسماع دفاعه، ولا يُحصّل المبلغ مرتين، والتسوية تُعكس بسبب ولا تُحذف',
+            'لا استقطاع من الراتب إلا بقاعدة تكتبها الإدارة بمرجعها القانوني ويعتمدها مدير آخر — ولا قاعدة افتراضية. الاستقطاع المصرّح به ينتظر مسير الرواتب ولا يُعدّ مدفوعاً قبله'],
+        en: ['«Human resources» phase three: violations under their own stricter section «Violations and investigations» — recorded, the employee notified in writing, their defence heard and the investigation, a reasoned liability decision approved by a manager other than the one who made it, and an appeal stops the settling until it is ruled on',
+            'Four natures never mixed: an outside authority\'s fine, a disciplinary penalty, compensation for damaged custody, a money debt. The employee bears nothing before being notified and heard, nothing is collected twice, and a settlement is reversed with its reason, never deleted',
+            'No salary deduction except under a rule the management writes with its legal reference and another manager approves — none by default. An authorized deduction waits for the payroll and is not counted paid before it']
+    },
+    {
+        version: '3.76.0', date: '2026-12-17',
+        ar: ['«الموارد البشرية» المرحلة الثانية: المصروفات (مصروف شركة لا يصبح ديناً على الموظف، ومطالبة تعويض مستحقة له حتى تُدفع)، وتكلفة تجديد الوثيقة تُسجَّل مصروفاً مرة واحدة',
+            'السلف بجدول أقساط ورصيد يُحسب من السداد المسجل فقط، بلا فوائد ولا خصم من الراتب قبل مسير الرواتب، ويُعكس السداد الخاطئ بسبب ولا يُحذف — وكشف حساب لكل موظف يفصل المستحق له وما عليه والعهدة النقدية (من «العهدة») وتكاليف الشركة',
+            'العهد والأصول: تسليم وإرجاع ونقل بين الموظفين، والأصل مع شخص واحد في كل وقت، والتلف أو الفقد يفتح مراجعة بلا خصم تلقائي. الاعتماد والدفع لمدير غير الذي طلب'],
+        en: ['«Human resources» phase two: expenses (a company expense never becomes a debt on the employee; a claim is owed to them until paid), and a document\'s renewal cost becomes an expense once',
+            'Advances with an instalment schedule and a balance from the recorded repayments only, no interest and no salary deduction before the payroll, a wrong repayment reversed with its reason, never deleted — and a statement per employee keeping apart what is owed to them, what they owe, their petty cash (from «Petty cash») and the company\'s costs',
+            'Custody and assets: handover, return and transfer between employees, one holder at a time, damage or loss opens a review without automatic deduction. Approving and paying: a manager other than the one who asked']
+    },
+    {
+        version: '3.75.0', date: '2026-12-17',
+        ar: ['جديد: «الموارد البشرية» (المرحلة الأولى) — ملف لكل موظف (البيانات الشخصية والوظيفية، الربط الاختياري بحساب الدخول، سجل الخدمة بتاريخ السريان)، والعقود كإصدارات لا تُعدَّل، والوثائق (البطاقة، الجواز، تصريح العمل…) بملفاتها وتجديدها وتكلفته',
+            'تنبيهات انتهاء الوثائق 90/60/30/7 أيام ويوم الانتهاء، مرة واحدة لكل مرحلة، وصفحة «وثائق تحتاج إجراءً»', 'الحساب البنكي يظهر كاملاً للمديرين فقط، وأي تغيير فيه يعتمده مدير غير الذي طلبه — والأرقام الحساسة لا تُكتب في سجل التدقيق. يُمنح القسم من «المستخدمون والصلاحيات» ← «الموارد البشرية»'],
+        en: ['New: «Human resources» (phase one) — a file for each employee (personal and job details, an optional link to a sign-in account, service history with effective dates), contracts as versions that are never edited, and documents (ID, passport, work permit…) with their files, renewal and its cost',
+            'Document expiry alerts at 90/60/30/7 days and the expiry day, once per stage, and a «Documents needing action» page', 'The bank account is shown in full to managers only, and any change is approved by a manager other than the one who asked — sensitive numbers are not written into the activity log. Give the section from «Users and permissions» → «Human resources»']
+    },
+    {
+        version: '3.74.2', date: '2026-12-17',
+        ar: ['إصلاح الوقت: سجل رسائل واتساب في الفاتورة وعرض السعر وغيرها كان يعرض توقيت غرينتش (أقل بـ 4 ساعات) — صار بتوقيت مسقط في كل اللوحة', 'وتاريخ عرض السعر في ملف PDF وصفحة العميل صار يوم مسقط (عرض بعد الثامنة مساءً بتوقيت غرينتش كان يظهر بتاريخ الأمس)'],
+        en: ['Time fix: the WhatsApp log on invoices and quotes and other lists showed GMT (4 hours behind) — Muscat time across the panel now', 'The quote date in the PDF and the customer page is the Muscat day (a quote after 8 pm GMT showed the day before)']
+    },
+    {
         version: '3.74.1', date: '2026-12-16',
         ar: ['إصلاح فاتورة PDF: فاتورة فيها بوابة وبضعة بنود ومقدم ودفعة كانت تخرج في 5 صفحات مبعثرة (كل مبلغ في صفحة) — صار كل قسم ينتقل كاملاً إلى صفحة جديدة إن لم يتسع', 'الشروط والأحكام (من «الإعدادات») تظهر في الفاتورة أيضاً كما في عرض السعر'],
         en: ['Invoice PDF fix: an invoice with a gate, a few lines, a deposit and a payment came out as 5 scattered pages (each amount on a page) — each block now moves whole to a new page when it does not fit', 'The terms and conditions (from «Settings») are printed on the invoice too, as on the quote']

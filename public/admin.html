@@ -737,6 +737,7 @@
             <button class="tab-btn" data-tab="offers" onclick="switchTab('offers')" title="العروض والهدايا" hidden><i class="fas fa-tags"></i><span class="t-label">العروض والهدايا</span></button>
             <button class="tab-btn" data-tab="invoices" onclick="switchTab('invoices')" title="الفواتير والمدفوعات"><i class="fas fa-receipt"></i><span class="t-label">الفواتير والمدفوعات</span></button>
             <button class="tab-btn" data-tab="work_orders" onclick="switchTab('work_orders')" title="أوامر العمل"><i class="fas fa-screwdriver-wrench"></i><span class="t-label">أوامر العمل</span></button>
+            <button class="tab-btn" data-tab="hr" onclick="switchTab('hr')" title="الموارد البشرية" hidden><i class="fas fa-id-card"></i><span class="t-label">الموارد البشرية</span><span class="count" id="hrBadge" hidden></span></button>
             <button class="tab-btn" data-tab="wallet" onclick="switchTab('wallet')" title="العهدة والمصروفات"><i class="fas fa-wallet"></i><span class="t-label">العهدة</span><span class="count" id="walletBadge" hidden></span></button>
             <div class="nav-group">الحاسبات</div>
             <button class="tab-btn" data-tab="pricing" onclick="switchTab('pricing')" title="حاسبة التسعير"><i class="fas fa-calculator"></i><span class="t-label">حاسبة التسعير</span></button>
@@ -2106,7 +2107,102 @@
 
         <!-- ==================== TAB: Work orders ==================== -->
         <!-- ==================== TAB: Petty cash (العهدة) ==================== -->
+        <div id="tab-hr" class="tab-content">
+            <div class="card">
+                <div class="card-title"><span class="icon"><i class="fas fa-id-card"></i></span> الموارد البشرية — الموظفون والعقود والوثائق</div>
+                <div class="money-grid" id="hrSummary"></div>
+                <div class="chips" id="hrViews">
+                    <button class="chip on" data-view="employees" onclick="hrView('employees')">الموظفون</button>
+                    <button class="chip" data-view="attention" onclick="hrView('attention')">وثائق تحتاج إجراءً</button>
+                    <button class="chip" data-view="money" onclick="hrView('money')">المصروفات والسلف</button>
+                    <button class="chip" data-view="assets" onclick="hrView('assets')">العهد والأصول</button>
+                    <button class="chip" data-view="types" onclick="hrView('types')">أنواع الوثائق</button>
+                    <button class="chip" data-view="violations" onclick="hrView('violations')">المخالفات</button>
+                    <button class="chip manager-only" data-view="incentives" onclick="hrView('incentives')">سياسات العمولات</button>
+                    <button class="chip" data-view="payroll" onclick="hrView('payroll')">الرواتب</button>
+                </div>
+                <div id="hrEmployeesView">
+                    <div class="filter-row">
+                        <input type="search" id="hrSearch" placeholder="بحث بالاسم أو الرقم الوظيفي أو الجوال" oninput="hrSchedule()">
+                        <select id="hrStatus" onchange="loadHr()"></select>
+                        <select id="hrDept" onchange="loadHr()"></select>
+                        <button class="btn btn-accent btn-sm" onclick="hrNew()"><i class="fas fa-user-plus"></i> إضافة موظف</button>
+                    </div>
+                    <div id="hrList"></div>
+                </div>
+                <div id="hrAttentionView" hidden>
+                    <div class="filter-row">
+                        <select id="hrAttType" onchange="loadHrAttention()"></select>
+                        <select id="hrAttState" onchange="loadHrAttention()">
+                            <option value="">كل الحالات</option>
+                            <option value="expired">منتهية</option>
+                            <option value="expiring">قريبة الانتهاء</option>
+                            <option value="renewing">قيد التجديد</option>
+                        </select>
+                    </div>
+                    <div id="hrAttention"></div>
+                </div>
+                <div id="hrMoneyView" hidden>
+                    <p class="status-text">مصروف الشركة تكلفة عليها وليس ديناً على الموظف. مطالبة التعويض مستحقة للموظف حتى تُدفع. السلفة دين على الموظف يُحسب رصيدها من السداد المسجل فقط، بلا فوائد. يعتمد المصروف والسلفة مديرٌ غير الذي طلبها.</p>
+                    <div id="hrMoney"></div>
+                </div>
+                <div id="hrAssetsView" hidden>
+                    <div class="filter-row">
+                        <select id="hrAssetStatus" onchange="loadHrAssets()"></select>
+                        <button class="btn btn-accent btn-sm" onclick="hrNewAsset()"><i class="fas fa-plus"></i> أصل جديد</button>
+                    </div>
+                    <p class="status-text">الأصل مع شخص واحد في كل وقت. التلف أو الفقد يفتح مراجعة، ولا يُخصم شيء من الموظف تلقائياً.</p>
+                    <div id="hrAssets"></div>
+                </div>
+                <div id="hrViolationsView" hidden>
+                    <p class="status-text">تسجيل المخالفة لا يثبت مسؤولية الموظف ولا يجيز الخصم: إخطار موثق، ثم سماع دفاعه والتحقيق، ثم قرار بمبرراته يعتمده مدير غير الذي أصدره، وللموظف الاعتراض. لا استقطاع من الراتب إلا بقاعدة كتبتها الإدارة بمرجعها القانوني واعتمدها مدير آخر.</p>
+                    <div class="filter-row">
+                        <select id="hrVioStatus" onchange="loadHrViolations()"></select>
+                        <select id="hrVioNature" onchange="loadHrViolations()"></select>
+                        <button class="btn btn-accent btn-sm" onclick="hrNewViolation()"><i class="fas fa-plus"></i> تسجيل مخالفة</button>
+                        <button class="btn btn-outline btn-sm" onclick="hrRules()"><i class="fas fa-scale-balanced"></i> قواعد الاستقطاع</button>
+                    </div>
+                    <div id="hrViolations"></div>
+                    <div id="hrViolation"></div>
+                </div>
+                <div id="hrIncentivesView" hidden>
+                    <p class="status-text">سياسات بإصدارات مؤرخة يعتمدها مدير غير الذي كتبها. الاحتساب الشهري يحوّل الفواتير والدفعات والتركيبات إلى معاملات — مرة واحدة لكل حدث، ولا يغيّر إصدارٌ جديد ما احتُسب قبله. «المكافآت والعمولات» الحالية تبقى تعمل حتى تعتمد السياسات الجديدة.</p>
+                    <div class="filter-row">
+                        <input type="month" id="hrIncMonth" onchange="loadHrIncentives()">
+                        <button class="btn btn-accent btn-sm" onclick="hrIncCalculate()"><i class="fas fa-calculator"></i> احتساب الشهر</button>
+                        <button class="btn btn-outline btn-sm" onclick="hrIncNewPolicy()"><i class="fas fa-plus"></i> سياسة جديدة</button>
+                        <button class="btn btn-outline btn-sm" onclick="hrIncImport()"><i class="fas fa-file-import"></i> استيراد الخطط الحالية</button>
+                    </div>
+                    <div id="hrIncentives"></div>
+                </div>
+                <div id="hrPayrollView" hidden>
+                    <p class="status-text">هيكل راتب معتمد لكل موظف، ثم مسير شهري يجمع الثابت والعمولات المعتمدة والأقساط والاستقطاعات المأذونة. يعتمد المسير مدير غير الذي احتسبه ويُقفل بعدها؛ والسلف والاستقطاعات لا تُسدَّد إلا عند دفع الصافي. ملف البنك CSV عادي وليس صيغة WPS الرسمية.</p>
+                    <div class="filter-row">
+                        <button class="btn btn-accent btn-sm" onclick="hrPayNewRun()"><i class="fas fa-plus"></i> مسير جديد</button>
+                        <button class="btn btn-outline btn-sm" onclick="hrPayStructures()"><i class="fas fa-sitemap"></i> هياكل الرواتب</button>
+                        <button class="btn btn-outline btn-sm" onclick="hrPayRules()"><i class="fas fa-scale-balanced"></i> قواعد الحماية الاجتماعية</button>
+                    </div>
+                    <div id="hrPayroll"></div>
+                    <div id="hrPayrollRun"></div>
+                </div>
+                <div id="hrTypesView" hidden>
+                    <p class="status-text">أيام التنبيه قبل الانتهاء لكل نوع (افتراضياً 90، 60، 30، 7، ويوم الانتهاء 0). يصل التنبيه إشعاراً للمديرين ومن له صلاحية «الموارد البشرية» والمسؤول عن متابعة الوثيقة، مرة واحدة لكل مرحلة، دون رقم الوثيقة.</p>
+                    <div id="hrTypes"></div>
+                </div>
+                <span class="status-text" id="hrStatusMsg"></span>
+            </div>
+            <div class="card" id="hrFileCard" hidden>
+                <div class="card-title"><span class="icon"><i class="fas fa-user"></i></span> <span id="hrFileTitle">ملف الموظف</span>
+                    <button class="link-btn" style="margin-inline-start:auto" onclick="hrCloseFile()">إغلاق ✕</button></div>
+                <div id="hrFile"></div>
+            </div>
+        </div>
+
         <div id="tab-wallet" class="tab-content">
+            <div class="card" id="myPayslipsCard" hidden>
+                <div class="card-title"><span class="icon"><i class="fas fa-file-invoice-dollar"></i></span> قسائم راتبي</div>
+                <div id="myPayslips"></div>
+            </div>
             <div class="card" id="walletMineCard" hidden>
                 <div class="card-title"><span class="icon"><i class="fas fa-wallet"></i></span> عهدتي</div>
                 <div class="wallet-hero" id="walletHero"></div>
@@ -3351,6 +3447,7 @@ X-Aluminum-Signature: sha256=HMAC_SHA256(secret, body)
     <script src="admin-sheets.js"></script>
     <script src="admin-updates.js"></script>
     <script src="admin-wallet.js"></script>
+    <script src="admin-hr.js"></script>
     <script src="admin-tracking.js"></script>
     <script src="admin-forms.js"></script>
     <script src="admin-panorama.js"></script>

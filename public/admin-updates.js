@@ -158,7 +158,7 @@ async function loadAppNotices() {
             <td data-label="النوع">${esc(n.kind_label)}</td>
             <td data-label="العنوان"><strong class="no-i18n">${esc(n.title)}</strong>${n.body ? `<br><small class="no-i18n">${esc(n.body)}</small>` : ''}</td>
             <td data-label="أرسله"><small class="no-i18n">${esc(n.created_by || '—')}</small></td>
-            <td data-label="التاريخ"><small dir="ltr">${esc(String(n.created_at).slice(0, 16))}</small></td>
+            <td data-label="التاريخ"><small dir="ltr">${esc(muscatTime(n.created_at))}</small></td>
             <td data-label="الحالة"><span class="badge${n.active ? ' st-won' : ''}">${esc(AN_STATE(n))}</span></td>
             <td data-label="">${n.active ? `<button class="btn btn-outline btn-sm" onclick="endAppNotice(${n.id})">${n.kind === 'maintenance' ? 'إنهاء الإيقاف' : 'إنهاء'}</button>` : ''}</td></tr>`).join('')
             || '<tr><td colspan="6">لم يُرسل أي إشعار بعد.</td></tr>';

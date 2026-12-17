@@ -45,6 +45,11 @@ const servicerequests = require('./servicerequests');
 const costs = require('./costs');
 const team = require('./team');
 const bonuses = require('./bonuses');
+const hr = require('./hr');
+const hrFin = require('./hr-finance');
+const hrVio = require('./hr-violations');
+const hrInc = require('./hr-incentives');
+const hrPay = require('./hr-payroll');
 const push = require('./push');
 const appNotices = require('./appnotices');
 const changelog = require('./changelog');
@@ -490,6 +495,11 @@ function createApp(db, { agentClient } = {}) {
     app.use(compression({ threshold: 1024 }));
     pruneOldLogs(db);
     wallets.ensureTables(db);
+    hr.ensureTables(db);
+    hrFin.ensureTables(db);
+    hrVio.ensureTables(db);
+    hrInc.ensureTables(db);
+    hrPay.ensureTables(db);
     orderNotify.ensureTables(db);
     quotePage.ensureColumns(db);
     phoneVerify.ensureTable(db);
@@ -2119,6 +2129,256 @@ function createApp(db, { agentClient } = {}) {
         from: String(req.query.from || ''), to: String(req.query.to || ''), employee: String(req.query.employee || '')
     })));
 
+    /* ---- الموارد البشرية (src/hr.js, phase 1): employees, contracts, documents — the «hr» section; bank details
+       in full and their review for managers only; each account sees its own file at /hr/me ---- */
+    const hrActor = (req) => ({ id: req.user.id ?? null, name: staffName(req), manager: isManager(req) });
+    const hrFull = (req) => isManager(req);
+    const hrEmployee = (req, id) => {
+        const e = hr.get(db, id, { full: hrFull(req) });
+        if (!e) throw httpError(404, 'الموظف غير موجود');
+        return e;
+    };
+    const hrFile = (req, id) => ({
+        employee: hrEmployee(req, id), contracts: hr.contracts(db, id), documents: hr.documents(db, id, { full: true }), history: hr.history(db, id)
+    });
+    admin.get('/hr/me', (req, res) => {
+        const file = hr.mine(db, req.user.id);
+        // The violations the employee was notified of (phase 3), with their own share — never the investigation notes
+        if (file) file.violations = hrVio.mine(db, file.employee.id);
+        // Their payslips of approved runs (phase 5)
+        if (file) file.payslips = hrPay.myPayslips(db, file.employee.id);
+        res.json({ file });
+    });
+    admin.get('/hr/summary', (req, res) => res.json(hr.summary(db)));
+    admin.get('/hr/meta', (req, res) => res.json({
+        statuses: hr.STATUSES, contract_types: hr.CONTRACT_TYPES, doc_states: hr.DOC_STATES, types: hr.types(db), full_bank: hrFull(req),
+        users: db.prepare('SELECT id, display_name, role FROM staff_users WHERE active = 1 ORDER BY display_name').all()
+    }));
+    admin.get('/hr/employees', (req, res) => res.json(hr.list(db, { q: req.query.q || '', status: req.query.status || '', department: req.query.department || '' })));
+    admin.post('/hr/employees', (req, res) => {
+        const b = req.body || {};
+        // Bank details from someone who may not see them in full still go through the review
+        const id = hr.create(db, b, hrActor(req));
+        res.status(201).json(hrFile(req, id));
+    });
+    admin.get('/hr/employees/:id(\\d+)', (req, res) => res.json(hrFile(req, req.params.id)));
+    admin.patch('/hr/employees/:id(\\d+)', (req, res) => {
+        hrEmployee(req, req.params.id);
+        hr.update(db, req.params.id, req.body || {}, hrActor(req));
+        res.json(hrFile(req, req.params.id));
+    });
+    admin.post('/hr/employees/:id(\\d+)/bank', (req, res) => {
+        hrEmployee(req, req.params.id);
+        hr.requestBank(db, req.params.id, req.body || {}, hrActor(req));
+        res.json(hrFile(req, req.params.id));
+    });
+    admin.post('/hr/employees/:id(\\d+)/bank/review', (req, res) => {
+        if (!isManager(req)) throw httpError(403, 'مراجعة الحساب البنكي للإدارة');
+        hr.reviewBank(db, req.params.id, (req.body || {}).approve === true, hrActor(req));
+        res.json(hrFile(req, req.params.id));
+    });
+    admin.post('/hr/employees/:id(\\d+)/contracts', (req, res) => {
+        hr.addContract(db, req.params.id, req.body || {}, hrActor(req));
+        res.status(201).json(hrFile(req, req.params.id));
+    });
+    admin.post('/hr/employees/:id(\\d+)/documents', (req, res) => {
+        const docId = hr.addDocument(db, req.params.id, req.body || {}, hrActor(req));
+        res.status(201).json({ document_id: docId, ...hrFile(req, req.params.id) });
+    });
+    admin.get('/hr/document-types', (req, res) => res.json({ types: hr.types(db) }));
+    admin.post('/hr/document-types', (req, res) => res.status(201).json({ id: hr.saveType(db, null, req.body || {}), types: hr.types(db) }));
+    admin.put('/hr/document-types/:id(\\d+)', (req, res) => res.json({ id: hr.saveType(db, req.params.id, req.body || {}), types: hr.types(db) }));
+    admin.get('/hr/documents/attention', (req, res) => res.json({ documents: hr.attention(db, { typeId: req.query.type || null, state: String(req.query.state || '') }) }));
+    const hrDoc = (id) => {
+        const d = hr.getDocument(db, id);
+        if (!d) throw httpError(404, 'الوثيقة غير موجودة');
+        return d;
+    };
+    admin.patch('/hr/documents/:id(\\d+)', (req, res) => {
+        const d = hrDoc(req.params.id);
+        hr.updateDocument(db, d.id, req.body || {}, hrActor(req));
+        res.json(hrFile(req, d.employee_id));
+    });
+    admin.post('/hr/documents/:id(\\d+)/renew', (req, res) => {
+        const d = hrDoc(req.params.id);
+        const newId = hr.renewDocument(db, d.id, req.body || {}, hrActor(req));
+        res.status(201).json({ document_id: newId, ...hrFile(req, d.employee_id) });
+    });
+    // A file of a document: sent as the file itself (PDF or a photo, 3 MB at most)
+    admin.post('/hr/documents/:id(\\d+)/files', express.raw({ type: ['application/pdf', 'image/*'], limit: '3200kb' }), (req, res) => {
+        const d = hrDoc(req.params.id);
+        const name = decodeURIComponent(String(req.get('x-file-name') || 'file')).slice(0, 120);
+        hr.addFile(db, d.id, { name, mime: String(req.get('content-type') || '').split(';')[0], data: Buffer.isBuffer(req.body) ? req.body : null }, hrActor(req));
+        res.status(201).json(hrFile(req, d.employee_id));
+    });
+    // Opened only through the signed-in panel (never a public link); recorded in the activity log
+    admin.get('/hr/documents/:id(\\d+)/files/:fileId(\\d+)', (req, res) => {
+        const d = hrDoc(req.params.id);
+        const f = hr.file(db, d.id, req.params.fileId);
+        if (!f) throw httpError(404, 'الملف غير موجود');
+        audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: 'فتح ملف وثيقة موظف', method: 'GET', path: req.path, details: { document: d.id, file: f.id } });
+        res.set({ 'Cache-Control': 'private, no-store', 'Content-Disposition': `inline; filename="doc-${d.id}-${f.id}"` }).type(f.mime).send(Buffer.from(f.data));
+    });
+
+    /* ---- الموارد البشرية — المرحلة 2 (src/hr-finance.js): expenses and claims, advances, the employee's statement
+       (with the existing petty cash), assets. Approving and paying: managers, never the account that asked. ---- */
+    admin.get('/hr/finance/meta', (req, res) => res.json({
+        expense_kinds: hrFin.EXPENSE_KINDS, expense_states: hrFin.EXPENSE_STATES, categories: hrFin.DEFAULT_CATEGORIES, pay_methods: hrFin.PAY_METHODS,
+        advance_states: hrFin.ADVANCE_STATES, asset_states: hrFin.ASSET_STATES, asset_categories: hrFin.ASSET_CATEGORIES, summary: hrFin.summary(db), manager: isManager(req)
+    }));
+    admin.get('/hr/expenses', (req, res) => res.json({ expenses: hrFin.expenses(db, { employeeId: req.query.employee || null, status: String(req.query.status || ''), kind: String(req.query.kind || '') }) }));
+    admin.post('/hr/employees/:id(\\d+)/expenses', (req, res) => {
+        const id = hrFin.addExpense(db, req.params.id, req.body || {}, hrActor(req));
+        res.status(201).json({ id, ledger: hrFin.ledger(db, req.params.id) });
+    });
+    admin.post('/hr/expenses/:id(\\d+)/:action(approve|reject|pay|cancel)', (req, res) => {
+        const emp = hrFin.expenseAction(db, req.params.id, req.params.action, req.body || {}, hrActor(req));
+        res.json({ ledger: hrFin.ledger(db, emp) });
+    });
+    admin.get('/hr/advances', (req, res) => res.json({ advances: hrFin.advances(db, { employeeId: req.query.employee || null, status: String(req.query.status || '') }) }));
+    admin.post('/hr/employees/:id(\\d+)/advances', (req, res) => {
+        const id = hrFin.addAdvance(db, req.params.id, req.body || {}, hrActor(req));
+        res.status(201).json({ advance: hrFin.getAdvance(db, id), ledger: hrFin.ledger(db, req.params.id) });
+    });
+    admin.post('/hr/advances/:id(\\d+)/:action(approve|reject|disburse|repay|reverse|cancel)', (req, res) => {
+        const emp = hrFin.advanceAction(db, req.params.id, req.params.action, req.body || {}, hrActor(req));
+        res.json({ advance: hrFin.getAdvance(db, req.params.id), ledger: hrFin.ledger(db, emp) });
+    });
+    admin.get('/hr/employees/:id(\\d+)/ledger', (req, res) => {
+        hrEmployee(req, req.params.id);
+        const ledger = hrFin.ledger(db, req.params.id);
+        // What the employee owes for approved violation decisions: only for whoever may see violations
+        if (isManager(req) || req.user.permissions.includes('hr_violations')) ledger.owed_by_employee.violations = hrVio.owedBy(db, req.params.id);
+        res.json({ ledger, expenses: hrFin.expenses(db, { employeeId: req.params.id }), advances: hrFin.advances(db, { employeeId: req.params.id }) });
+    });
+    admin.get('/hr/assets', (req, res) => res.json({ assets: hrFin.assets(db, { status: String(req.query.status || ''), q: String(req.query.q || '') }) }));
+    admin.post('/hr/assets', (req, res) => res.status(201).json({ asset: hrFin.getAsset(db, hrFin.saveAsset(db, null, req.body || {}, hrActor(req))) }));
+    admin.get('/hr/assets/:id(\\d+)', (req, res) => {
+        const a = hrFin.getAsset(db, req.params.id);
+        if (!a) throw httpError(404, 'الأصل غير موجود');
+        res.json({ asset: a });
+    });
+    admin.put('/hr/assets/:id(\\d+)', (req, res) => res.json({ asset: hrFin.getAsset(db, hrFin.saveAsset(db, req.params.id, req.body || {}, hrActor(req))) }));
+    admin.post('/hr/assets/:id(\\d+)/:action(assign|return|transfer|status)', (req, res) => {
+        hrFin.assetAction(db, req.params.id, req.params.action, req.body || {}, hrActor(req));
+        res.json({ asset: hrFin.getAsset(db, req.params.id) });
+    });
+
+    /* ---- الموارد البشرية — المرحلة 3 (src/hr-violations.js): violations, investigation, decision, appeal, settlement;
+       the «hr_violations» section; approving and ruling: a manager other than the one who decided ---- */
+    admin.get('/hr/violation-meta', (req, res) => res.json({
+        categories: hrVio.CATEGORIES, natures: hrVio.NATURES, states: hrVio.STATES, liability: hrVio.LIABILITY, settle_methods: hrVio.SETTLE_METHODS,
+        types: hrVio.types(db), summary: hrVio.summary(db), manager: isManager(req),
+        employees: db.prepare("SELECT id, name_ar, emp_no FROM hr_employees WHERE status NOT IN ('archived') ORDER BY name_ar").all(),
+        // For «تعويض عن تلف عهدة»: which asset (this section may not open the assets list itself)
+        assets: db.prepare("SELECT id, code, description FROM hr_assets WHERE status != 'retired' ORDER BY code").all()
+    }));
+    admin.get('/hr/violations', (req, res) => res.json({ violations: hrVio.list(db, {
+        employeeId: req.query.employee || null, status: String(req.query.status || ''), nature: String(req.query.nature || ''), liability: String(req.query.liability || '') }) }));
+    admin.post('/hr/violations', (req, res) => res.status(201).json({ violation: hrVio.get(db, hrVio.create(db, req.body || {}, hrActor(req))) }));
+    const hrVioGet = (id) => {
+        const v = hrVio.get(db, id);
+        if (!v) throw httpError(404, 'المخالفة غير موجودة');
+        return v;
+    };
+    admin.get('/hr/violations/:id(\\d+)', (req, res) => res.json({ violation: hrVioGet(req.params.id) }));
+    admin.post('/hr/violations/:id(\\d+)/:action(notify|defence|investigation|decide|approve|appeal|rule_appeal|external_paid|cancel|note)', (req, res) => {
+        hrVio.act(db, req.params.id, req.params.action, req.body || {}, hrActor(req));
+        res.json({ violation: hrVioGet(req.params.id) });
+    });
+    admin.post('/hr/violations/:id(\\d+)/settle', (req, res) => {
+        hrVio.settle(db, req.params.id, req.body || {}, hrActor(req));
+        res.json({ violation: hrVioGet(req.params.id) });
+    });
+    admin.post('/hr/violations/:id(\\d+)/settlements/:sid(\\d+)/reverse', (req, res) => {
+        hrVio.reverseSettlement(db, req.params.id, req.params.sid, (req.body || {}).reason, hrActor(req));
+        res.json({ violation: hrVioGet(req.params.id) });
+    });
+    admin.get('/hr/deduction-rules', (req, res) => res.json({ rules: hrVio.rules(db) }));
+    admin.post('/hr/deduction-rules', (req, res) => res.status(201).json({ id: hrVio.addRule(db, req.body || {}, hrActor(req)), rules: hrVio.rules(db) }));
+    admin.post('/hr/deduction-rules/:id(\\d+)/:action(approve|retire)', (req, res) => {
+        hrVio.ruleAction(db, req.params.id, req.params.action, hrActor(req));
+        res.json({ rules: hrVio.rules(db) });
+    });
+
+    /* ---- الموارد البشرية — المرحلة 4 (src/hr-incentives.js): commission policies with versions, the month's
+       calculation (once per event), approval by a manager other than the one who calculated. Managers only. ---- */
+    admin.get('/hr/incentives/meta', (req, res) => {
+        const month = String(req.query.month || bonuses.thisMonth());
+        res.json({ kinds: hrInc.KINDS, bases: hrInc.BASES, states: hrInc.STATES, summary: hrInc.summary(db, month),
+            users: db.prepare('SELECT id, display_name, role FROM staff_users WHERE active = 1 ORDER BY display_name').all() });
+    });
+    admin.get('/hr/incentives/policies', (req, res) => res.json({ policies: hrInc.policies(db) }));
+    admin.post('/hr/incentives/policies', (req, res) => res.status(201).json({ id: hrInc.createPolicy(db, req.body || {}, hrActor(req)), policies: hrInc.policies(db) }));
+    admin.post('/hr/incentives/policies/:id(\\d+)/versions', (req, res) => {
+        hrInc.addVersion(db, req.params.id, req.body || {}, hrActor(req));
+        res.status(201).json({ policies: hrInc.policies(db) });
+    });
+    admin.post('/hr/incentives/versions/:id(\\d+)/:action(approve|retire)', (req, res) => {
+        hrInc.versionAction(db, req.params.id, req.params.action, hrActor(req));
+        res.json({ policies: hrInc.policies(db) });
+    });
+    admin.post('/hr/incentives/import', (req, res) => {
+        const made = hrInc.importPlans(db, hrActor(req), String((req.body || {}).effective_from || bonuses.thisMonth()));
+        res.json({ made, policies: hrInc.policies(db) });
+    });
+    admin.post('/hr/incentives/calculate', (req, res) => {
+        const month = String((req.body || {}).month || '');
+        res.json({ result: hrInc.calculate(db, month, hrActor(req)), transactions: hrInc.transactions(db, { period: month }) });
+    });
+    admin.get('/hr/incentives/transactions', (req, res) => res.json({ transactions: hrInc.transactions(db, { period: String(req.query.month || ''), status: String(req.query.status || ''), userId: req.query.user || null }) }));
+    admin.post('/hr/incentives/transactions/approve', (req, res) => {
+        const ids = Array.isArray((req.body || {}).ids) ? req.body.ids : [];
+        res.json({ approved: hrInc.approveTxns(db, ids, hrActor(req)) });
+    });
+
+    /* ---- الموارد البشرية — المرحلة 5 (src/hr-payroll.js): salary structures, runs, payslips, the bank CSV, payments.
+       The «payroll» section; approving and paying: managers, never the one who calculated / wrote it ---- */
+    admin.get('/hr/payroll/meta', (req, res) => res.json({
+        components: hrPay.components(db), categories: hrPay.CATEGORIES, states: hrPay.RUN_STATES, manual: hrPay.MANUAL, rules: hrPay.rules(db), manager: isManager(req),
+        employees: db.prepare("SELECT id, name_ar, emp_no, status FROM hr_employees WHERE status != 'archived' ORDER BY name_ar").all()
+    }));
+    admin.get('/hr/payroll/structures/:employeeId(\\d+)', (req, res) => res.json({ structures: hrPay.structures(db, req.params.employeeId) }));
+    admin.post('/hr/payroll/structures/:employeeId(\\d+)', (req, res) => {
+        hrPay.addStructure(db, req.params.employeeId, req.body || {}, hrActor(req));
+        res.status(201).json({ structures: hrPay.structures(db, req.params.employeeId) });
+    });
+    admin.post('/hr/payroll/structures/:id(\\d+)/approve', (req, res) => {
+        const emp = hrPay.approveStructure(db, req.params.id, hrActor(req));
+        res.json({ structures: hrPay.structures(db, emp) });
+    });
+    admin.post('/hr/payroll/rules', (req, res) => res.status(201).json({ id: hrPay.addRule(db, req.body || {}, hrActor(req)), rules: hrPay.rules(db) }));
+    admin.post('/hr/payroll/rules/:id(\\d+)/:action(approve|retire)', (req, res) => { hrPay.ruleAction(db, req.params.id, req.params.action, hrActor(req)); res.json({ rules: hrPay.rules(db) }); });
+    admin.get('/hr/payroll/runs', (req, res) => res.json({ runs: hrPay.runs(db) }));
+    admin.post('/hr/payroll/runs', (req, res) => res.status(201).json({ run: hrPay.getRun(db, hrPay.createRun(db, req.body || {}, hrActor(req)), { fullBank: isManager(req) }) }));
+    admin.get('/hr/payroll/runs/:id(\\d+)', (req, res) => res.json({ run: hrPay.getRun(db, req.params.id, { fullBank: isManager(req) }) }));
+    admin.post('/hr/payroll/runs/:id(\\d+)/calculate', (req, res) => { hrPay.calculate(db, req.params.id, hrActor(req)); res.json({ run: hrPay.getRun(db, req.params.id, { fullBank: isManager(req) }) }); });
+    admin.post('/hr/payroll/runs/:id(\\d+)/lines', (req, res) => { hrPay.addManualLine(db, req.params.id, req.body || {}, hrActor(req)); res.json({ run: hrPay.getRun(db, req.params.id, { fullBank: isManager(req) }) }); });
+    admin.delete('/hr/payroll/runs/:id(\\d+)/lines/:lineId(\\d+)', (req, res) => { hrPay.removeManualLine(db, req.params.id, req.params.lineId, hrActor(req)); res.json({ run: hrPay.getRun(db, req.params.id, { fullBank: isManager(req) }) }); });
+    admin.post('/hr/payroll/runs/:id(\\d+)/:action(submit|approve|reopen|close)', (req, res) => {
+        hrPay.action(db, req.params.id, req.params.action, req.body || {}, hrActor(req));
+        res.json({ run: hrPay.getRun(db, req.params.id, { fullBank: isManager(req) }) });
+    });
+    admin.post('/hr/payroll/runs/:id(\\d+)/pay', (req, res) => { hrPay.pay(db, req.params.id, req.body || {}, hrActor(req)); res.json({ run: hrPay.getRun(db, req.params.id, { fullBank: isManager(req) }) }); });
+    // The bank file: a plain CSV (not WPS — see docs/hr); managers only; the download is in the activity log
+    admin.get('/hr/payroll/runs/:id(\\d+)/bank.csv', (req, res) => {
+        const csv = hrPay.exportCsv(db, req.params.id, hrActor(req));
+        audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: 'تصدير ملف رواتب البنك', method: 'GET', path: req.path, details: { run: Number(req.params.id) } });
+        res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="payroll-${Number(req.params.id)}.csv"`, 'Cache-Control': 'no-store' }).send(csv);
+    });
+    admin.get('/hr/payroll/runs/:id(\\d+)/payslips/:employeeId(\\d+).pdf', (req, res) => {
+        res.set({ 'Content-Type': 'application/pdf', 'Cache-Control': 'private, no-store' });
+        hrPay.payslip(db, req.params.id, req.params.employeeId, getSettings(db), res);
+    });
+    // The employee's own payslip: only their own, only of an approved run
+    admin.get('/hr/me/payslips/:runId(\\d+).pdf', (req, res) => {
+        const file = hr.mine(db, req.user.id);
+        if (!file) throw httpError(404, 'لا يوجد ملف موظف مرتبط بحسابك');
+        if (!hrPay.myPayslips(db, file.employee.id).some((p) => p.run_id === Number(req.params.runId))) throw httpError(404, 'لا توجد قسيمة');
+        res.set({ 'Content-Type': 'application/pdf', 'Cache-Control': 'private, no-store' });
+        hrPay.payslip(db, req.params.runId, file.employee.id, getSettings(db), res);
+    });
+
     /* ---- Monthly commissions (managers only: the route is not mapped to a section); each employee sees their own ---- */
     admin.get('/bonuses', (req, res) => {
         const month = String(req.query.month || bonuses.thisMonth());
@@ -3199,6 +3459,13 @@ function start() {
     backup.scheduleDailyBackups(db);
     offsite.scheduleDaily(db);
     followup.schedule(db);
+    // Document expiry alerts (الموارد البشرية): to the managers, the «hr» section and the document's follow-up account
+    hr.schedule(db, async (m) => {
+        const keys = push.accountsOf(db, (u) => u.role === 'manager' || u.permissions.includes('hr'));
+        if (m.follow_up_user_id) keys.push(`u:${m.follow_up_user_id}`);
+        const n = await push.send(db, keys, m);
+        if (!n) throw new Error('لا توجد أجهزة مشتركة في الإشعارات');
+    });
     require('./ratings').schedule(db);
     webhooks.scheduleRetries(db);
     require('./panorama-client').scheduleHealth(db);
