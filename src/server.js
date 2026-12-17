@@ -45,6 +45,7 @@ const servicerequests = require('./servicerequests');
 const costs = require('./costs');
 const team = require('./team');
 const bonuses = require('./bonuses');
+const hr = require('./hr');
 const push = require('./push');
 const appNotices = require('./appnotices');
 const changelog = require('./changelog');
@@ -490,6 +491,7 @@ function createApp(db, { agentClient } = {}) {
     app.use(compression({ threshold: 1024 }));
     pruneOldLogs(db);
     wallets.ensureTables(db);
+    hr.ensureTables(db);
     orderNotify.ensureTables(db);
     quotePage.ensureColumns(db);
     phoneVerify.ensureTable(db);
@@ -2119,6 +2121,90 @@ function createApp(db, { agentClient } = {}) {
         from: String(req.query.from || ''), to: String(req.query.to || ''), employee: String(req.query.employee || '')
     })));
 
+    /* ---- الموارد البشرية (src/hr.js, phase 1): employees, contracts, documents — the «hr» section; bank details
+       in full and their review for managers only; each account sees its own file at /hr/me ---- */
+    const hrActor = (req) => ({ id: req.user.id ?? null, name: staffName(req), manager: isManager(req) });
+    const hrFull = (req) => isManager(req);
+    const hrEmployee = (req, id) => {
+        const e = hr.get(db, id, { full: hrFull(req) });
+        if (!e) throw httpError(404, 'الموظف غير موجود');
+        return e;
+    };
+    const hrFile = (req, id) => ({
+        employee: hrEmployee(req, id), contracts: hr.contracts(db, id), documents: hr.documents(db, id, { full: true }), history: hr.history(db, id)
+    });
+    admin.get('/hr/me', (req, res) => res.json({ file: hr.mine(db, req.user.id) }));
+    admin.get('/hr/summary', (req, res) => res.json(hr.summary(db)));
+    admin.get('/hr/meta', (req, res) => res.json({
+        statuses: hr.STATUSES, contract_types: hr.CONTRACT_TYPES, doc_states: hr.DOC_STATES, types: hr.types(db), full_bank: hrFull(req),
+        users: db.prepare('SELECT id, display_name, role FROM staff_users WHERE active = 1 ORDER BY display_name').all()
+    }));
+    admin.get('/hr/employees', (req, res) => res.json(hr.list(db, { q: req.query.q || '', status: req.query.status || '', department: req.query.department || '' })));
+    admin.post('/hr/employees', (req, res) => {
+        const b = req.body || {};
+        // Bank details from someone who may not see them in full still go through the review
+        const id = hr.create(db, b, hrActor(req));
+        res.status(201).json(hrFile(req, id));
+    });
+    admin.get('/hr/employees/:id(\\d+)', (req, res) => res.json(hrFile(req, req.params.id)));
+    admin.patch('/hr/employees/:id(\\d+)', (req, res) => {
+        hrEmployee(req, req.params.id);
+        hr.update(db, req.params.id, req.body || {}, hrActor(req));
+        res.json(hrFile(req, req.params.id));
+    });
+    admin.post('/hr/employees/:id(\\d+)/bank', (req, res) => {
+        hrEmployee(req, req.params.id);
+        hr.requestBank(db, req.params.id, req.body || {}, hrActor(req));
+        res.json(hrFile(req, req.params.id));
+    });
+    admin.post('/hr/employees/:id(\\d+)/bank/review', (req, res) => {
+        if (!isManager(req)) throw httpError(403, 'مراجعة الحساب البنكي للإدارة');
+        hr.reviewBank(db, req.params.id, (req.body || {}).approve === true, hrActor(req));
+        res.json(hrFile(req, req.params.id));
+    });
+    admin.post('/hr/employees/:id(\\d+)/contracts', (req, res) => {
+        hr.addContract(db, req.params.id, req.body || {}, hrActor(req));
+        res.status(201).json(hrFile(req, req.params.id));
+    });
+    admin.post('/hr/employees/:id(\\d+)/documents', (req, res) => {
+        const docId = hr.addDocument(db, req.params.id, req.body || {}, hrActor(req));
+        res.status(201).json({ document_id: docId, ...hrFile(req, req.params.id) });
+    });
+    admin.get('/hr/document-types', (req, res) => res.json({ types: hr.types(db) }));
+    admin.post('/hr/document-types', (req, res) => res.status(201).json({ id: hr.saveType(db, null, req.body || {}), types: hr.types(db) }));
+    admin.put('/hr/document-types/:id(\\d+)', (req, res) => res.json({ id: hr.saveType(db, req.params.id, req.body || {}), types: hr.types(db) }));
+    admin.get('/hr/documents/attention', (req, res) => res.json({ documents: hr.attention(db, { typeId: req.query.type || null, state: String(req.query.state || '') }) }));
+    const hrDoc = (id) => {
+        const d = hr.getDocument(db, id);
+        if (!d) throw httpError(404, 'الوثيقة غير موجودة');
+        return d;
+    };
+    admin.patch('/hr/documents/:id(\\d+)', (req, res) => {
+        const d = hrDoc(req.params.id);
+        hr.updateDocument(db, d.id, req.body || {}, hrActor(req));
+        res.json(hrFile(req, d.employee_id));
+    });
+    admin.post('/hr/documents/:id(\\d+)/renew', (req, res) => {
+        const d = hrDoc(req.params.id);
+        const newId = hr.renewDocument(db, d.id, req.body || {}, hrActor(req));
+        res.status(201).json({ document_id: newId, ...hrFile(req, d.employee_id) });
+    });
+    // A file of a document: sent as the file itself (PDF or a photo, 3 MB at most)
+    admin.post('/hr/documents/:id(\\d+)/files', express.raw({ type: ['application/pdf', 'image/*'], limit: '3200kb' }), (req, res) => {
+        const d = hrDoc(req.params.id);
+        const name = decodeURIComponent(String(req.get('x-file-name') || 'file')).slice(0, 120);
+        hr.addFile(db, d.id, { name, mime: String(req.get('content-type') || '').split(';')[0], data: Buffer.isBuffer(req.body) ? req.body : null }, hrActor(req));
+        res.status(201).json(hrFile(req, d.employee_id));
+    });
+    // Opened only through the signed-in panel (never a public link); recorded in the activity log
+    admin.get('/hr/documents/:id(\\d+)/files/:fileId(\\d+)', (req, res) => {
+        const d = hrDoc(req.params.id);
+        const f = hr.file(db, d.id, req.params.fileId);
+        if (!f) throw httpError(404, 'الملف غير موجود');
+        audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: 'فتح ملف وثيقة موظف', method: 'GET', path: req.path, details: { document: d.id, file: f.id } });
+        res.set({ 'Cache-Control': 'private, no-store', 'Content-Disposition': `inline; filename="doc-${d.id}-${f.id}"` }).type(f.mime).send(Buffer.from(f.data));
+    });
+
     /* ---- Monthly commissions (managers only: the route is not mapped to a section); each employee sees their own ---- */
     admin.get('/bonuses', (req, res) => {
         const month = String(req.query.month || bonuses.thisMonth());
@@ -3199,6 +3285,13 @@ function start() {
     backup.scheduleDailyBackups(db);
     offsite.scheduleDaily(db);
     followup.schedule(db);
+    // Document expiry alerts (الموارد البشرية): to the managers, the «hr» section and the document's follow-up account
+    hr.schedule(db, async (m) => {
+        const keys = push.accountsOf(db, (u) => u.role === 'manager' || u.permissions.includes('hr'));
+        if (m.follow_up_user_id) keys.push(`u:${m.follow_up_user_id}`);
+        const n = await push.send(db, keys, m);
+        if (!n) throw new Error('لا توجد أجهزة مشتركة في الإشعارات');
+    });
     require('./ratings').schedule(db);
     webhooks.scheduleRetries(db);
     require('./panorama-client').scheduleHealth(db);

@@ -6,6 +6,13 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.75.0', date: '2026-12-17',
+        ar: ['جديد: «الموارد البشرية» (المرحلة الأولى) — ملف لكل موظف (البيانات الشخصية والوظيفية، الربط الاختياري بحساب الدخول، سجل الخدمة بتاريخ السريان)، والعقود كإصدارات لا تُعدَّل، والوثائق (البطاقة، الجواز، تصريح العمل…) بملفاتها وتجديدها وتكلفته',
+            'تنبيهات انتهاء الوثائق 90/60/30/7 أيام ويوم الانتهاء، مرة واحدة لكل مرحلة، وصفحة «وثائق تحتاج إجراءً»', 'الحساب البنكي يظهر كاملاً للمديرين فقط، وأي تغيير فيه يعتمده مدير غير الذي طلبه — والأرقام الحساسة لا تُكتب في سجل التدقيق. يُمنح القسم من «المستخدمون والصلاحيات» ← «الموارد البشرية»'],
+        en: ['New: «Human resources» (phase one) — a file for each employee (personal and job details, an optional link to a sign-in account, service history with effective dates), contracts as versions that are never edited, and documents (ID, passport, work permit…) with their files, renewal and its cost',
+            'Document expiry alerts at 90/60/30/7 days and the expiry day, once per stage, and a «Documents needing action» page', 'The bank account is shown in full to managers only, and any change is approved by a manager other than the one who asked — sensitive numbers are not written into the activity log. Give the section from «Users and permissions» → «Human resources»']
+    },
+    {
         version: '3.74.2', date: '2026-12-17',
         ar: ['إصلاح الوقت: سجل رسائل واتساب في الفاتورة وعرض السعر وغيرها كان يعرض توقيت غرينتش (أقل بـ 4 ساعات) — صار بتوقيت مسقط في كل اللوحة', 'وتاريخ عرض السعر في ملف PDF وصفحة العميل صار يوم مسقط (عرض بعد الثامنة مساءً بتوقيت غرينتش كان يظهر بتاريخ الأمس)'],
         en: ['Time fix: the WhatsApp log on invoices and quotes and other lists showed GMT (4 hours behind) — Muscat time across the panel now', 'The quote date in the PDF and the customer page is the Muscat day (a quote after 8 pm GMT showed the day before)']
