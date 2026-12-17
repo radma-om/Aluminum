@@ -2117,6 +2117,7 @@
                     <button class="chip" data-view="money" onclick="hrView('money')">المصروفات والسلف</button>
                     <button class="chip" data-view="assets" onclick="hrView('assets')">العهد والأصول</button>
                     <button class="chip" data-view="types" onclick="hrView('types')">أنواع الوثائق</button>
+                    <button class="chip" data-view="violations" onclick="hrView('violations')">المخالفات</button>
                 </div>
                 <div id="hrEmployeesView">
                     <div class="filter-row">
@@ -2150,6 +2151,17 @@
                     </div>
                     <p class="status-text">الأصل مع شخص واحد في كل وقت. التلف أو الفقد يفتح مراجعة، ولا يُخصم شيء من الموظف تلقائياً.</p>
                     <div id="hrAssets"></div>
+                </div>
+                <div id="hrViolationsView" hidden>
+                    <p class="status-text">تسجيل المخالفة لا يثبت مسؤولية الموظف ولا يجيز الخصم: إخطار موثق، ثم سماع دفاعه والتحقيق، ثم قرار بمبرراته يعتمده مدير غير الذي أصدره، وللموظف الاعتراض. لا استقطاع من الراتب إلا بقاعدة كتبتها الإدارة بمرجعها القانوني واعتمدها مدير آخر.</p>
+                    <div class="filter-row">
+                        <select id="hrVioStatus" onchange="loadHrViolations()"></select>
+                        <select id="hrVioNature" onchange="loadHrViolations()"></select>
+                        <button class="btn btn-accent btn-sm" onclick="hrNewViolation()"><i class="fas fa-plus"></i> تسجيل مخالفة</button>
+                        <button class="btn btn-outline btn-sm" onclick="hrRules()"><i class="fas fa-scale-balanced"></i> قواعد الاستقطاع</button>
+                    </div>
+                    <div id="hrViolations"></div>
+                    <div id="hrViolation"></div>
                 </div>
                 <div id="hrTypesView" hidden>
                     <p class="status-text">أيام التنبيه قبل الانتهاء لكل نوع (افتراضياً 90، 60، 30، 7، ويوم الانتهاء 0). يصل التنبيه إشعاراً للمديرين ومن له صلاحية «الموارد البشرية» والمسؤول عن متابعة الوثيقة، مرة واحدة لكل مرحلة، دون رقم الوثيقة.</p>

@@ -559,3 +559,206 @@ async function hrAssetHistory(id) {
         tell(`${a.code} — ${a.description}\n\nالتسليم والإرجاع:\n${a.assignments.map((s) => `• ${s.employee_name}: ${s.assigned_on} ← ${s.returned_on || 'معه الآن'}${s.condition_out ? ` (عند التسليم: ${s.condition_out})` : ''}${s.condition_in ? ` (عند الإرجاع: ${s.condition_in})` : ''}${s.acknowledged ? ' ✓ إقرار' : ''}`).join('\n') || '—'}\n\nالسجل:\n${a.events.map((e) => `• ${muscatTime(e.at)} — ${e.event}${e.note ? `: ${e.note}` : ''} (${e.by_name || ''})`).join('\n')}`);
     } catch (err) { tell(err.message); }
 }
+
+/* =============================================================
+   Phase 3 (3.77.0): violations — their own stricter section «hr_violations» (src/hr-violations.js)
+   ============================================================= */
+let hrVio = null;
+
+const hrViewBeforeVio = hrView;
+hrView = function (view) {
+    hrViewBeforeVio(view);
+    $id('hrViolationsView').hidden = view !== 'violations';
+    if (view === 'violations') loadHrViolations();
+};
+
+/* Whoever has only one of the two sections sees only its views */
+function hrApplySections() {
+    const full = canSee('hr');
+    const vio = canSee('hr_violations');
+    document.querySelectorAll('#hrViews .chip').forEach((c) => { c.hidden = c.dataset.view === 'violations' ? !vio : !full; });
+    $id('hrSummary').hidden = !full;
+    return { full, vio };
+}
+
+const loadHrBeforeVio = loadHr;
+loadHr = async function () {
+    const { full, vio } = hrApplySections();
+    if (full) return loadHrBeforeVio();
+    if (vio) hrView('violations');
+};
+
+async function loadHrViolations() {
+    try {
+        hrVio = await api('GET', '/api/admin/hr/violation-meta');
+        const st = $id('hrVioStatus');
+        if (!st.options.length) {
+            st.innerHTML = '<option value="">كل الحالات</option>' + Object.entries(hrVio.states).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+            $id('hrVioNature').innerHTML = '<option value="">كل الطبائع</option>' + Object.entries(hrVio.natures).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+        }
+        const q = new URLSearchParams({ status: st.value, nature: $id('hrVioNature').value });
+        const r = await api('GET', '/api/admin/hr/violations?' + q);
+        const s = hrVio.summary;
+        $id('hrViolations').innerHTML = `<div class="money-grid"><div><small>مفتوحة</small><strong>${s.open}</strong></div><div><small>قرارات بانتظار الاعتماد</small><strong>${s.awaiting_approval}</strong></div>
+            <div><small>معترض عليها</small><strong>${s.appealed}</strong></div><div><small>معتمدة للتسوية</small><strong>${s.to_settle}</strong></div><div><small>قواعد استقطاع معتمدة</small><strong>${s.rules_approved}</strong></div></div>
+            ${r.violations.length ? `<table class="stack-table"><thead><tr><th>الرقم</th><th>الموظف</th><th>النوع / الطبيعة</th><th>الوقوع</th><th>الحالة</th><th>المسؤولية</th><th></th></tr></thead><tbody>
+            ${r.violations.map((v) => `<tr><td data-label="الرقم">${esc(v.internal_no)}${v.external_no ? `<br><small dir="ltr">${esc(v.external_no)}</small>` : ''}</td>
+                <td data-label="الموظف">${v.employees.map((p) => esc(p.name_ar)).join('، ')}</td>
+                <td data-label="النوع">${esc(v.type_name)}<br><small>${esc(v.nature_label)}</small></td><td data-label="الوقوع">${esc(v.occurred_on)}</td>
+                <td data-label="الحالة">${esc(v.status_label)}</td><td data-label="المسؤولية">${esc(v.liability_label || '—')}${v.decided ? ` — ${hrMoney(v.decided)}` : ''}</td>
+                <td><button class="btn btn-outline btn-sm" onclick="hrOpenViolation(${v.id})">فتح</button></td></tr>`).join('')}</tbody></table>` : '<p class="status-text">لا توجد مخالفات بهذه التصفية.</p>'}`;
+    } catch (err) { setStatus('hrStatusMsg', err.message, 'err'); }
+}
+
+async function hrNewViolation() {
+    const m = hrVio || await api('GET', '/api/admin/hr/violation-meta');
+    const typeIdx = await askText(`نوع المخالفة:\n${m.types.map((t, i) => `${i + 1}) ${t.name}`).join('\n')}`, '1');
+    const type = m.types[Number(typeIdx) - 1];
+    if (!type) return;
+    const nature = await hrPick('الطبيعة (لكل منها أساس وإجراء مختلف):', m.natures, '1');
+    if (!nature) return;
+    // Compensation for damaged custody names the asset
+    let asset_id = null;
+    if (nature === 'asset_damage') {
+        if (!m.assets.length) return tell('لا توجد أصول مسجلة — أضف الأصل من «العهد والأصول» أولاً');
+        const pick = await askText(`الأصل المعني:\n${m.assets.map((a, i) => `${i + 1}) ${a.code} — ${a.description}`).join('\n')}`, '');
+        const asset = m.assets[Number(pick) - 1];
+        if (!asset) return pick === null ? undefined : tell('اختر رقماً من القائمة');
+        asset_id = asset.id;
+    }
+    const who = await askText(`الموظف أو الموظفون (أرقام مفصولة بفواصل):\n${m.employees.map((e, i) => `${i + 1}) ${e.name_ar} (${e.emp_no})`).join('\n')}`, '');
+    if (!who) return;
+    const employee_ids = who.split(/[,،\s]+/).map((n) => (m.employees[Number(n) - 1] || {}).id).filter(Boolean);
+    const occurred_on = await askText('تاريخ الوقوع (YYYY-MM-DD):', '');
+    if (!occurred_on) return;
+    const description = await askText('وصف واقعي لما حدث:', '', { multiline: true });
+    if (!description) return;
+    const issuer = await askText('الجهة المصدرة (للمخالفات الخارجية، اختياري):', '');
+    if (issuer === null) return;
+    const external_no = await askText('رقم المخالفة الخارجي (اختياري):', '');
+    if (external_no === null) return;
+    const claimed = await askText('المبلغ المطالب به (ر.ع، اختياري):', '');
+    if (claimed === null) return;
+    try {
+        const r = await api('POST', '/api/admin/hr/violations', { type_id: type.id, nature, employee_ids, occurred_on, description, issuer, external_no, claimed, ...(asset_id ? { asset_id } : {}) });
+        await loadHrViolations();
+        hrOpenViolation(r.violation.id);
+    } catch (err) { tell(err.message); }
+}
+
+async function hrOpenViolation(id) {
+    try {
+        const v = (await api('GET', `/api/admin/hr/violations/${id}`)).violation;
+        const can = (states) => states.includes(v.status);
+        const btn = (label, fn) => `<button class="btn btn-outline btn-sm" onclick="${fn}">${esc(label)}</button>`;
+        $id('hrViolation').innerHTML = `<div class="card" style="margin-top:12px"><div class="card-title">${esc(v.internal_no)} — ${esc(v.type_name)} <small>(${esc(v.nature_label)})</small>
+                <button class="link-btn" style="margin-inline-start:auto" onclick="$id('hrViolation').innerHTML=''">إغلاق ✕</button></div>
+            <p>${esc(v.description)}</p>
+            <p class="status-text">الوقوع ${esc(v.occurred_on)}${v.notified_on ? ` — الإخطار ${esc(v.notified_on)}` : ''}${v.issuer ? ` — ${esc(v.issuer)}` : ''}${v.claimed != null ? ` — المطالب به ${hrMoney(v.claimed)}` : ''}${v.external_paid_on ? ` — سُددت للجهة ${esc(v.external_paid_on)}` : ''}</p>
+            <p><b>الحالة:</b> ${esc(v.status_label)}${v.liability_label ? ` — <b>المسؤولية:</b> ${esc(v.liability_label)}${v.decision_reason ? ` (${esc(v.decision_reason)})` : ''}` : ''}${v.approved_by ? ` — اعتمده ${esc(v.approved_by)}` : ''}</p>
+            <table class="stack-table"><thead><tr><th>الموظف</th><th>الحصة</th><th>مسدد</th><th>مصرّح للراتب</th><th>المتبقي</th></tr></thead><tbody>
+                ${v.employees.map((p) => `<tr><td data-label="الموظف">${esc(p.name_ar)}</td><td data-label="الحصة">${hrMoney(p.share)}</td><td data-label="مسدد">${hrMoney(p.paid)}</td><td data-label="للراتب">${hrMoney(p.authorized)}</td><td data-label="المتبقي"><b>${hrMoney(p.outstanding)}</b></td></tr>`).join('')}</tbody></table>
+            <div class="db-actions" style="flex-wrap:wrap">
+                ${can(['recorded']) ? btn('إخطار الموظف', `hrVioDo(${v.id}, 'notify')`) : ''}
+                ${can(['notified', 'investigating']) ? btn('دفاع الموظف', `hrVioDo(${v.id}, 'defence')`) + btn('نتيجة التحقيق', `hrVioDo(${v.id}, 'investigation')`) : ''}
+                ${can(['recorded', 'notified', 'investigating']) ? btn('القرار', `hrVioDecide(${v.id})`) : ''}
+                ${can(['decided']) && hrVio.manager && (v.decided_by_id ?? null) !== (ME.id ?? null) ? btn('اعتماد القرار', `hrVioDo(${v.id}, 'approve')`) : ''}
+                ${can(['decided', 'approved']) ? btn('اعتراض الموظف', `hrVioDo(${v.id}, 'appeal')`) : ''}
+                ${can(['appealed']) && hrVio.manager ? btn('البت في الاعتراض', `hrVioRule(${v.id})`) : ''}
+                ${can(['approved']) ? btn('تسوية', `hrVioSettle(${v.id})`) : ''}
+                ${v.nature === 'external_fine' && !v.external_paid_on ? btn('سُددت للجهة الخارجية', `hrVioDo(${v.id}, 'external_paid')`) : ''}
+                ${can(['recorded', 'notified', 'investigating', 'decided']) ? btn('إلغاء', `hrVioDo(${v.id}, 'cancel')`) : ''}
+                ${btn('ملاحظة', `hrVioDo(${v.id}, 'note')`)}</div>
+            <h5>الإجراءات</h5><ul class="status-text">${v.steps.map((s) => `<li>${esc(muscatTime(s.at))} — <b>${esc(s.kind_label)}</b>${s.text ? `: ${esc(s.text)}` : ''} <small>(${esc(s.by_name || '')})</small></li>`).join('')}</ul>
+            ${v.settlements.length ? `<h5>التسويات</h5><ul class="status-text">${v.settlements.map((s) => `<li style="${s.reversed ? 'text-decoration:line-through' : ''}">${esc(s.name_ar)} — ${hrMoney(s.amount)} — ${esc(s.method_label)} — ${s.status === 'authorized' ? 'مصرّح — ينتظر مسير الرواتب' : `مدفوع ${esc(s.paid_on || '')}`}${s.reversed ? ` (معكوسة: ${esc(s.reverse_reason)})` : hrVio.manager ? ` <button class="link-btn" onclick="hrVioReverse(${v.id}, ${s.id})">عكس</button>` : ''}</li>`).join('')}</ul>` : ''}
+        </div>`;
+        $id('hrViolation').scrollIntoView({ behavior: 'smooth' });
+    } catch (err) { tell(err.message); }
+}
+
+async function hrVioRefresh(id) { await loadHrViolations(); await hrOpenViolation(id); }
+
+async function hrVioDo(id, action) {
+    const prompts = { notify: 'كيف أُخطر الموظف؟ (كتابياً، تسليم باليد…)', defence: 'دفاع الموظف كما قدّمه (أو امتناعه بعد إخطاره):', investigation: 'نتيجة التحقيق:',
+        approve: 'ملاحظة الاعتماد (اختياري):', appeal: 'نص اعتراض الموظف:', cancel: 'سبب الإلغاء:', note: 'الملاحظة:', external_paid: 'مرجع السداد للجهة الخارجية:' };
+    const text = await askText(prompts[action], '', { multiline: action !== 'external_paid' });
+    if (text === null || (!text && !['approve'].includes(action))) return;
+    const body = action === 'external_paid' ? { reference: text } : { text };
+    if (action === 'notify') { body.date = await askText('تاريخ الإخطار (YYYY-MM-DD، فارغ = اليوم):', ''); if (body.date === null) return; }
+    try { await api('POST', `/api/admin/hr/violations/${id}/${action}`, body); await hrVioRefresh(id); } catch (err) { tell(err.message); }
+}
+
+async function hrVioDecide(id) {
+    const v = (await api('GET', `/api/admin/hr/violations/${id}`)).violation;
+    const liability = await hrPick('من يتحمل؟', hrVio.liability, '');
+    if (!liability) return;
+    const body = { liability };
+    if (liability === 'employee' || liability === 'split') {
+        body.shares = {};
+        for (const p of v.employees) {
+            const amt = await askText(`المبلغ على ${p.name_ar} (ر.ع، 0 إن لا شيء):`, '');
+            if (amt === null) return;
+            body.shares[p.employee_id] = amt || '0';
+        }
+    }
+    body.reason = await askText('مبررات القرار:', '', { multiline: true });
+    if (!body.reason) return;
+    try { await api('POST', `/api/admin/hr/violations/${id}/decide`, body); await hrVioRefresh(id); } catch (err) { tell(err.message); }
+}
+
+async function hrVioRule(id) {
+    const outcome = await hrPick('البت في الاعتراض:', { upheld: 'تأييد القرار', redecide: 'إعادة القرار (يعود للتحقيق)', cancel: 'إلغاء المسؤولية' }, '');
+    if (!outcome) return;
+    const text = await askText('المبررات:', '', { multiline: true });
+    if (!text) return;
+    try { await api('POST', `/api/admin/hr/violations/${id}/rule_appeal`, { outcome, text }); await hrVioRefresh(id); } catch (err) { tell(err.message); }
+}
+
+async function hrVioSettle(id) {
+    const v = (await api('GET', `/api/admin/hr/violations/${id}`)).violation;
+    const owing = v.employees.filter((p) => p.outstanding > 0);
+    if (!owing.length) return tell('لا شيء متبقٍ');
+    const pick = owing.length === 1 ? '1' : await askText(`الموظف:\n${owing.map((p, i) => `${i + 1}) ${p.name_ar} — المتبقي ${hrMoney(p.outstanding)}`).join('\n')}`, '1');
+    const p = owing[Number(pick) - 1];
+    if (!p) return;
+    const amount = await askText(`المبلغ (المتبقي ${hrMoney(p.outstanding)}):`, String(p.outstanding));
+    if (!amount) return;
+    const method = await hrPick('الطريقة:', hrVio.settle_methods, '1');
+    if (!method) return;
+    const reference = await askText('المرجع (إيصال، تحويل…):', '');
+    if (reference === null) return;
+    try { await api('POST', `/api/admin/hr/violations/${id}/settle`, { employee_id: p.employee_id, amount, method, reference }); await hrVioRefresh(id); } catch (err) { tell(err.message); }
+}
+
+async function hrVioReverse(id, sid) {
+    const reason = await askText('سبب عكس التسوية:', '');
+    if (!reason) return;
+    try { await api('POST', `/api/admin/hr/violations/${id}/settlements/${sid}/reverse`, { reason }); await hrVioRefresh(id); } catch (err) { tell(err.message); }
+}
+
+/* The deduction rules: written by a manager with their legal reference, approved by another one */
+async function hrRules() {
+    try {
+        const r = await api('GET', '/api/admin/hr/deduction-rules');
+        const list = r.rules.map((x) => `• [${x.status === 'approved' ? 'معتمدة' : x.status === 'draft' ? 'مسودة' : 'ملغاة'}] #${x.id} ${x.title} — ${x.nature_label} — من ${x.effective_from}${x.effective_to ? ` إلى ${x.effective_to}` : ''}${x.max_percent ? ` — حد ${x.max_percent}%` : ''}\n  المرجع: ${x.legal_reference}`).join('\n') || 'لا توجد قواعد — لا يُستقطع شيء من الراتب.';
+        const choice = await askText(`قواعد الاستقطاع:\n${list}\n\nاكتب «جديد» لإضافة قاعدة، أو «اعتماد 3» أو «إلغاء 3»:`, '');
+        if (!choice) return;
+        const [cmd, num] = choice.trim().split(/\s+/);
+        if (cmd === 'جديد') {
+            const nature = await hrPick('الطبيعة:', hrVio.natures, '');
+            if (!nature) return;
+            const title = await askText('عنوان القاعدة:', '');
+            if (!title) return;
+            const legal_reference = await askText('المرجع القانوني (المادة والقرار) بعد مراجعة مختص:', '', { multiline: true });
+            if (!legal_reference) return;
+            const effective_from = await askText('تاريخ السريان (YYYY-MM-DD):', '');
+            if (!effective_from) return;
+            const max_percent = await askText('الحد الأقصى % من الأجر (اختياري):', '');
+            if (max_percent === null) return;
+            await api('POST', '/api/admin/hr/deduction-rules', { nature, title, legal_reference, effective_from, max_percent });
+        } else if (cmd === 'اعتماد' || cmd === 'إلغاء') {
+            await api('POST', `/api/admin/hr/deduction-rules/${Number(num)}/${cmd === 'اعتماد' ? 'approve' : 'retire'}`);
+        }
+        await loadHrViolations();
+    } catch (err) { tell(err.message); }
+}

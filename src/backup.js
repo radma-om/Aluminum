@@ -75,17 +75,25 @@ const TABLES = [
     ['hr_advance_repayments', 'سداد السلف'],
     ['hr_assets', 'الأصول'],
     ['hr_asset_assignments', 'تسليم الأصول'],
-    ['hr_asset_events', 'سجل الأصول']
+    ['hr_asset_events', 'سجل الأصول'],
+    // Phase 3 (3.77.0)
+    ['hr_violation_types', 'أنواع المخالفات'],
+    ['hr_deduction_rules', 'قواعد الاستقطاع'],
+    ['hr_violations', 'المخالفات'],
+    ['hr_violation_employees', 'موظفو المخالفات'],
+    ['hr_violation_steps', 'إجراءات المخالفات'],
+    ['hr_violation_settlements', 'تسويات المخالفات']
 ];
+const HR_PHASE3 = ['hr_violations', 'hr_violation_employees', 'hr_violation_steps', 'hr_violation_settlements'];
 // HR money and assets point at the employees: restored with them, or cleared when an older file brings employees without them
 const HR_PHASE2 = ['hr_expenses', 'hr_advances', 'hr_advance_installments', 'hr_advance_repayments', 'hr_assets', 'hr_asset_assignments', 'hr_asset_events'];
 /* Sheets added after the first backups: an older file without them keeps the current data */
 const OPTIONAL = new Set(['invoice_revisions', 'overhead_sizes', 'overhead_motors', 'overhead_types', 'bonus_months', 'knowledge_items', 'motor_sections', 'motor_items', 'motor_extra_fees',
     'staff_users', 'leads', 'lead_assignments', 'lead_messages', 'lead_notes', 'invoices', 'payments', 'work_orders', 'work_order_events', 'customers', 'service_requests',
-    'wallet_requests', 'wallet_entries', 'customer_external_refs', 'hr_document_types', 'hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents', ...HR_PHASE2]);
+    'wallet_requests', 'wallet_entries', 'customer_external_refs', 'hr_document_types', 'hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents', ...HR_PHASE2, 'hr_violation_types', 'hr_deduction_rules', ...HR_PHASE3]);
 /* Restored together or not at all (a customer without its messages, or messages of another
    backup's customers, would be inconsistent) */
-const GROUPS = [['leads', 'lead_messages', 'lead_notes'], ['invoices', 'payments'], ['work_orders', 'work_order_events'], ['wallet_requests', 'wallet_entries'], ['hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents'], HR_PHASE2];
+const GROUPS = [['leads', 'lead_messages', 'lead_notes'], ['invoices', 'payments'], ['work_orders', 'work_order_events'], ['wallet_requests', 'wallet_entries'], ['hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents'], HR_PHASE2, HR_PHASE3];
 const INFO_SHEET = 'معلومات';
 /* Receipt photos (wallet_receipts) are images: each one is written as Base64 text in pieces of
    at most 30,000 characters (an Excel cell holds 32,767), one piece per row, joined on restore. */
@@ -109,7 +117,7 @@ const exportedColumns = (db, table) => columnsOf(db, table).filter((c) => !(NOT_
    each account's current password; an account that no longer exists gets none (a reset link). */
 async function exportWorkbook(db, { receipts = true, passwords = true } = {}) {
     require('./wallets').ensureTables(db);
-    require('./hr-finance').ensureTables(db);
+    require('./hr-violations').ensureTables(db);
     const wb = new (xl().Workbook)();
     wb.creator = 'Radma pricing';
     wb.created = new Date();
@@ -207,7 +215,7 @@ async function readWorkbook(buffer) {
 /* Replace all the data with the workbook's; all-or-nothing */
 async function restoreWorkbook(db, buffer) {
     require('./wallets').ensureTables(db);
-    require('./hr-finance').ensureTables(db);
+    require('./hr-violations').ensureTables(db);
     const data = await readWorkbook(buffer);
     if (!data.settings.rows.length) throw err400('ورقة الإعدادات فارغة — الملف غير صالح للاستعادة');
     for (const group of GROUPS) {
@@ -243,6 +251,7 @@ async function restoreWorkbook(db, buffer) {
             if (data.leads && !data.lead_assignments) db.prepare('DELETE FROM lead_assignments').run();
             // A 3.75.0 file: its employees, without the money and assets that pointed at the current ones
             if (data.hr_employees && !data.hr_expenses) for (const t of [...HR_PHASE2].reverse()) db.prepare(`DELETE FROM ${t}`).run();
+            if (data.hr_employees && !data.hr_violations) for (const t of [...HR_PHASE3].reverse()) db.prepare(`DELETE FROM ${t}`).run();
             for (const [table, label] of present) {
                 const cols = exportedColumns(db, table).filter((c) => data[table].header.includes(c));
                 if (!cols.length) throw err400(`ورقة «${label}» لا تحتوي أسماء الأعمدة في الصف الأول`);
