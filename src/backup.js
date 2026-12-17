@@ -223,6 +223,9 @@ async function restoreWorkbook(db, buffer) {
             const livePasswords = noPasswords ? db.prepare('SELECT username, password_hash FROM staff_users').all() : [];
             const webhookSecrets = data.webhooks
                 ? db.prepare('SELECT id, name, url, secret FROM webhooks WHERE secret IS NOT NULL').all() : [];
+            // HR documents: what identifies each one before the restore (its files and alerts stay only on the same document)
+            const docKey = (d) => [d.id, d.employee_id, d.type_id, d.doc_number || '', d.expiry_date || '', d.created_at || ''].join('|');
+            const hrDocsBefore = data.hr_documents ? new Set(db.prepare('SELECT * FROM hr_documents').all().map(docKey)) : null;
             for (const [table] of [...present].reverse()) db.prepare(`DELETE FROM ${table}`).run();
             // Assignment history was added after the first follow-up backups. If an older
             // file contains leads but no assignment sheet, remove the current history too;
@@ -261,7 +264,14 @@ async function restoreWorkbook(db, buffer) {
                 counts.wallet_receipts = data.wallet_receipts.length;
             }
             db.prepare('DELETE FROM wallet_receipts WHERE entry_id NOT IN (SELECT id FROM wallet_entries)').run();
-            // HR: the files and alerts stay only for documents that still exist
+            // HR: the files and alerts stay only on the very same document (same ID, employee, type, number, dates) —
+            // a restored document that reuses an ID of another one never shows that one's files
+            if (hrDocsBefore) {
+                const same = db.prepare('SELECT * FROM hr_documents').all().filter((d) => hrDocsBefore.has(docKey(d))).map((d) => d.id);
+                const keep = same.length ? `WHERE document_id NOT IN (${same.map(Number).join(', ')})` : '';
+                db.prepare(`DELETE FROM hr_document_files ${keep}`).run();
+                db.prepare(`DELETE FROM hr_document_alerts ${keep}`).run();
+            }
             db.prepare('DELETE FROM hr_document_files WHERE document_id NOT IN (SELECT id FROM hr_documents)').run();
             db.prepare('DELETE FROM hr_document_alerts WHERE document_id NOT IN (SELECT id FROM hr_documents)').run();
             db.prepare('UPDATE wallet_entries SET has_receipt = EXISTS (SELECT 1 FROM wallet_receipts r WHERE r.entry_id = wallet_entries.id)').run();

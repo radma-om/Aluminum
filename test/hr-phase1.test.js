@@ -230,3 +230,42 @@ test('backup: the HR sheets go out and come back (files and alerts stay only for
     assert.equal(counts.hr_documents, 1);
     assert.equal(hr.list(dst).employees[0].department, 'المحاسبة');
 });
+
+test('restore: a document from another database that reuses an ID never keeps this one\'s files or alerts (Codex #261)', async () => {
+    const { exportWorkbook, restoreWorkbook } = require('../src/backup');
+    const actor = { id: null, name: 'المدير العام' };
+    // The other database: document 1 is Huda's passport
+    const other = openDatabase(':memory:');
+    hr.ensureTables(other);
+    const huda = hr.create(other, { name_ar: 'هدى' }, actor);
+    hr.addDocument(other, huda, { type_id: hr.types(other)[1].id, doc_number: 'H1', expiry_date: '2031-01-01' }, actor);
+    const file = await exportWorkbook(other);
+    // This database: document 1 is Saeed's ID card, with a file and a sent alert
+    const db = openDatabase(':memory:');
+    hr.ensureTables(db);
+    const saeed = hr.create(db, { name_ar: 'سعيد' }, actor);
+    const doc = hr.addDocument(db, saeed, { type_id: hr.types(db)[0].id, doc_number: 'S1', expiry_date: '2027-01-01' }, actor);
+    hr.addFile(db, doc, { name: 'id.pdf', mime: 'application/pdf', data: Buffer.concat([Buffer.from('%PDF'), Buffer.alloc(20)]) }, actor);
+    db.prepare('INSERT INTO hr_document_alerts (document_id, stage, ok, attempts) VALUES (?, 30, 1, 1)').run(doc);
+    await restoreWorkbook(db, file);
+    assert.equal(hr.getDocument(db, doc).doc_number, 'H1', 'the ID now holds the other database\'s document');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM hr_document_files').get().n, 0, 'Saeed\'s file is not shown on Huda\'s passport');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM hr_document_alerts').get().n, 0);
+    // The same database restored onto itself keeps its files
+    const self = await exportWorkbook(db);
+    hr.addFile(db, doc, { name: 'p.pdf', mime: 'application/pdf', data: Buffer.concat([Buffer.from('%PDF'), Buffer.alloc(20)]) }, actor);
+    await restoreWorkbook(db, self);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM hr_document_files').get().n, 1);
+});
+
+test('deleting a sign-in account linked to an employee keeps the employee, unlinked (Codex #261)', async (t) => {
+    const { db, call } = await start(t);
+    const u = staff.create(db, { username: 'gone', display_name: 'سيغادر', password: 'pass-12345', permissions: ['quotes'] });
+    const emp = (await call('POST', '/api/admin/hr/employees', { name_ar: 'موظف مرتبط', user_id: u.id })).body.employee;
+    const r = await call('DELETE', `/api/admin/users/${u.id}`);
+    assert.ok(r.status === 204 || r.status === 200, String(r.status));
+    assert.ok(!db.prepare('SELECT 1 FROM staff_users WHERE id = ?').get(u.id));
+    const after = (await call('GET', `/api/admin/hr/employees/${emp.id}`)).body.employee;
+    assert.equal(after.user_id, null);
+    assert.equal(after.name_ar, 'موظف مرتبط');
+});

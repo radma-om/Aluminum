@@ -154,8 +154,14 @@ function update(db, id, input) {
 }
 
 function remove(db, id) {
-    db.prepare('DELETE FROM staff_sessions WHERE user_id = ?').run(Number(id));
-    if (!db.prepare('DELETE FROM staff_users WHERE id = ?').run(Number(id)).changes) throw err(404, 'المستخدم غير موجود');
+    tx(db, () => {
+        db.prepare('DELETE FROM staff_sessions WHERE user_id = ?').run(Number(id));
+        // An HR employee linked to the account keeps their file, without the account (src/hr.js)
+        if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'hr_employees'").get()) {
+            db.prepare("UPDATE hr_employees SET user_id = NULL, updated_at = datetime('now') WHERE user_id = ?").run(Number(id));
+        }
+        if (!db.prepare('DELETE FROM staff_users WHERE id = ?').run(Number(id)).changes) throw err(404, 'المستخدم غير موجود');
+    });
 }
 
 /* The employee's own new password ends ALL their sessions (this one too): they sign in again */
