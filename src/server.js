@@ -2263,7 +2263,9 @@ function createApp(db, { agentClient } = {}) {
     admin.get('/hr/violation-meta', (req, res) => res.json({
         categories: hrVio.CATEGORIES, natures: hrVio.NATURES, states: hrVio.STATES, liability: hrVio.LIABILITY, settle_methods: hrVio.SETTLE_METHODS,
         types: hrVio.types(db), summary: hrVio.summary(db), manager: isManager(req),
-        employees: db.prepare("SELECT id, name_ar, emp_no FROM hr_employees WHERE status NOT IN ('archived') ORDER BY name_ar").all()
+        employees: db.prepare("SELECT id, name_ar, emp_no FROM hr_employees WHERE status NOT IN ('archived') ORDER BY name_ar").all(),
+        // For «تعويض عن تلف عهدة»: which asset (this section may not open the assets list itself)
+        assets: db.prepare("SELECT id, code, description FROM hr_assets WHERE status != 'retired' ORDER BY code").all()
     }));
     admin.get('/hr/violations', (req, res) => res.json({ violations: hrVio.list(db, {
         employeeId: req.query.employee || null, status: String(req.query.status || ''), nature: String(req.query.nature || ''), liability: String(req.query.liability || '') }) }));

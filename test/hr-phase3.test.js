@@ -173,3 +173,17 @@ test('backup: the violation sheets go out and come back', async () => {
     assert.equal(counts.hr_violation_steps, 1);
     assert.equal(vio.get(dst, id).status, 'notified');
 });
+
+test('an asset-damage violation names its asset; the violations section gets the assets list (Codex #265)', async (t) => {
+    const { call, inv, emp } = await start(t);
+    const meta0 = (await call('GET', '/api/admin/hr/violation-meta', null, inv)).body;
+    assert.deepEqual(meta0.assets, []);
+    const asset = (await call('POST', '/api/admin/hr/assets', { code: 'CAR-1', description: 'سيارة النقل' })).body.asset;
+    const meta = (await call('GET', '/api/admin/hr/violation-meta', null, inv)).body;
+    assert.deepEqual(meta.assets.map((a) => a.code), ['CAR-1']);
+    const body = { type_id: meta.types[0].id, nature: 'asset_damage', employee_ids: [emp.id], occurred_on: '2026-12-01', description: 'صدمة في الباب' };
+    assert.equal((await call('POST', '/api/admin/hr/violations', body, inv)).status, 400, 'the asset is required');
+    const r = await call('POST', '/api/admin/hr/violations', { ...body, asset_id: asset.id }, inv);
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.violation.asset_id, asset.id);
+});

@@ -617,6 +617,15 @@ async function hrNewViolation() {
     if (!type) return;
     const nature = await hrPick('الطبيعة (لكل منها أساس وإجراء مختلف):', m.natures, '1');
     if (!nature) return;
+    // Compensation for damaged custody names the asset
+    let asset_id = null;
+    if (nature === 'asset_damage') {
+        if (!m.assets.length) return tell('لا توجد أصول مسجلة — أضف الأصل من «العهد والأصول» أولاً');
+        const pick = await askText(`الأصل المعني:\n${m.assets.map((a, i) => `${i + 1}) ${a.code} — ${a.description}`).join('\n')}`, '');
+        const asset = m.assets[Number(pick) - 1];
+        if (!asset) return pick === null ? undefined : tell('اختر رقماً من القائمة');
+        asset_id = asset.id;
+    }
     const who = await askText(`الموظف أو الموظفون (أرقام مفصولة بفواصل):\n${m.employees.map((e, i) => `${i + 1}) ${e.name_ar} (${e.emp_no})`).join('\n')}`, '');
     if (!who) return;
     const employee_ids = who.split(/[,،\s]+/).map((n) => (m.employees[Number(n) - 1] || {}).id).filter(Boolean);
@@ -631,7 +640,7 @@ async function hrNewViolation() {
     const claimed = await askText('المبلغ المطالب به (ر.ع، اختياري):', '');
     if (claimed === null) return;
     try {
-        const r = await api('POST', '/api/admin/hr/violations', { type_id: type.id, nature, employee_ids, occurred_on, description, issuer, external_no, claimed });
+        const r = await api('POST', '/api/admin/hr/violations', { type_id: type.id, nature, employee_ids, occurred_on, description, issuer, external_no, claimed, ...(asset_id ? { asset_id } : {}) });
         await loadHrViolations();
         hrOpenViolation(r.violation.id);
     } catch (err) { tell(err.message); }
