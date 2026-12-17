@@ -48,6 +48,7 @@ const bonuses = require('./bonuses');
 const hr = require('./hr');
 const hrFin = require('./hr-finance');
 const hrVio = require('./hr-violations');
+const hrInc = require('./hr-incentives');
 const push = require('./push');
 const appNotices = require('./appnotices');
 const changelog = require('./changelog');
@@ -496,6 +497,7 @@ function createApp(db, { agentClient } = {}) {
     hr.ensureTables(db);
     hrFin.ensureTables(db);
     hrVio.ensureTables(db);
+    hrInc.ensureTables(db);
     orderNotify.ensureTables(db);
     quotePage.ensureColumns(db);
     phoneVerify.ensureTable(db);
@@ -2293,6 +2295,37 @@ function createApp(db, { agentClient } = {}) {
     admin.post('/hr/deduction-rules/:id(\\d+)/:action(approve|retire)', (req, res) => {
         hrVio.ruleAction(db, req.params.id, req.params.action, hrActor(req));
         res.json({ rules: hrVio.rules(db) });
+    });
+
+    /* ---- الموارد البشرية — المرحلة 4 (src/hr-incentives.js): commission policies with versions, the month's
+       calculation (once per event), approval by a manager other than the one who calculated. Managers only. ---- */
+    admin.get('/hr/incentives/meta', (req, res) => {
+        const month = String(req.query.month || bonuses.thisMonth());
+        res.json({ kinds: hrInc.KINDS, bases: hrInc.BASES, states: hrInc.STATES, summary: hrInc.summary(db, month),
+            users: db.prepare('SELECT id, display_name, role FROM staff_users WHERE active = 1 ORDER BY display_name').all() });
+    });
+    admin.get('/hr/incentives/policies', (req, res) => res.json({ policies: hrInc.policies(db) }));
+    admin.post('/hr/incentives/policies', (req, res) => res.status(201).json({ id: hrInc.createPolicy(db, req.body || {}, hrActor(req)), policies: hrInc.policies(db) }));
+    admin.post('/hr/incentives/policies/:id(\\d+)/versions', (req, res) => {
+        hrInc.addVersion(db, req.params.id, req.body || {}, hrActor(req));
+        res.status(201).json({ policies: hrInc.policies(db) });
+    });
+    admin.post('/hr/incentives/versions/:id(\\d+)/:action(approve|retire)', (req, res) => {
+        hrInc.versionAction(db, req.params.id, req.params.action, hrActor(req));
+        res.json({ policies: hrInc.policies(db) });
+    });
+    admin.post('/hr/incentives/import', (req, res) => {
+        const made = hrInc.importPlans(db, hrActor(req), String((req.body || {}).effective_from || bonuses.thisMonth()));
+        res.json({ made, policies: hrInc.policies(db) });
+    });
+    admin.post('/hr/incentives/calculate', (req, res) => {
+        const month = String((req.body || {}).month || '');
+        res.json({ result: hrInc.calculate(db, month, hrActor(req)), transactions: hrInc.transactions(db, { period: month }) });
+    });
+    admin.get('/hr/incentives/transactions', (req, res) => res.json({ transactions: hrInc.transactions(db, { period: String(req.query.month || ''), status: String(req.query.status || ''), userId: req.query.user || null }) }));
+    admin.post('/hr/incentives/transactions/approve', (req, res) => {
+        const ids = Array.isArray((req.body || {}).ids) ? req.body.ids : [];
+        res.json({ approved: hrInc.approveTxns(db, ids, hrActor(req)) });
     });
 
     /* ---- Monthly commissions (managers only: the route is not mapped to a section); each employee sees their own ---- */

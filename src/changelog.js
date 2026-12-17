@@ -6,6 +6,15 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.78.0', date: '2026-12-17',
+        ar: ['«الموارد البشرية» المرحلة الرابعة: سياسات المكافآت والعمولات بإصدارات مؤرخة يعتمدها مدير غير الذي كتبها — الأساس: صافي المبيعات، الربح الإجمالي، التحصيل، مبلغ التركيب، مبلغ ثابت لكل تركيب، أو مجموع الشهر فوق الهدف بالشرائح؛ مع سقف ونطاق وتوزيع على فريق',
+            'احتساب الشهر يحوّل الفواتير والدفعات والتركيبات إلى معاملات مرة واحدة لكل حدث، ولا يغيّر إصدارٌ جديد ما احتُسب قبله. عمولة الربح لا تُحسب على تكلفة ناقصة (بانتظار التكلفة)، والإلغاء بعد الاعتماد يصبح معاملة عكس لا تعديلاً',
+            '«المكافآت والعمولات» الحالية تبقى تعمل؛ زر «استيراد الخطط الحالية» ينقلها مسودات لا تُحتسب قبل اعتمادها'],
+        en: ['«Human resources» phase four: commission and incentive policies with dated versions approved by a manager other than their author — basis: net sales, gross profit, collection, installation fee, a fixed amount per installation, or the month\'s total over a target with tiers; with a cap, a scope and a team split',
+            'Calculating a month turns the invoices, payments and installations into transactions once per event, and a new version never changes what was counted before. A profit commission is never computed on a missing cost (waiting for the cost), and a cancellation after approval becomes a reversal, never an edit',
+            'The current «Commissions» keep working; «Import the current plans» copies them as drafts that are not counted before they are approved']
+    },
+    {
         version: '3.77.0', date: '2026-12-17',
         ar: ['«الموارد البشرية» المرحلة الثالثة: المخالفات بصلاحية مستقلة مشددة «المخالفات والتحقيقات» — تسجيل، إخطار موثق للموظف، سماع دفاعه والتحقيق، قرار المسؤولية بمبرراته يعتمده مدير غير الذي أصدره، والاعتراض يوقف التسوية حتى البت فيه',
             'أربع طبائع لا تُخلط: غرامة جهة خارجية، جزاء تأديبي، تعويض تلف عهدة، دين مالي. لا يُحمَّل الموظف شيئاً قبل إخطاره وسماع دفاعه، ولا يُحصّل المبلغ مرتين، والتسوية تُعكس بسبب ولا تُحذف',
