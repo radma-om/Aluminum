@@ -6,6 +6,15 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.77.0', date: '2026-12-17',
+        ar: ['«الموارد البشرية» المرحلة الثالثة: المخالفات بصلاحية مستقلة مشددة «المخالفات والتحقيقات» — تسجيل، إخطار موثق للموظف، سماع دفاعه والتحقيق، قرار المسؤولية بمبرراته يعتمده مدير غير الذي أصدره، والاعتراض يوقف التسوية حتى البت فيه',
+            'أربع طبائع لا تُخلط: غرامة جهة خارجية، جزاء تأديبي، تعويض تلف عهدة، دين مالي. لا يُحمَّل الموظف شيئاً قبل إخطاره وسماع دفاعه، ولا يُحصّل المبلغ مرتين، والتسوية تُعكس بسبب ولا تُحذف',
+            'لا استقطاع من الراتب إلا بقاعدة تكتبها الإدارة بمرجعها القانوني ويعتمدها مدير آخر — ولا قاعدة افتراضية. الاستقطاع المصرّح به ينتظر مسير الرواتب ولا يُعدّ مدفوعاً قبله'],
+        en: ['«Human resources» phase three: violations under their own stricter section «Violations and investigations» — recorded, the employee notified in writing, their defence heard and the investigation, a reasoned liability decision approved by a manager other than the one who made it, and an appeal stops the settling until it is ruled on',
+            'Four natures never mixed: an outside authority\'s fine, a disciplinary penalty, compensation for damaged custody, a money debt. The employee bears nothing before being notified and heard, nothing is collected twice, and a settlement is reversed with its reason, never deleted',
+            'No salary deduction except under a rule the management writes with its legal reference and another manager approves — none by default. An authorized deduction waits for the payroll and is not counted paid before it']
+    },
+    {
         version: '3.76.0', date: '2026-12-17',
         ar: ['«الموارد البشرية» المرحلة الثانية: المصروفات (مصروف شركة لا يصبح ديناً على الموظف، ومطالبة تعويض مستحقة له حتى تُدفع)، وتكلفة تجديد الوثيقة تُسجَّل مصروفاً مرة واحدة',
             'السلف بجدول أقساط ورصيد يُحسب من السداد المسجل فقط، بلا فوائد ولا خصم من الراتب قبل مسير الرواتب، ويُعكس السداد الخاطئ بسبب ولا يُحذف — وكشف حساب لكل موظف يفصل المستحق له وما عليه والعهدة النقدية (من «العهدة») وتكاليف الشركة',
