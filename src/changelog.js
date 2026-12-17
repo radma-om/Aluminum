@@ -6,6 +6,11 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.74.2', date: '2026-12-17',
+        ar: ['إصلاح الوقت: سجل رسائل واتساب في الفاتورة وعرض السعر وغيرها كان يعرض توقيت غرينتش (أقل بـ 4 ساعات) — صار بتوقيت مسقط في كل اللوحة', 'وتاريخ عرض السعر في ملف PDF وصفحة العميل صار يوم مسقط (عرض بعد الثامنة مساءً بتوقيت غرينتش كان يظهر بتاريخ الأمس)'],
+        en: ['Time fix: the WhatsApp log on invoices and quotes and other lists showed GMT (4 hours behind) — Muscat time across the panel now', 'The quote date in the PDF and the customer page is the Muscat day (a quote after 8 pm GMT showed the day before)']
+    },
+    {
         version: '3.74.1', date: '2026-12-16',
         ar: ['إصلاح فاتورة PDF: فاتورة فيها بوابة وبضعة بنود ومقدم ودفعة كانت تخرج في 5 صفحات مبعثرة (كل مبلغ في صفحة) — صار كل قسم ينتقل كاملاً إلى صفحة جديدة إن لم يتسع', 'الشروط والأحكام (من «الإعدادات») تظهر في الفاتورة أيضاً كما في عرض السعر'],
         en: ['Invoice PDF fix: an invoice with a gate, a few lines, a deposit and a payment came out as 5 scattered pages (each amount on a page) — each block now moves whole to a new page when it does not fit', 'The terms and conditions (from «Settings») are printed on the invoice too, as on the quote']

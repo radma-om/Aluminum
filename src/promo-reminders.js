@@ -151,7 +151,7 @@ async function sendQuote(db, quoteId, { origin, by = null }) {
     if (!q) throw err(404, 'عرض السعر غير موجود');
     const phone = mobileOf(q.customer_phone);
     const got = l.sent.find((x) => x.phone === phone);
-    if (got) throw err(409, `وصل هذا الرقم تذكير «${got.offer}» في ${String(got.sent_at).slice(0, 16)} — مرة واحدة لكل رقم في كل عرض`);
+    if (got) throw err(409, `وصل هذا الرقم تذكير «${got.offer}» في ${require('./leads').muscatTime(got.sent_at)} — مرة واحدة لكل رقم في كل عرض`);
     if (db.prepare("SELECT 1 FROM invoices WHERE quote_id = ? AND status = 'issued'").get(qid)) throw err(400, `عرض السعر ${q.ref} صدرت له فاتورة — لا حاجة للتذكير`);
     if (!['new', 'contacted'].includes(q.status)) throw err(400, `عرض السعر ${q.ref} ليس «جديد» أو «تم التواصل» — لا يُرسل له تذكير`);
     const newer = l.candidates.find((x) => x.phone === phone);

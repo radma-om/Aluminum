@@ -91,7 +91,7 @@ function renderCustomer({ customer: c, leads, quotes, invoices, work_orders: ord
             'لا توجد محادثات مسجّلة.'))}
         ${section('<i class="fas fa-file-invoice-dollar"></i> عروض الأسعار', table(['الرقم', 'التاريخ', 'الإجمالي', 'الحالة', 'الفاتورة', ''],
             quotes.map((q) => `<tr><td data-label="الرقم"><strong>${esc(q.ref)}</strong></td>
-                <td data-label="التاريخ"><small>${esc(String(q.created_at).slice(0, 10))}${q.expired ? ' <span class="badge" style="background:#fdecea;color:#a93226">منتهي</span>' : ''}</small></td>
+                <td data-label="التاريخ"><small>${esc(muscatTime(q.created_at).slice(0, 10))}${q.expired ? ' <span class="badge" style="background:#fdecea;color:#a93226">منتهي</span>' : ''}</small></td>
                 <td data-label="الإجمالي">${custMoney(q.total)}${q.total_to ? ' – ' + custMoney(q.total_to) : ''}</td>
                 <td data-label="الحالة">${esc(STATUS_NAMES[q.status] || q.status)}</td>
                 <td data-label="الفاتورة">${q.invoice ? (canSee('invoices') ? `<button class="btn btn-outline btn-sm" onclick="openInvoice(${q.invoice.id})">${esc(q.invoice.number)}</button>` : esc(q.invoice.number)) : '—'}</td>

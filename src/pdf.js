@@ -183,7 +183,7 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
     w.line(settings.company_name, left, 18, nameRight, { size: 18, bold: true, color: '#ffffff' });
     w.line(inv ? (inv.status === 'cancelled' ? 'فاتورة (ملغاة)' : 'فاتورة') : 'عرض سعر', left, 52, nameRight, { size: 13, color: '#ffffff' });
     doc.font('Helvetica-Bold').fontSize(13).fillColor('#ffffff').text(ref, left, 26, { lineBreak: false });
-    const created = inv ? inv.invoice_date || inv.issue_date : String(quote.created_at || new Date().toISOString()).slice(0, 10);
+    const created = inv ? inv.invoice_date || inv.issue_date : (require('./leads').muscatTime(quote.created_at, 10) || require('./leads').localToday());
     doc.font('Helvetica').fontSize(10).text(created, left, 50, { lineBreak: false });
     if (settings.company_whatsapp) doc.text('WhatsApp: +' + settings.company_whatsapp.replace(/\D/g, ''), left, 66, { lineBreak: false });
 

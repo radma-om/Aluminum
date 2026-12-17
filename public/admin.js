@@ -501,7 +501,13 @@ function itemSizeText(item, details) {
 }
 
 /* A stored time (UTC, «2026-11-21 09:03:00») as Muscat time «2026-11-21 13:03» */
-const muscatTime = (at) => { const t = Date.parse(String(at || '').replace(' ', 'T') + 'Z'); return Number.isNaN(t) ? String(at || '') : new Date(t + 4 * 3600_000).toISOString().slice(0, 16).replace('T', ' '); };
+/* A stored time (UTC: SQLite's datetime('now'), or an ISO time) → Muscat's «YYYY-MM-DD HH:MM» (UTC+4, no daylight saving) */
+const muscatTime = (at) => {
+    const s = String(at || '').trim();
+    if (!s) return '';
+    const t = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : s.replace(' ', 'T') + 'Z');
+    return Number.isNaN(t) ? s : new Date(t + 4 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
+};
 
 /* «وافق العميل»: who accepted from their page, waiting for the invoice first, then the invoiced ones and who issued them */
 async function loadAcceptedQuotes() {
@@ -574,7 +580,7 @@ function quoteShareRow(q) {
     const text = `مرحباً ${String(q.customer_name || '').trim().split(/\s+/)[0] || ''}، عرض السعر رقم ${q.ref} جاهز.\nراجعوا البنود والمبلغ ووافقوا عليه من هنا:\n${link}`;
     const wa = q.wa || {};
     const sent = (q.messages || []).some((m) => m.ok);
-    const log = (q.messages || []).slice(0, 4).map((m) => `<li class="${m.ok ? 'ok' : 'err'}">${m.ok ? '✓' : '✗'} ${esc(String(m.created_at).slice(0, 16))}${m.sent_by ? ` — ${esc(m.sent_by)}` : ''}${m.ok ? '' : `<br><small>${esc(m.error || '')}</small>`}</li>`).join('');
+    const log = (q.messages || []).slice(0, 4).map((m) => `<li class="${m.ok ? 'ok' : 'err'}">${m.ok ? '✓' : '✗'} ${esc(muscatTime(m.created_at))}${m.sent_by ? ` — ${esc(m.sent_by)}` : ''}${m.ok ? '' : `<br><small>${esc(m.error || '')}</small>`}</li>`).join('');
     const company = wa.login && q.status !== 'rejected'
         ? `<button class="btn btn-primary btn-sm" onclick="sendQuoteWhatsapp(${q.id})"><i class="fab fa-whatsapp"></i> إرسال العرض للعميل من رقم الشركة${sent ? ' ✓' : ''}${wa.template ? '' : ' <small title="لا يوجد قالب معتمد: تصل الرسالة فقط إذا راسلكم العميل خلال آخر 24 ساعة">(بلا قالب)</small>'}</button>` : '';
     return `${log ? `<ul class="inv-wa-log">${log}</ul>` : ''}<div class="form-buttons" style="margin-top:4px">
@@ -637,11 +643,11 @@ async function viewQuote(id) {
         <h3><i class="fas fa-file-invoice-dollar"></i> عرض سعر <span dir="ltr">${esc(q.ref)}</span>
             ${cancelled ? '<span class="badge" style="background:#fdecea;color:#a93226">ملغى</span>' : `<span class="badge">${esc(STATUS_NAMES[q.status] || q.status)}</span>`}
             ${q.expired && !cancelled ? '<span class="badge" style="background:#fdecea;color:#a93226">منتهي</span>' : ''}</h3>
-        ${cancelled ? `<p class="status-text" style="color:#a93226;font-weight:700">🚫 أُلغي هذا العرض — ${esc(q.cancelled_by || '')} — ${esc(String(q.cancelled_at).slice(0, 16))}<br>السبب: <span class="no-i18n">${esc(q.cancel_reason || '')}</span></p>` : ''}
+        ${cancelled ? `<p class="status-text" style="color:#a93226;font-weight:700">🚫 أُلغي هذا العرض — ${esc(q.cancelled_by || '')} — ${esc(muscatTime(q.cancelled_at))}<br>السبب: <span class="no-i18n">${esc(q.cancel_reason || '')}</span></p>` : ''}
         <div class="wo-line"><i class="fas fa-user"></i> <strong class="no-i18n">${esc(q.customer_name || '—')}</strong>
             ${phone ? ` — <a href="tel:+${esc(phone)}" dir="ltr">+${esc(phone)}</a> — <a href="https://wa.me/${esc(phone)}" target="_blank" rel="noopener">واتساب</a>` : ''}
             ${q.customer_city ? ` — <span class="no-i18n">${esc(q.customer_city)}</span>` : ''}</div>
-        <div class="wo-line"><i class="fas fa-calendar"></i> ${esc(String(q.created_at).slice(0, 16))}
+        <div class="wo-line"><i class="fas fa-calendar"></i> ${esc(muscatTime(q.created_at))}
             ${q.valid_until ? ` — صالح حتى ${esc(q.valid_until)}` : ''} — ${esc(SOURCE_NAMES[q.source] || q.source)}
             ${d.staff_quote && d.created_by ? ` — أعدّ العرض: <span class="no-i18n">${esc(d.created_by)}</span>` : ''}</div>
         ${Array.isArray(d.spec) && d.spec.length ? `<div class="money-grid">${d.spec.map(([k, v]) => `<div><small>${esc(k)}</small><strong>${esc(v)}</strong></div>`).join('')}</div>` : ''}
@@ -662,7 +668,7 @@ async function viewQuote(id) {
         ${d.extra_fees_note ? `<p class="status-text">${esc(d.extra_fees_note)}</p>` : ''}
         ${q.notes ? `<div class="wo-desc no-i18n">${esc(q.notes)}</div>` : ''}
         ${d.free_lines && ME && ME.role === 'manager' ? `<p class="status-text" style="color:#8a5a00">⚠️ في هذا العرض ${esc(d.free_lines)} بند حر بسعر كتبه الموظف يدوياً — راجع سعره، فحد الخصم لا يراه.</p>` : ''}
-        ${q.accepted_via === 'customer_page' ? `<p class="status-text" style="color:#1e8449;font-weight:700">✅ وافق العميل على العرض من صفحة العرض${q.accepted_at ? ` — ${esc(String(q.accepted_at).slice(0, 16))}` : ''}</p>` : ''}
+        ${q.accepted_via === 'customer_page' ? `<p class="status-text" style="color:#1e8449;font-weight:700">✅ وافق العميل على العرض من صفحة العرض${q.accepted_at ? ` — ${esc(muscatTime(q.accepted_at))}` : ''}</p>` : ''}
         ${q.customer_url && !cancelled ? quoteShareRow(q) : ''}
         <div class="form-buttons">
             <button class="btn btn-outline" onclick="openQuotePdf(${q.id})"><i class="fas fa-file-pdf"></i> تحميل PDF</button>
@@ -873,7 +879,7 @@ async function loadPromoReminders() {
         <td data-label="الحالة" class="promo-state">${state}</td>
         <td>${canSend ? `<button class="btn btn-outline btn-sm" onclick="sendPromoReminderOne(${Number(c.quote_id)}, this)"><i class="fas fa-paper-plane"></i> إرسال</button>` : ''}</td></tr>`;
     box.innerHTML = [...r.candidates.map((c) => row(c, c.last_error ? `<span class="badge">لم يصل: ${esc(c.last_error.slice(0, 80))}</span>` : 'سيصله', !why)),
-        ...r.sent.map((c) => row(c, `<span class="badge on">✓ وصله ${esc(String(c.sent_at).slice(0, 16))}</span>`, false))].join('')
+        ...r.sent.map((c) => row(c, `<span class="badge on">✓ وصله ${esc(muscatTime(c.sent_at))}</span>`, false))].join('')
         || '<tr><td colspan="6" class="status-text">لا يوجد عملاء لهذا العرض بعد.</td></tr>';
     $id('promoReminderSend').disabled = Boolean(why) || !r.candidates.length;
 }
