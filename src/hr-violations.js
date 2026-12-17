@@ -404,6 +404,8 @@ function reverseSettlement(db, id, settlementId, reason, actor) {
         const s = db.prepare('SELECT * FROM hr_violation_settlements WHERE id = ? AND violation_id = ?').get(Number(settlementId), Number(id));
         if (!s) throw err(404, 'التسوية غير موجودة');
         if (s.reversed_at) throw err(400, 'عُكست من قبل');
+        // Reserved by an approved payroll run (phase 5) and not yet paid: the run deducts it — correct it with a supplementary run after payment
+        if (s.status === 'authorized' && s.payroll_run_id) throw err(400, `الاستقطاع محجوز في مسير رواتب معتمد (#${s.payroll_run_id}) — لا يُعكس قبل دفع المسير، والتصحيح بعده بمسير تكميلي`);
         db.prepare("UPDATE hr_violation_settlements SET reversed_at = datetime('now'), reversed_by = ?, reverse_reason = ? WHERE id = ?").run(actor.name, why, s.id);
         db.prepare("UPDATE hr_violations SET status = 'approved' WHERE id = ? AND status = 'settled'").run(s.violation_id);
         step(db, s.violation_id, 'reversal', `${(s.amount_bz / 1000).toFixed(3)} ر.ع — ${why}`, actor);

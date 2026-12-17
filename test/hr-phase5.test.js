@@ -268,3 +268,51 @@ test('Codex #269: a zero net is settled too (the instalment is repaid, not deduc
     assert.throws(() => pay.pay(db, run, { reference: 'again' }, BOSS), /مسير معتمد/);
     assert.equal(fin.getAdvance(db, adv).outstanding, 100, 'settled once');
 });
+
+test('Codex #270: an employee in service without an approved structure is a blocking error, not silently left out', () => {
+    const { db, emp, structure } = base();
+    structure(emp, '2026-01-01', { BASIC: '300' });
+    const none = hr.create(db, { name_ar: 'بلا هيكل', hire_date: '2026-01-01' }, BOSS);
+    hr.create(db, { name_ar: 'يبدأ لاحقاً', hire_date: '2027-01-01' }, BOSS); // not in service in November: not listed
+    const run = pay.createRun(db, { period: '2026-11' }, BOSS);
+    pay.calculate(db, run, BOSS);
+    const r = pay.getRun(db, run);
+    assert.equal(r.employees.length, 2);
+    assert.match(r.employees.find((x) => x.employee_id === none).errors.join(' '), /لا يوجد هيكل راتب معتمد/);
+    assert.throws(() => pay.action(db, run, 'approve', {}, OTHER), /أخطاء مانعة/);
+});
+
+test('Codex #270: a deduction reserved by an approved run cannot be reversed before the run is paid', () => {
+    const { db, emp, structure } = base();
+    structure(emp, '2026-01-01', { BASIC: '400' });
+    const vio = require('../src/hr-violations');
+    const clerk = { id: 5, name: 'موظفة', manager: false };
+    const v = vio.create(db, { type_id: vio.types(db)[0].id, nature: 'debt', employee_ids: [emp], occurred_on: '2026-11-01', description: 'دين' }, clerk);
+    vio.act(db, v, 'notify', { text: 'إخطار' }, clerk);
+    vio.act(db, v, 'defence', { text: 'يقر' }, clerk);
+    vio.act(db, v, 'decide', { liability: 'employee', amount: '30', reason: 'ثبت' }, clerk);
+    vio.act(db, v, 'approve', {}, BOSS);
+    const rule = vio.addRule(db, { nature: 'debt', title: 'استرداد الديون', legal_reference: 'مرجع', effective_from: '2026-01-01' }, BOSS);
+    vio.ruleAction(db, rule, 'approve', OTHER);
+    vio.settle(db, v, { employee_id: emp, amount: '30', method: 'payroll' }, clerk);
+    const sid = db.prepare('SELECT id FROM hr_violation_settlements').get().id;
+    const run = pay.createRun(db, { period: '2026-11' }, BOSS);
+    pay.calculate(db, run, BOSS);
+    pay.action(db, run, 'approve', {}, OTHER);
+    assert.throws(() => vio.reverseSettlement(db, v, sid, 'خطأ', BOSS), /مسير/);
+    pay.pay(db, run, { reference: 'TRX' }, BOSS);
+    assert.equal(db.prepare('SELECT status FROM hr_violation_settlements WHERE id = ?').get(sid).status, 'paid');
+});
+
+test('Codex #270: an older run (outside the latest 60) keeps its id, period, status and totals', () => {
+    const { db, emp, structure } = base();
+    structure(emp, '2026-01-01', { BASIC: '100' });
+    const first = pay.createRun(db, { period: '2026-01' }, BOSS);
+    pay.calculate(db, first, BOSS);
+    for (let i = 0; i < 61; i++) { const d = new Date(Date.UTC(2026, 1 + i, 1)).toISOString().slice(0, 7); pay.createRun(db, { period: d }, BOSS); }
+    const r = pay.getRun(db, first);
+    assert.equal(r.id, first);
+    assert.equal(r.period, '2026-01');
+    assert.equal(r.status, 'calculated');
+    assert.equal(r.net, 100);
+});
