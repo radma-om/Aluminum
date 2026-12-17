@@ -485,4 +485,4 @@ function renderQuotePdf(quote, settings, out, opts = {}) {
     return doc;
 }
 
-module.exports = { renderQuotePdf, visualOrder, tokenize, drawable, RtlWriter };
+module.exports = { renderQuotePdf, visualOrder, tokenize, drawable, RtlWriter, pdfDocument, COLORS, LOGO };

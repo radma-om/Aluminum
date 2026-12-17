@@ -252,7 +252,7 @@ function advanceView(db, a) {
     const installments = inst.map((i) => { const covered = Math.min(i.amount_bz, Math.max(0, left)); left -= covered; return { ...i, amount: omr(i.amount_bz), covered: omr(covered), done: covered >= i.amount_bz }; });
     return {
         ...a, installment_count: a.installments, amount: omr(a.amount_bz), status_label: ADVANCE_STATES[a.status] || a.status, repaid: omr(repaid), outstanding: omr(outstanding),
-        installments, repayments: reps.map((r) => ({ ...r, amount: omr(r.amount_bz), method_label: PAY_METHODS[r.method] || r.method, reversed: Boolean(r.reversed_at) }))
+        installments, repayments: reps.map((r) => ({ ...r, amount: omr(r.amount_bz), method_label: PAY_METHODS[r.method] || (r.method === 'payroll' ? 'استقطاع من الراتب' : r.method), reversed: Boolean(r.reversed_at) }))
     };
 }
 
@@ -292,6 +292,14 @@ function addAdvance(db, employeeId, input, actor) {
     });
 }
 
+/* What approved payroll runs not yet paid to the employee have reserved of an advance (phase 5) */
+function reservedByPayroll(db, advanceId) {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'hr_payroll_lines'").get()) return 0;
+    return db.prepare(`SELECT IFNULL(SUM(-l.amount_bz), 0) AS s FROM hr_payroll_lines l JOIN hr_payroll_runs r ON r.id = l.run_id
+        JOIN hr_payroll_employees pe ON pe.run_id = l.run_id AND pe.employee_id = l.employee_id
+        WHERE l.source_type = 'advance' AND l.source_id = ? AND r.status IN ('approved', 'exported', 'partially_paid') AND pe.settled_at IS NULL`).get(Number(advanceId)).s;
+}
+
 function advanceAction(db, id, action, input, actor) {
     ensureTables(db);
     return tx(db, () => {
@@ -318,6 +326,9 @@ function advanceAction(db, id, action, input, actor) {
             const amount = toBz(input.amount);
             const left = balance();
             if (amount > left) throw err(400, `المبلغ أكبر من المتبقي (${fmt(left)} ر.ع)`);
+            // An instalment reserved by an approved payroll run not yet paid is repaid by that run, not again here
+            const reserved = reservedByPayroll(db, a.id);
+            if (amount > left - reserved) throw err(400, `${fmt(reserved)} ر.ع من المتبقي محجوز في مسير رواتب معتمد — المتاح للسداد الآن ${fmt(left - reserved)} ر.ع`);
             db.prepare('INSERT INTO hr_advance_repayments (advance_id, amount_bz, paid_on, method, reference, recorded_by) VALUES (?, ?, ?, ?, ?, ?)')
                 .run(a.id, amount, optDate(input.paid_on, 'تاريخ السداد') || today(), input.method, optText(input.reference, 60), actor.name);
             if (amount === left) db.prepare("UPDATE hr_advances SET status = 'settled' WHERE id = ?").run(a.id);

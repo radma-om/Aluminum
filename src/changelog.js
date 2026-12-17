@@ -6,6 +6,15 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.79.0', date: '2026-12-17',
+        ar: ['«الموارد البشرية» المرحلة الخامسة: «الرواتب» — هيكل راتب مؤرخ لكل موظف يعتمده مدير غير الذي كتبه، ومسير شهري يجمع الثابت (بالأيام عند التعيين أو التغيير منتصف الشهر) والعمولات المعتمدة وأقساط السلف والاستقطاعات المأذونة والبنود اليدوية بسببها',
+            'المسير يعتمده مدير غير الذي احتسبه، ويُقفل بعدها — التصحيح بمسير تكميلي. يمنع الاعتماد صافٍ سالب، أو موظف مشمول بالحماية الاجتماعية بلا قاعدة معتمدة بمرجعها الرسمي (لا نسب افتراضية)',
+            'ملف البنك CSV عادي للمديرين (ليس صيغة WPS الرسمية)، وتسجيل الدفع بمرجعه — والسلف والاستقطاعات لا تُسدَّد إلا عند دفع الصافي كاملاً. قسيمة راتب PDF، ويرى كل موظف قسائمه في «العهدة» ← «قسائم راتبي»'],
+        en: ['«Human resources» phase five: «Payroll» — a dated salary structure for each employee approved by a manager other than its author, and a monthly run gathering the fixed pay (by days when hired or changed mid-month), approved commissions, advance instalments, authorized deductions and manual lines with their reason',
+            'A run is approved by a manager other than the one who calculated it, and then locks — corrections go in a supplementary run. Approval is blocked by a negative net, or by an employee covered by social protection without an approved rule carrying its official reference (no default rates)',
+            'A plain bank CSV for managers (not the official WPS format), and payments recorded with their reference — advances and deductions are settled only when the whole net is paid. A PDF payslip; each employee sees theirs in «Custody» → «My payslips»']
+    },
+    {
         version: '3.78.0', date: '2026-12-17',
         ar: ['«الموارد البشرية» المرحلة الرابعة: سياسات المكافآت والعمولات بإصدارات مؤرخة يعتمدها مدير غير الذي كتبها — الأساس: صافي المبيعات، الربح الإجمالي، التحصيل، مبلغ التركيب، مبلغ ثابت لكل تركيب، أو مجموع الشهر فوق الهدف بالشرائح؛ مع سقف ونطاق وتوزيع على فريق',
             'احتساب الشهر يحوّل الفواتير والدفعات والتركيبات إلى معاملات مرة واحدة لكل حدث، ولا يغيّر إصدارٌ جديد ما احتُسب قبله. عمولة الربح لا تُحسب على تكلفة ناقصة (بانتظار التكلفة)، والإلغاء بعد الاعتماد يصبح معاملة عكس لا تعديلاً',
