@@ -335,54 +335,100 @@ function inScope(db, v, userId) {
     return Boolean(u && (scope.roles || []).includes(u.role));
 }
 
-/* Turn the month's events into transactions — safe to run again: it never adds an event twice */
+/* The amount of an event under a version (its rate, fixed amount, target and tiers) */
+function amountFor(v, ev) {
+    if (ev.pending_cost) return 0;
+    if (v.basis === 'fixed_per_job') return v.fixed_bz;
+    if (v.basis.startsWith('monthly_')) return tiered(ev.basis_bz, v);
+    return Math.round(ev.basis_bz * (v.rate_percent || 0) / 100);
+}
+
+/* Turn the month's events into transactions — safe to run again: it never adds an event twice.
+   - Not approved yet: the transaction follows its source (amount, cost recorded, gone → void, back → live again),
+     and whoever recalculated it is recorded (they do not approve it then).
+   - Approved: never edited. When its source changes (an invoice cancelled, a month's total lower, a payment
+     deleted) an adjustment transaction for the difference is added, to be approved; the original stays.
+   - The amount of an approved event is always computed with the version it was counted under: a new rate
+     never changes it. */
 function calculate(db, month, actor, { settings = require('./db').getSettings(db) } = {}) {
     ensureTables(db);
     if (!actor.manager) throw err(403, 'احتساب العمولات للإدارة');
     if (!isMonth(month)) throw err(400, 'الشهر بصيغة YYYY-MM');
     const out = { added: 0, updated: 0, pending_cost: 0, reversals: 0, voided: 0 };
     const cache = {};
+    const by = [actor.name, actor.id ?? null];
+    const versionOf = (id) => db.prepare('SELECT v.*, p.name FROM hr_incentive_versions v JOIN hr_incentive_policies p ON p.id = v.policy_id WHERE v.id = ?').get(id);
+    const snapshot = (v, ev, share, amount) => JSON.stringify({ ...ev.detail, policy: v.name, version: v.version, basis: v.basis, rate_percent: v.rate_percent, fixed_bz: v.fixed_bz,
+        threshold_bz: v.threshold_bz, tiers: parse(v.tiers_json, null), tier_mode: v.tier_mode, share_percent: share.share, event_amount_bz: amount });
+    // The cap of the period, per person and policy (what else this person earned of it this month)
+    const capped = (v, userId, eventKey, amt) => {
+        if (v.cap_bz == null) return [amt, null];
+        const soFar = db.prepare(`SELECT IFNULL(SUM(amount_bz), 0) AS s FROM hr_incentive_txns WHERE policy_id = ? AND period = ? AND IFNULL(user_id, 0) = ? AND status != 'void'
+            AND event_key != ?`).get(v.policy_id, month, userId || 0, eventKey).s;
+        return soFar + amt > v.cap_bz ? [Math.max(0, v.cap_bz - soFar), `السقف ${(v.cap_bz / 1000).toFixed(3)} ر.ع`] : [amt, null];
+    };
+    /* An approved original: bring the approved + pending adjustments to what it should be now */
+    const reconcileApproved = (orig, desired, why) => {
+        const adjs = db.prepare("SELECT * FROM hr_incentive_txns WHERE policy_id = ? AND event_key = ? AND IFNULL(user_id, 0) = ? AND is_reversal > 0 AND status != 'void' ORDER BY is_reversal")
+            .all(orig.policy_id, orig.event_key, orig.user_id || 0);
+        const open = adjs.find((a) => a.status === 'calculated');
+        const settled = orig.amount_bz + adjs.filter((a) => a !== open).reduce((s, a) => s + a.amount_bz, 0);
+        const diff = desired - settled;
+        if (open) {
+            if (diff === 0) { db.prepare("UPDATE hr_incentive_txns SET status = 'void', note = 'لم يعد الفرق قائماً', updated_at = datetime('now') WHERE id = ?").run(open.id); out.voided++; }
+            else if (diff !== open.amount_bz) {
+                db.prepare("UPDATE hr_incentive_txns SET amount_bz = ?, basis_bz = ?, note = ?, calculated_by = ?, calculated_by_id = ?, updated_at = datetime('now') WHERE id = ?").run(diff, diff, why, ...by, open.id);
+                out.updated++;
+            }
+            return;
+        }
+        if (diff === 0) return;
+        const seq = (db.prepare('SELECT MAX(is_reversal) AS m FROM hr_incentive_txns WHERE policy_id = ? AND event_key = ? AND IFNULL(user_id, 0) = ?').get(orig.policy_id, orig.event_key, orig.user_id || 0).m || 0) + 1;
+        db.prepare(`INSERT INTO hr_incentive_txns (policy_id, version_id, event_key, period, user_id, is_reversal, reversal_of, basis_bz, amount_bz, status, detail_json, note, calculated_by, calculated_by_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'calculated', ?, ?, ?, ?)`).run(orig.policy_id, orig.version_id, orig.event_key, orig.period, orig.user_id, seq, orig.id, diff, diff, orig.detail_json, why, ...by);
+        out.reversals++;
+    };
     return tx(db, () => {
         const versions = db.prepare(`SELECT v.*, p.name FROM hr_incentive_versions v JOIN hr_incentive_policies p ON p.id = v.policy_id
             WHERE v.status = 'approved' AND v.effective_from <= ? AND (v.effective_to IS NULL OR v.effective_to >= ?)`).all(month, month);
         const seen = new Set();
         for (const v of versions) {
             const split = parse(v.split_json, null);
-            const events = eventsFor(db, v.basis, month, settings, cache);
-            for (const ev of events) {
-                // Who earns it: the event's person when in scope; a team split takes the event when its person is in scope
+            for (const ev of eventsFor(db, v.basis, month, settings, cache)) {
                 if (!inScope(db, v, ev.user_id)) continue;
-                const amount = v.basis === 'fixed_per_job' ? v.fixed_bz : v.basis.startsWith('monthly_') ? tiered(ev.basis_bz, v) : Math.round(ev.basis_bz * (v.rate_percent || 0) / 100);
-                for (const share of distribute(ev.pending_cost ? 0 : amount, split, ev.user_id)) {
-                    let amt = share.amount_bz;
-                    let note = null;
-                    // The cap of the period, per person and policy
-                    if (v.cap_bz != null && !ev.pending_cost) {
-                        const so_far = db.prepare(`SELECT IFNULL(SUM(amount_bz), 0) AS s FROM hr_incentive_txns WHERE policy_id = ? AND period = ? AND IFNULL(user_id, 0) = ? AND status NOT IN ('void')
-                            AND event_key != ?`).get(v.policy_id, month, share.user_id, ev.key).s;
-                        if (so_far + amt > v.cap_bz) { amt = Math.max(0, v.cap_bz - so_far); note = `السقف ${(v.cap_bz / 1000).toFixed(3)} ر.ع`; }
-                    }
-                    const status = ev.pending_cost ? 'pending_cost' : 'calculated';
-                    const detail = JSON.stringify({ ...ev.detail, policy: v.name, version: v.version, basis: v.basis, rate_percent: v.rate_percent, fixed_bz: v.fixed_bz,
-                        threshold_bz: v.threshold_bz, tiers: parse(v.tiers_json, null), tier_mode: v.tier_mode, share_percent: share.share, event_amount_bz: amount });
-                    seen.add(`${v.policy_id}|${ev.key}|${share.user_id}`);
+                for (const share of distribute(amountFor(v, ev), split, ev.user_id)) {
+                    const k = `${v.policy_id}|${ev.key}|${share.user_id}`;
+                    if (seen.has(k)) continue;
+                    seen.add(k);
                     const had = db.prepare('SELECT * FROM hr_incentive_txns WHERE policy_id = ? AND event_key = ? AND IFNULL(user_id, 0) = ? AND is_reversal = 0').get(v.policy_id, ev.key, share.user_id || 0);
+                    // An event counted before keeps the version it was counted under (a new rate never changes it)
+                    const vv = had ? versionOf(had.version_id) : v;
+                    const shares = had && vv.id !== v.id ? distribute(amountFor(vv, ev), parse(vv.split_json, null), ev.user_id) : null;
+                    const mine = shares ? (shares.find((x) => x.user_id === share.user_id) || { amount_bz: 0, share: share.share }) : share;
+                    const [amt, note] = ev.pending_cost ? [0, null] : capped(vv, share.user_id, ev.key, mine.amount_bz);
+                    const status = ev.pending_cost ? 'pending_cost' : 'calculated';
+                    const detail = snapshot(vv, ev, mine, amountFor(vv, ev));
                     if (!had) {
                         db.prepare(`INSERT INTO hr_incentive_txns (policy_id, version_id, event_key, period, user_id, basis_bz, amount_bz, status, detail_json, note, calculated_by, calculated_by_id)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(v.policy_id, v.id, ev.key, month, share.user_id, ev.basis_bz, amt, status, detail, note, actor.name, actor.id ?? null);
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(v.policy_id, v.id, ev.key, month, share.user_id, ev.basis_bz, amt, status, detail, note, ...by);
                         out.added++;
                         if (status === 'pending_cost') out.pending_cost++;
-                    } else if (['calculated', 'pending_cost'].includes(had.status) && had.version_id === v.id && (had.amount_bz !== amt || had.status !== status || had.basis_bz !== ev.basis_bz)) {
-                        // Not approved yet: it follows its source (a cost recorded, a figure corrected)
-                        db.prepare("UPDATE hr_incentive_txns SET basis_bz = ?, amount_bz = ?, status = ?, detail_json = ?, note = ?, updated_at = datetime('now') WHERE id = ?")
-                            .run(ev.basis_bz, amt, status, detail, note, had.id);
-                        out.updated++;
+                    } else if (['calculated', 'pending_cost', 'void'].includes(had.status)) {
+                        // Not approved: it follows its source — eligible again after being void, too
+                        if (had.status === 'void' || had.amount_bz !== amt || had.status !== status || had.basis_bz !== ev.basis_bz) {
+                            db.prepare("UPDATE hr_incentive_txns SET basis_bz = ?, amount_bz = ?, status = ?, detail_json = ?, note = ?, calculated_by = ?, calculated_by_id = ?, updated_at = datetime('now') WHERE id = ?")
+                                .run(ev.basis_bz, amt, status, detail, note, ...by, had.id);
+                            out.updated++;
+                            if (status === 'pending_cost') out.pending_cost++;
+                        }
+                    } else if (!ev.pending_cost) {
+                        reconcileApproved(had, amt, 'تعديل: تغيّر مصدر العمولة بعد اعتمادها');
                     }
                 }
             }
         }
-        // Transactions of this month whose event is gone (an invoice cancelled, a payment deleted, an order reopened)
-        // Checked against the events of the basis it was counted on, whatever version is in force now
+        // Transactions of this month whose event is gone (an invoice cancelled, a payment deleted, an order reopened).
+        // Checked against the events of the basis it was counted on — a policy ended later does not undo what it earned.
         const present = new Map();
         const eventsOf = (basis) => {
             if (!present.has(basis)) present.set(basis, new Set(eventsFor(db, basis, month, settings, cache).map((e) => e.key)));
@@ -393,14 +439,10 @@ function calculate(db, month, actor, { settings = require('./db').getSettings(db
             const v = db.prepare('SELECT basis FROM hr_incentive_versions WHERE id = ?').get(t.version_id);
             if (!v || eventsOf(v.basis).has(t.event_key)) continue;
             if (['calculated', 'pending_cost'].includes(t.status)) {
-                db.prepare("UPDATE hr_incentive_txns SET status = 'void', note = 'زال سببها قبل الاعتماد', updated_at = datetime('now') WHERE id = ?").run(t.id);
+                db.prepare("UPDATE hr_incentive_txns SET status = 'void', note = 'زال سببها قبل الاعتماد', calculated_by = ?, calculated_by_id = ?, updated_at = datetime('now') WHERE id = ?").run(...by, t.id);
                 out.voided++;
-            } else if (!db.prepare('SELECT 1 FROM hr_incentive_txns WHERE reversal_of = ?').get(t.id)) {
-                // Approved already: a reversal, approved again — never an edit
-                db.prepare(`INSERT INTO hr_incentive_txns (policy_id, version_id, event_key, period, user_id, is_reversal, reversal_of, basis_bz, amount_bz, status, detail_json, note, calculated_by, calculated_by_id)
-                    VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, 'calculated', ?, ?, ?, ?)`).run(t.policy_id, t.version_id, t.event_key, month, t.user_id, t.id, -t.basis_bz, -t.amount_bz, t.detail_json,
-                    'عكس: زال سبب العمولة بعد اعتمادها (فاتورة ملغاة أو دفعة محذوفة)', actor.name, actor.id ?? null);
-                out.reversals++;
+            } else {
+                reconcileApproved(t, 0, 'عكس: زال سبب العمولة بعد اعتمادها (فاتورة ملغاة أو دفعة محذوفة)');
             }
         }
         return out;

@@ -174,3 +174,49 @@ test('backup: the commission sheets go out and come back', async () => {
     assert.equal(counts.hr_incentive_policies, 1);
     assert.equal(counts.hr_incentive_versions, 1);
 });
+
+test('Codex #267: a monthly commission follows its sources after approval; void comes back; the recalculating manager is recorded', async (t) => {
+    const { db, call, salem, sale } = await start(t);
+    const inv = await sale();
+    // 1) Monthly sales over a target of 0 at 5%: 2,000 → 100, approved; the invoice cancelled → an adjustment of −100
+    const mId = (await call('POST', '/api/admin/hr/incentives/policies', policy({ basis: 'monthly_sales', user_ids: [salem.id], roles: [] }))).body.id;
+    inc.versionAction(db, db.prepare('SELECT id FROM hr_incentive_versions WHERE policy_id = ?').get(mId).id, 'approve', OTHER);
+    let r = await call('POST', '/api/admin/hr/incentives/calculate', { month });
+    const monthly = r.body.transactions.find((x) => x.event_key === `month:${month}`);
+    assert.equal(monthly.amount, 100);
+    inc.approveTxns(db, [monthly.id], OTHER);
+    const pay = require('../src/invoices').get(db, inv.id).payments[0];
+    await call('DELETE', `/api/admin/invoices/${inv.id}/payments/${pay.id}`);
+    r = await call('POST', '/api/admin/hr/incentives/calculate', { month });
+    const adj = r.body.transactions.find((x) => x.event_key === `month:${month}` && x.is_reversal);
+    assert.ok(adj, 'an adjustment');
+    assert.equal(adj.amount, -100);
+    assert.equal(r.body.transactions.find((x) => x.id === monthly.id).status, 'approved', 'the original never edited');
+    // 2) The invoice paid again before the adjustment is approved: the adjustment is no longer needed
+    await call('POST', `/api/admin/invoices/${inv.id}/payments`, { amount: 1050, method: 'cash' });
+    r = await call('POST', '/api/admin/hr/incentives/calculate', { month });
+    assert.equal(r.body.transactions.find((x) => x.id === adj.id).status, 'void');
+    // 3) A void sales transaction comes back when the invoice qualifies again
+    const sId = (await call('POST', '/api/admin/hr/incentives/policies', policy({ user_ids: [salem.id], roles: [] }))).body.id;
+    inc.versionAction(db, db.prepare('SELECT id FROM hr_incentive_versions WHERE policy_id = ?').get(sId).id, 'approve', OTHER);
+    r = await call('POST', '/api/admin/hr/incentives/calculate', { month });
+    const sale1 = r.body.transactions.find((x) => x.policy_id === sId);
+    assert.equal(sale1.status, 'calculated');
+    const pay2 = require('../src/invoices').get(db, inv.id).payments[0];
+    await call('DELETE', `/api/admin/invoices/${inv.id}/payments/${pay2.id}`);
+    r = await call('POST', '/api/admin/hr/incentives/calculate', { month });
+    assert.equal(r.body.transactions.find((x) => x.id === sale1.id).status, 'void');
+    await call('POST', `/api/admin/invoices/${inv.id}/payments`, { amount: 1050, method: 'cash' });
+    r = await call('POST', '/api/admin/hr/incentives/calculate', { month });
+    assert.equal(r.body.transactions.find((x) => x.id === sale1.id).status, 'calculated', 'eligible again');
+    assert.equal(r.body.transactions.filter((x) => x.policy_id === sId).length, 1, 'still once per event');
+    // 4) Another manager recalculates a changed amount: they are recorded, and do not approve it themselves
+    db.prepare('UPDATE invoices SET subtotal = 1000 WHERE id = ?').run(inv.id);
+    const res = inc.calculate(db, month, OTHER);
+    assert.ok(res.updated >= 1);
+    const changed = inc.transactions(db, { period: month }).find((x) => x.id === sale1.id);
+    assert.equal(changed.amount, 50);
+    assert.equal(changed.calculated_by_id, OTHER.id);
+    assert.throws(() => inc.approveTxns(db, [sale1.id], OTHER), /غير الذي احتسبها/);
+    assert.equal(inc.approveTxns(db, [sale1.id], BOSS), 1, 'the other manager approves');
+});
