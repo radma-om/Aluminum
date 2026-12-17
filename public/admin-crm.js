@@ -797,7 +797,7 @@ async function loadLeadReminders() {
     $id('leadReminderCount').textContent = `— ${r.candidates.length} بانتظار التذكير${r.sent.length ? `، و${r.sent.length} وصلهم` : ''}`;
     setStatus('leadReminderStatus', why || `سيصل التذكير لـ ${r.candidates.length} عميل.`, why ? 'err' : '');
     // Stored in UTC: shown in Muscat time
-    const when = (t) => (t ? esc(typeof muscatTime === 'function' ? muscatTime(t) : String(t).slice(0, 16)) : '—');
+    const when = (t) => (t ? esc(muscatTime(t)) : '—');
     if (!Object.keys(leadMeta.statuses || {}).length) { try { await loadLeads(); } catch { /* the names stay as codes */ } }
     const row = (c, state, canSend) => `<tr id="leadRemind${c.lead_id}"><td data-label="العميل"><a href="#" onclick="openLead(${Number(c.lead_id)}); return false">${esc(c.name || 'بدون اسم')}</a><br><small dir="ltr">+${esc(c.phone)}</small></td>
         <td data-label="آخر رسالة منه">${when(c.last_customer_at)}</td>

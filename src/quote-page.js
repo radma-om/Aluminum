@@ -101,7 +101,7 @@ function page(db, quote, settings, { just = null } = {}) {
             <label><input type="checkbox" name="confirm" value="1" required> اطلعت على البنود والمبالغ والشروط</label>
             <button type="submit" class="btn">✅ أوافق على العرض</button>
             <p class="mut">بعد موافقتكم يتواصل معكم فريقنا لإصدار الفاتورة وتحديد موعد التركيب.</p></form>`,
-        accepted: `<p class="ok">✅ وافقتم على هذا العرض${quote.accepted_at ? ` في ${esc(String(quote.accepted_at).slice(0, 10))}` : ''}. شكراً لكم — سيتواصل معكم فريقنا لإصدار الفاتورة وتحديد موعد التركيب.</p>`,
+        accepted: `<p class="ok">✅ وافقتم على هذا العرض${quote.accepted_at ? ` في ${esc(require('./leads').muscatTime(quote.accepted_at, 10))}` : ''}. شكراً لكم — سيتواصل معكم فريقنا لإصدار الفاتورة وتحديد موعد التركيب.</p>`,
         invoiced: s.invoice ? `<p class="ok">صدرت فاتورة هذا العرض: ${esc(s.invoice.number)}</p><a class="btn" href="/t/${esc(s.invoice.access_key)}">📦 تتبع طلبي والفاتورة</a>` : '',
         expired: `<p class="warn">انتهت صلاحية هذا العرض في ${esc(quote.valid_until)}. الأسعار قد تتغير — راسلونا لتحديث السعر.</p>`,
         declined: '<p class="warn">هذا العرض لم يعد متاحاً. للاستفسار راسلونا.</p>'
@@ -119,7 +119,7 @@ function page(db, quote, settings, { just = null } = {}) {
 <main>
 ${flash}
 <section class="card"><h1>مرحباً ${esc(first)} 👋</h1><span class="status${status[1]}">${esc(status[0])}</span>
-<p class="mut">عرض السعر ${esc(quote.ref)} — ${esc(String(quote.created_at).slice(0, 10))}${quote.valid_until ? ` — ساري حتى ${esc(quote.valid_until)}` : ''}</p></section>
+<p class="mut">عرض السعر ${esc(quote.ref)} — ${esc(require('./leads').muscatTime(quote.created_at, 10))}${quote.valid_until ? ` — ساري حتى ${esc(quote.valid_until)}` : ''}</p></section>
 ${Array.isArray(d.spec) && d.spec.length ? `<section class="card"><table><tbody>${d.spec.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${esc(v)}</td></tr>`).join('')}</tbody></table></section>` : ''}
 <section class="card"><table><thead><tr><th>البند</th><th class="n">الكمية</th><th class="n">المبلغ</th></tr></thead><tbody>${items}</tbody></table>
 <div class="tot"><div><span>المجموع قبل الضريبة</span><span>${amount(quote.subtotal, range.subtotal_to)}</span></div>

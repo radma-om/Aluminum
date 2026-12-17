@@ -232,7 +232,7 @@ function showInvoice(inv) {
         </ol></details>` : ''}
         ${(inv.revisions || []).length ? `<details class="inv-items"><summary>سجل التعديلات (${inv.revisions.length})</summary><ol>
             ${inv.revisions.map((r) => `<li><b>${money2(r.total)} ← ${money2(r.new_total)}</b> ر.ع — ${esc(r.reason || '')}
-                <span class="status-text">${esc(r.edited_by || '')} — ${esc(String(r.created_at).slice(0, 16))}</span></li>`).join('')}
+                <span class="status-text">${esc(r.edited_by || '')} — ${esc(muscatTime(r.created_at))}</span></li>`).join('')}
         </ol></details>` : ''}
         <p class="sub-heading">الدفعات</p>
         ${inv.payments.length ? `<div class="table-wrapper"><table class="stack-table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>الطريقة</th><th>المرجع / ملاحظة</th><th></th></tr></thead><tbody>
@@ -288,7 +288,7 @@ function invWhatsappBox(inv) {
     const wa = inv.wa || {};
     if (!wa.login) return '<p class="status-text" style="margin:8px 0">واتساب الشركة (MazBot) غير مضبوط على الخادم — استخدم «واتساب من جوالي».</p>';
     const noTpl = (k) => (wa[k] ? '' : ' <small class="wa-warn" title="لا يوجد قالب معتمد: تصل الرسالة فقط إذا راسلكم العميل خلال آخر 24 ساعة">(بلا قالب)</small>');
-    const log = (inv.messages || []).slice(0, 6).map((m) => `<li class="${m.ok ? 'ok' : 'err'}">${m.ok ? '✓' : '✗'} ${esc(m.kind_label)} — ${esc(String(m.created_at).slice(0, 16))}${m.sent_by ? ` — ${esc(m.sent_by)}` : ''}${m.ok ? '' : `<br><small>${esc(m.error || '')}</small>`}</li>`).join('');
+    const log = (inv.messages || []).slice(0, 6).map((m) => `<li class="${m.ok ? 'ok' : 'err'}">${m.ok ? '✓' : '✗'} ${esc(m.kind_label)} — ${esc(muscatTime(m.created_at))}${m.sent_by ? ` — ${esc(m.sent_by)}` : ''}${m.ok ? '' : `<br><small>${esc(m.error || '')}</small>`}</li>`).join('');
     return `<div class="inv-wa">
         <p class="sub-heading" style="margin:0 0 6px"><i class="fab fa-whatsapp"></i> واتساب للعميل من رقم الشركة</p>
         <div class="form-buttons" style="margin:0">
