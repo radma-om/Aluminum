@@ -148,6 +148,8 @@ function ensureTables(db) {
             PRIMARY KEY (document_id, stage)
         );
     `);
+    // The last day of service (phase 5's payroll stops there)
+    if (!db.prepare('PRAGMA table_info(hr_employees)').all().some((c) => c.name === 'service_end_date')) db.exec('ALTER TABLE hr_employees ADD COLUMN service_end_date TEXT');
     if (!db.prepare('SELECT 1 FROM hr_document_types LIMIT 1').get()) {
         const put = db.prepare('INSERT OR IGNORE INTO hr_document_types (name) VALUES (?)');
         for (const n of DEFAULT_DOC_TYPES) put.run(n);
@@ -197,6 +199,7 @@ const PROFILE = {
     work_location: (v) => optText(v, 120),
     hire_date: (v) => optDate(v, 'تاريخ التعيين'),
     start_date: (v) => optDate(v, 'تاريخ المباشرة'),
+    service_end_date: (v) => optDate(v, 'تاريخ انتهاء الخدمة'),
     notes: (v) => optText(v, 1000)
 };
 
@@ -302,6 +305,8 @@ function update(db, id, input, actor) {
         set.status = input.status;
     }
     const effective = optDate(input.effective_date, 'تاريخ السريان') || today();
+    // A termination keeps its effective date as the last day of service, unless one is given
+    if (set.status === 'terminated' && before.status !== 'terminated' && !set.service_end_date && !before.service_end_date) set.service_end_date = effective;
     return tx(db, () => {
         if (Object.prototype.hasOwnProperty.call(input, 'user_id')) set.user_id = checkUser(db, input.user_id, before.id);
         if (Object.prototype.hasOwnProperty.call(input, 'manager_employee_id')) set.manager_employee_id = checkManager(db, input.manager_employee_id, before.id);

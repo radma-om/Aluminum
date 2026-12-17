@@ -162,6 +162,7 @@ function ensureTables(db) {
     add('hr_employees', 'service_end_date', 'TEXT');
     add('hr_incentive_txns', 'posted_run_id', 'INTEGER');
     add('hr_violation_settlements', 'payroll_run_id', 'INTEGER');
+    add('hr_payroll_employees', 'settled_at', 'TEXT');
     if (!db.prepare('SELECT 1 FROM hr_salary_components LIMIT 1').get()) {
         const put = db.prepare('INSERT OR IGNORE INTO hr_salary_components (code, name, category, sort) VALUES (?, ?, ?, ?)');
         for (const c of DEFAULT_COMPONENTS) put.run(...c);
@@ -319,6 +320,7 @@ function calculate(db, id, actor) {
                 .all(e.id, to, from);
             const start = [from, e.hire_date || from, e.start_date || from].sort().pop();
             const end = [to, e.service_end_date || to].sort()[0];
+            if (e.status === 'terminated' && !e.service_end_date && structs.length) errors.push('الموظف منتهي الخدمة بلا تاريخ انتهاء الخدمة — اكتبه في ملفه ثم أعد الاحتساب');
 
             // Paid once a month in regular runs
             if (run.kind === 'regular') {
@@ -404,7 +406,7 @@ function calculate(db, id, actor) {
 /* What of an advance is already taken in another approved run, for employees not yet paid there */
 const reservedAdvance = (db, advanceId, runId) => db.prepare(`SELECT IFNULL(SUM(-l.amount_bz), 0) AS s FROM hr_payroll_lines l JOIN hr_payroll_runs r ON r.id = l.run_id
     JOIN hr_payroll_employees pe ON pe.run_id = l.run_id AND pe.employee_id = l.employee_id
-    WHERE l.source_type = 'advance' AND l.source_id = ? AND r.id != ? AND r.status IN ('approved', 'exported', 'partially_paid') AND pe.paid_bz < pe.net_bz`).get(advanceId, runId).s;
+    WHERE l.source_type = 'advance' AND l.source_id = ? AND r.id != ? AND r.status IN ('approved', 'exported', 'partially_paid') AND pe.settled_at IS NULL`).get(advanceId, runId).s;
 
 /* A manual line: a bonus, overtime, another allowance or an approved deduction — with its reason; the run is calculated again */
 function addManualLine(db, id, input, actor) {
@@ -499,7 +501,7 @@ function pay(db, id, input, actor) {
     return tx(db, () => {
         const run = runRow(db, id);
         if (!['approved', 'exported', 'partially_paid'].includes(run.status)) throw err(400, 'يُسجَّل الدفع على مسير معتمد');
-        const ids = input.employee_id ? [Number(input.employee_id)] : db.prepare('SELECT employee_id FROM hr_payroll_employees WHERE run_id = ? AND paid_bz < net_bz').all(run.id).map((r) => r.employee_id);
+        const ids = input.employee_id ? [Number(input.employee_id)] : db.prepare('SELECT employee_id FROM hr_payroll_employees WHERE run_id = ? AND (paid_bz < net_bz OR settled_at IS NULL)').all(run.id).map((r) => r.employee_id);
         const paidOn = input.paid_on && isDate(input.paid_on) ? input.paid_on : today();
         const ref = optText(input.reference, 80);
         if (!ref) throw err(400, 'اكتب مرجع التحويل أو الدفع (بعد إثباته)');
@@ -507,6 +509,8 @@ function pay(db, id, input, actor) {
             const pe = db.prepare('SELECT * FROM hr_payroll_employees WHERE run_id = ? AND employee_id = ?').get(run.id, empId);
             if (!pe) throw err(404, 'الموظف ليس في المسير');
             const left = pe.net_bz - pe.paid_bz;
+            // A zero net (deductions equal to the earnings): nothing to transfer, its sources are settled once
+            if (left <= 0) { if (!pe.settled_at) settleEmployee(db, run, empId, paidOn, ref, actor); continue; }
             const amount = input.employee_id && input.amount !== undefined && input.amount !== '' ? toBz(input.amount) : left;
             if (amount <= 0) continue;
             if (amount > left) throw err(400, `أكبر من المتبقي (${(left / 1000).toFixed(3)} ر.ع)`);
@@ -514,20 +518,23 @@ function pay(db, id, input, actor) {
             db.prepare('UPDATE hr_payroll_employees SET paid_bz = paid_bz + ? WHERE run_id = ? AND employee_id = ?').run(amount, run.id, empId);
             if (amount === left) settleEmployee(db, run, empId, paidOn, ref, actor);
         }
-        const open = db.prepare('SELECT COUNT(*) AS n FROM hr_payroll_employees WHERE run_id = ? AND paid_bz < net_bz').get(run.id).n;
+        const open = db.prepare('SELECT COUNT(*) AS n FROM hr_payroll_employees WHERE run_id = ? AND (paid_bz < net_bz OR settled_at IS NULL)').get(run.id).n;
         db.prepare('UPDATE hr_payroll_runs SET status = ? WHERE id = ?').run(open ? 'partially_paid' : 'paid', run.id);
         return run.id;
     });
 }
 
 function settleEmployee(db, run, empId, paidOn, ref, actor) {
+    db.prepare("UPDATE hr_payroll_employees SET settled_at = datetime('now') WHERE run_id = ? AND employee_id = ?").run(run.id, empId);
     for (const l of db.prepare('SELECT * FROM hr_payroll_lines WHERE run_id = ? AND employee_id = ?').all(run.id, empId)) {
         if (l.source_type === 'advance') {
-            db.prepare("INSERT INTO hr_advance_repayments (advance_id, amount_bz, paid_on, method, reference, recorded_by) VALUES (?, ?, ?, 'payroll', ?, ?)")
-                .run(l.source_id, -l.amount_bz, paidOn, `مسير ${run.period} #${run.id} — ${ref}`, actor.name);
             const a = db.prepare('SELECT * FROM hr_advances WHERE id = ?').get(l.source_id);
-            const repaid = db.prepare('SELECT IFNULL(SUM(amount_bz), 0) AS s FROM hr_advance_repayments WHERE advance_id = ? AND reversed_at IS NULL').get(a.id).s;
-            if (repaid >= a.amount_bz) db.prepare("UPDATE hr_advances SET status = 'settled' WHERE id = ?").run(a.id);
+            const repaid = () => db.prepare('SELECT IFNULL(SUM(amount_bz), 0) AS s FROM hr_advance_repayments WHERE advance_id = ? AND reversed_at IS NULL').get(a.id).s;
+            // Never more than what is left of the advance (the reservation also blocks a cash repayment of it)
+            const amount = Math.min(-l.amount_bz, a.amount_bz - repaid());
+            if (amount > 0) db.prepare("INSERT INTO hr_advance_repayments (advance_id, amount_bz, paid_on, method, reference, recorded_by) VALUES (?, ?, ?, 'payroll', ?, ?)")
+                .run(a.id, amount, paidOn, `مسير ${run.period} #${run.id} — ${ref}`, actor.name);
+            if (repaid() >= a.amount_bz) db.prepare("UPDATE hr_advances SET status = 'settled' WHERE id = ?").run(a.id);
         } else if (l.source_type === 'violation') {
             db.prepare("UPDATE hr_violation_settlements SET status = 'paid', paid_on = ?, reference = ? WHERE id = ?").run(paidOn, `مسير ${run.period} #${run.id}`, l.source_id);
             const st = db.prepare('SELECT violation_id FROM hr_violation_settlements WHERE id = ?').get(l.source_id);

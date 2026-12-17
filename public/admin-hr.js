@@ -107,7 +107,7 @@ const HR_FIELDS = [
     ['civil_id', 'رقم البطاقة المدنية / المقيم'], ['nationality', 'الجنسية'], ['birth_date', 'تاريخ الميلاد', 'date'],
     ['phone', 'الجوال', 'tel'], ['email', 'البريد', 'email'], ['address', 'العنوان'], ['emergency_contact', 'جهة اتصال للطوارئ'],
     ['branch', 'الفرع'], ['department', 'القسم'], ['job_title', 'المسمى الوظيفي'], ['cost_center', 'مركز التكلفة'], ['work_location', 'موقع العمل'],
-    ['hire_date', 'تاريخ التعيين', 'date'], ['start_date', 'تاريخ المباشرة', 'date']
+    ['hire_date', 'تاريخ التعيين', 'date'], ['start_date', 'تاريخ المباشرة', 'date'], ['service_end_date', 'تاريخ انتهاء الخدمة', 'date']
 ];
 
 function hrForm(e = {}) {

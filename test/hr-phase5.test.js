@@ -213,3 +213,58 @@ test('backup: the payroll sheets go out and come back', async () => {
     assert.equal(counts.hr_salary_structures, 1);
     assert.equal(pay.getRun(dst, run).employees[0].net, 150);
 });
+
+test('Codex #269: a termination stops the salary at its date; a terminated employee without a date is blocking', () => {
+    const { db, emp, structure } = base();
+    structure(emp, '2026-01-01', { BASIC: '300' });
+    hr.update(db, emp, { status: 'terminated', effective_date: '2026-11-10' }, BOSS);
+    assert.equal(hr.get(db, emp).service_end_date, '2026-11-10', 'the effective date of the termination is kept');
+    const run = pay.createRun(db, { period: '2026-11' }, BOSS);
+    pay.calculate(db, run, BOSS);
+    const e = pay.getRun(db, run).employees[0];
+    assert.equal(e.days_paid, 10);
+    assert.equal(e.net, 100);
+    const dec = pay.createRun(db, { period: '2026-12' }, BOSS);
+    pay.calculate(db, dec, BOSS);
+    assert.equal(pay.getRun(db, dec).employees.length, 0, 'no salary after leaving');
+    // An employee terminated before this field existed: blocked until the date is written
+    const old = hr.create(db, { name_ar: 'قديم', hire_date: '2026-01-01' }, BOSS);
+    structure(old, '2026-01-01', { BASIC: '200' });
+    db.prepare("UPDATE hr_employees SET status = 'terminated' WHERE id = ?").run(old);
+    pay.calculate(db, dec, BOSS);
+    assert.match(pay.getRun(db, dec).employees.find((x) => x.employee_id === old).errors.join(' '), /تاريخ انتهاء الخدمة/);
+});
+
+test('Codex #269: an instalment reserved by an approved run cannot also be repaid in cash; settlement never over-collects', () => {
+    const { db, emp, structure } = base();
+    structure(emp, '2026-01-01', { BASIC: '400' });
+    const adv = fin.addAdvance(db, emp, { amount: '100', installments: 1, first_month: '2026-11', agreement: 'اتفاق' }, { id: 5, name: 'x', manager: false });
+    fin.advanceAction(db, adv, 'approve', {}, BOSS);
+    fin.advanceAction(db, adv, 'disburse', { method: 'cash' }, BOSS);
+    const run = pay.createRun(db, { period: '2026-11' }, BOSS);
+    pay.calculate(db, run, BOSS);
+    pay.action(db, run, 'approve', {}, OTHER);
+    assert.throws(() => fin.advanceAction(db, adv, 'repay', { amount: '100', method: 'cash' }, BOSS), /محجوز|المتبقي/);
+    pay.pay(db, run, { reference: 'TRX' }, BOSS);
+    const a = fin.getAdvance(db, adv);
+    assert.equal(a.outstanding, 0);
+    assert.equal(a.repayments.reduce((s, r) => s + r.amount, 0), 100, 'never more than the principal');
+});
+
+test('Codex #269: a zero net is settled too (the instalment is repaid, not deducted again next month)', () => {
+    const { db, emp, structure } = base();
+    structure(emp, '2026-01-01', { BASIC: '100' });
+    const adv = fin.addAdvance(db, emp, { amount: '200', installments: 2, first_month: '2026-11', agreement: 'اتفاق' }, { id: 5, name: 'x', manager: false });
+    fin.advanceAction(db, adv, 'approve', {}, BOSS);
+    fin.advanceAction(db, adv, 'disburse', { method: 'cash' }, BOSS);
+    const run = pay.createRun(db, { period: '2026-11' }, BOSS);
+    pay.calculate(db, run, BOSS);
+    assert.equal(pay.getRun(db, run).employees[0].net, 0);
+    pay.action(db, run, 'approve', {}, OTHER);
+    pay.pay(db, run, { reference: 'لا تحويل — صافٍ صفر' }, BOSS);
+    assert.equal(pay.getRun(db, run).status, 'paid');
+    assert.equal(fin.getAdvance(db, adv).outstanding, 100);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM hr_payroll_payments').get().n, 0, 'no payment record for a zero net');
+    assert.throws(() => pay.pay(db, run, { reference: 'again' }, BOSS), /مسير معتمد/);
+    assert.equal(fin.getAdvance(db, adv).outstanding, 100, 'settled once');
+});
