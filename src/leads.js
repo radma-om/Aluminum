@@ -28,6 +28,13 @@ const now = () => new Date().toISOString().replace('T', ' ').slice(0, 19);
 
 /* Today's date in Oman (follow-up dates are local dates) */
 const localToday = (nowMs = Date.now()) => new Date(nowMs + 4 * 3600_000).toISOString().slice(0, 10);
+/* A stored time (UTC: SQLite's datetime('now'), or an ISO time) → Muscat's «YYYY-MM-DD HH:MM» (len 16) or its day (len 10) */
+const muscatTime = (at, len = 16) => {
+    const s = String(at || '').trim();
+    if (!s) return '';
+    const t = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : s.replace(' ', 'T') + 'Z');
+    return Number.isNaN(t) ? s.slice(0, len) : new Date(t + 4 * 3600_000).toISOString().slice(0, len).replace('T', ' ');
+};
 const markStaff = (db, leadId, author = null) => db.prepare('UPDATE leads SET last_staff_at = ?, last_staff_by = ? WHERE id = ?')
     .run(now(), clip(author, 80) || null, leadId);
 
@@ -292,7 +299,7 @@ function backfill(db) {
 }
 
 module.exports = {
-    STATUSES, OPEN_STATUSES, NOTE_KINDS, CHANNELS, phoneKey, attentionOf, assignmentOverdueOf, overdueAssignments, needingAttention, localToday,
+    STATUSES, OPEN_STATUSES, NOTE_KINDS, CHANNELS, phoneKey, attentionOf, assignmentOverdueOf, overdueAssignments, needingAttention, localToday, muscatTime,
     touch, customerMessage, assistantMessage, humanRequested, quoteCreated,
     list, detail, update, addNote, staffMessage, backfill, addMessage
 };

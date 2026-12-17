@@ -272,7 +272,7 @@ function forCustomer(db, phone, { today = leads.localToday() } = {}) {
     const marks = phones.map(() => '?').join(', ');
     const requests = db.prepare(`SELECT * FROM service_requests WHERE customer_phone IN (${marks}) AND status = 'pending' ORDER BY id DESC LIMIT 5`).all(...phones)
         .map(view).map((r) => ({ ref: r.ref, service: r.kind_label, status: 'بانتظار موافقة الفريق وتحديد الموعد',
-            preferred: r.preferred_date ? `${when(r.preferred_date)}${r.period_label ? ' ' + r.period_label : ''}` : null, requested_on: r.created_at.slice(0, 10) }));
+            preferred: r.preferred_date ? `${when(r.preferred_date)}${r.period_label ? ' ' + r.period_label : ''}` : null, requested_on: leads.muscatTime(r.created_at, 10) }));
     const appointments = db.prepare(`SELECT * FROM work_orders WHERE customer_phone IN (${marks})
                                      AND (status IN ('new', 'scheduled', 'in_progress') OR (status IN ('done', 'cancelled') AND updated_at >= datetime('now', '-14 days')))
                                      ORDER BY IFNULL(scheduled_date, '9999'), id LIMIT 8`).all(...phones)

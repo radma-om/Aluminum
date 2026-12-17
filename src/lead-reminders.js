@@ -124,7 +124,7 @@ async function sendLead(db, leadId, { by = null } = {}) {
     const c = l.candidates.find((x) => x.lead_id === Number(leadId));
     if (c) return sendOne(db, c, { by });
     const got = l.sent.find((x) => x.lead_id === Number(leadId));
-    if (got) throw err(409, `وصل هذا العميل التذكير في ${String(got.sent_at).slice(0, 16)} — مرة واحدة فقط`);
+    if (got) throw err(409, `وصل هذا العميل التذكير في ${require('./leads').muscatTime(got.sent_at)} — مرة واحدة فقط`);
     throw err(400, 'هذا العميل ليس في القائمة (له عرض سعر، أو لم يراسلنا خلال 14 يوماً، أو رفض التذكير، أو أوقف الإشعارات، أو بلا رقم صالح)');
 }
 

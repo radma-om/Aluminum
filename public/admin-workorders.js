@@ -299,7 +299,7 @@ async function woHistory(id, btn, forceOpen = false) {
     if (!forceOpen && !box.hidden) { box.hidden = true; return; }
     try {
         const o = await api('GET', `/api/admin/work-orders/${id}`);
-        const when = (s) => new Date(String(s).replace(' ', 'T') + 'Z').toLocaleString(APP_LOCALE, { dateStyle: 'medium', timeStyle: 'short' });
+        const when = (s) => new Date(String(s).replace(' ', 'T') + 'Z').toLocaleString(APP_LOCALE, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Muscat' });
         box.innerHTML = o.events.map((e) => `<div class="wo-ev ${e.by_technician ? 'tech' : ''}">${e.by_technician ? '<i class="fas fa-helmet-safety"></i> ' : '• '}${esc(when(e.created_at))}${e.author ? ' — ' + esc(e.author) : ''}: ${esc(e.text)}</div>`).join('');
         box.hidden = false;
     } catch (err) { alert(err.message); }
@@ -501,7 +501,7 @@ function renderRequests() {
         return `<div class="wo-card ${r.status === 'pending' ? '' : 'done'}">
             <div class="wo-head"><strong>${esc(r.ref)}</strong> <span class="badge">${esc(r.kind_label)}</span>
                 <span class="badge" style="${r.status === 'pending' ? 'background:#fff4e5;color:#8a5a00' : ''}">${esc(r.status_label)}</span>
-                <span class="status-text">${esc(SR_SOURCES[r.source] || r.source || '')} — ${esc(String(r.created_at).slice(0, 16))}</span></div>
+                <span class="status-text">${esc(SR_SOURCES[r.source] || r.source || '')} — ${esc(muscatTime(r.created_at))}</span></div>
             <div class="wo-line"><i class="fas fa-user"></i> <strong>${esc(r.customer_name)}</strong>
                 — <a href="tel:+${esc(phone)}" dir="ltr">+${esc(phone)}</a>
                 — <a href="https://wa.me/${esc(phone)}" target="_blank" rel="noopener">واتساب</a></div>
