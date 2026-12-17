@@ -879,3 +879,255 @@ async function hrIncApprove(ids) {
     if (!await askYes(`اعتماد ${ids.length} معاملة عمولة؟`)) return;
     try { await api('POST', '/api/admin/hr/incentives/transactions/approve', { ids }); await loadHrIncentives(); } catch (err) { tell(err.message); }
 }
+
+/* =============================================================
+   Phase 5 (3.79.0): payroll — structures, monthly runs, approval, the bank CSV, payments, payslips (src/hr-payroll.js)
+   ============================================================= */
+let hrPayMeta = null;
+let hrPayRunId = null;
+
+const hrViewBeforePay = hrView;
+hrView = function (view) {
+    hrViewBeforePay(view);
+    $id('hrPayrollView').hidden = view !== 'payroll';
+    if (view === 'payroll') loadHrPayroll();
+};
+
+/* The payroll section alone also opens the HR tab (on its own view) */
+const hrApplySectionsBeforePay = hrApplySections;
+hrApplySections = function () {
+    const r = hrApplySectionsBeforePay();
+    const chip = document.querySelector('#hrViews .chip[data-view="payroll"]');
+    if (chip) chip.hidden = !canSee('payroll');
+    return r;
+};
+const loadHrBeforePay = loadHr;
+loadHr = async function () {
+    const { full, vio } = hrApplySections();
+    if (!full && !vio && canSee('payroll')) return hrView('payroll');
+    return loadHrBeforePay();
+};
+
+/* A protected file (PDF / CSV) with the session's token: a PDF opens, anything else downloads */
+async function hrDownload(url, name) {
+    try {
+        const res = await fetch(url, { headers: hrAuth() });
+        if (!res.ok) { let m = 'تعذر فتح الملف'; try { m = (await res.json()).error || m; } catch { /* not JSON */ } throw new Error(m); }
+        const blobUrl = URL.createObjectURL(await res.blob());
+        if (name) { const a = document.createElement('a'); a.href = blobUrl; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+        else window.open(blobUrl, '_blank', 'noopener');
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+    } catch (err) { tell(err.message); }
+}
+
+async function loadHrPayroll() {
+    try {
+        hrPayMeta = await api('GET', '/api/admin/hr/payroll/meta');
+        const r = await api('GET', '/api/admin/hr/payroll/runs');
+        const spf = hrPayMeta.rules.filter((x) => x.status === 'approved');
+        $id('hrPayroll').innerHTML = `${spf.length ? '' : '<p class="status-text">⚠️ لا توجد قاعدة حماية اجتماعية معتمدة — الموظف المشمول بها يظهر بخطأ مانع حتى تُضاف القاعدة بمرجعها الرسمي ويعتمدها مدير آخر.</p>'}
+            ${r.runs.length ? `<table class="stack-table"><thead><tr><th>الفترة</th><th>النوع</th><th>الموظفون</th><th>الإجمالي</th><th>الصافي</th><th>المدفوع</th><th>الحالة</th><th></th></tr></thead><tbody>
+                ${r.runs.map((x) => `<tr><td data-label="الفترة">${esc(x.period)}</td><td data-label="النوع">${x.kind === 'supplementary' ? 'تكميلي' : 'أساسي'}</td><td data-label="الموظفون">${x.employees}</td>
+                    <td data-label="الإجمالي">${hrMoney(x.gross)}</td><td data-label="الصافي"><b>${hrMoney(x.net)}</b></td><td data-label="المدفوع">${hrMoney(x.paid)}</td>
+                    <td data-label="الحالة">${esc(x.status_label)}</td><td><button class="link-btn" onclick="hrPayOpen(${x.id})">فتح</button></td></tr>`).join('')}</tbody></table>`
+                : '<p class="status-text">لا توجد مسيرات بعد. اعتمد هياكل الرواتب أولاً ثم أنشئ مسير الشهر.</p>'}`;
+        if (hrPayRunId) await hrPayOpen(hrPayRunId);
+    } catch (err) { setStatus('hrStatusMsg', err.message, 'err'); }
+}
+
+async function hrPayNewRun() {
+    const period = await askText('فترة المسير (YYYY-MM):', new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 7));
+    if (!period) return;
+    const kind = await hrPick('نوع المسير:', { regular: 'أساسي (واحد لكل شهر)', supplementary: 'تكميلي (تصحيح بعد اعتماد الأساسي)' }, '1');
+    if (!kind) return;
+    const pay_date = await askText('تاريخ استحقاق الدفع (YYYY-MM-DD، اختياري):', '');
+    if (pay_date === null) return;
+    try {
+        const r = await api('POST', '/api/admin/hr/payroll/runs', { period: period.trim(), kind, pay_date: pay_date.trim() || undefined });
+        hrPayRunId = r.run.id;
+        await api('POST', `/api/admin/hr/payroll/runs/${r.run.id}/calculate`);
+        await loadHrPayroll();
+    } catch (err) { tell(err.message); }
+}
+
+function hrPayLine(l, editable) {
+    const src = { structure: 'الهيكل', incentive: 'عمولة معتمدة', advance: 'قسط سلفة', violation: 'استقطاع مأذون', rule: 'قاعدة معتمدة', manual: 'يدوي' }[l.source_type] || l.source_type;
+    return `<li>${esc(l.name)}: <b>${hrMoney(l.amount)}</b> <small>(${esc(src)}${l.note ? ` — ${esc(l.note)}` : ''})</small>
+        ${editable && l.manual ? `<button class="link-btn" onclick="hrPayRemoveLine(${l.id})">حذف</button>` : ''}</li>`;
+}
+
+async function hrPayOpen(id) {
+    try {
+        const run = (await api('GET', `/api/admin/hr/payroll/runs/${id}`)).run;
+        hrPayRunId = run.id;
+        const editable = ['draft', 'calculated', 'review'].includes(run.status);
+        const mgr = hrPayMeta && hrPayMeta.manager;
+        const mine = (run.calculated_by_id ?? null) === (ME.id ?? null);
+        const btn = (cond, label, fn, cls = 'btn-outline') => (cond ? `<button class="btn ${cls} btn-sm" onclick="${fn}">${label}</button>` : '');
+        $id('hrPayrollRun').innerHTML = `<div class="card" style="margin:10px 0;padding:12px">
+            <h4>مسير ${esc(run.period)} ${run.kind === 'supplementary' ? '(تكميلي)' : ''} — ${esc(run.status_label)}
+                <button class="link-btn" onclick="hrPayRunId=null;$id('hrPayrollRun').innerHTML=''">إغلاق ✕</button></h4>
+            <div class="money-grid"><div><small>الإجمالي</small><strong>${hrMoney(run.gross)}</strong></div><div><small>الصافي</small><strong>${hrMoney(run.net)}</strong></div>
+                <div><small>تكلفة على الشركة</small><strong>${hrMoney(run.employer_cost)}</strong></div><div><small>المدفوع</small><strong>${hrMoney(run.paid)}</strong></div></div>
+            <div class="filter-row">
+                ${btn(editable, '<i class="fas fa-calculator"></i> إعادة الاحتساب', `hrPayDo('calculate')`, 'btn-accent')}
+                ${btn(editable, '<i class="fas fa-plus"></i> بند يدوي', 'hrPayAddLine()')}
+                ${btn(run.status === 'calculated', 'إرسال للمراجعة', `hrPayDo('submit')`)}
+                ${btn(mgr && run.status === 'review', 'إعادة للتعديل', `hrPayDo('reopen')`)}
+                ${btn(mgr && ['calculated', 'review'].includes(run.status) && !mine, '<i class="fas fa-check"></i> اعتماد وإقفال', `hrPayDo('approve')`, 'btn-accent')}
+                ${btn(mgr && ['approved', 'exported', 'partially_paid'].includes(run.status), '<i class="fas fa-file-csv"></i> ملف البنك CSV', `hrDownload('/api/admin/hr/payroll/runs/${run.id}/bank.csv', 'payroll-${esc(run.period)}.csv')`)}
+                ${btn(mgr && ['approved', 'exported', 'partially_paid'].includes(run.status), '<i class="fas fa-money-bill-transfer"></i> تسجيل دفع الكل', 'hrPayPay()')}
+                ${btn(run.status === 'paid', 'إغلاق المسير', `hrPayDo('close')`)}
+            </div>
+            ${editable && mine && mgr ? '<p class="status-text">احتسبت هذا المسير — يعتمده مدير آخر.</p>' : ''}
+            ${run.employees.length ? `<div class="table-wrapper"><table class="stack-table"><thead><tr><th>الموظف</th><th>البنود</th><th>الإجمالي</th><th>الخصومات</th><th>الصافي</th><th>ملاحظات</th><th></th></tr></thead><tbody>
+                ${run.employees.map((e) => `<tr><td data-label="الموظف">${esc(e.name_ar)}<br><small>${esc(e.emp_no || '')} — ${e.days_paid ?? ''} يوم</small></td>
+                    <td data-label="البنود" style="white-space:normal"><ul class="status-text" style="margin:0;padding-inline-start:16px">${e.lines.map((l) => hrPayLine(l, editable)).join('')}</ul></td>
+                    <td data-label="الإجمالي">${hrMoney(e.gross)}</td><td data-label="الخصومات">${hrMoney(e.deductions)}</td>
+                    <td data-label="الصافي"><b>${hrMoney(e.net)}</b>${e.paid ? `<br><small>مدفوع ${hrMoney(e.paid)}</small>` : ''}</td>
+                    <td data-label="ملاحظات" style="white-space:normal;min-width:160px;max-width:320px"><div>${e.errors.map((x) => `<div style="color:var(--danger,#c0392b)">⛔ ${esc(x)}</div>`).join('')}${e.warnings.map((x) => `<div>⚠️ ${esc(x)}</div>`).join('')}
+                        ${e.bank ? `<small>${esc(e.bank.bank_name || '')} ${esc(e.bank.account || '')}</small>` : ''}</div></td>
+                    <td>${['draft', 'calculated', 'review'].includes(run.status) ? '' : `<button class="link-btn" onclick="hrDownload('/api/admin/hr/payroll/runs/${run.id}/payslips/${e.employee_id}.pdf')">القسيمة</button>`}
+                        ${mgr && ['approved', 'exported', 'partially_paid'].includes(run.status) && e.paid < e.net ? `<br><button class="link-btn" onclick="hrPayPay(${e.employee_id}, ${e.net - e.paid})">دفع</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+                : '<p class="status-text">لا موظفين في المسير — اضغط «إعادة الاحتساب» بعد اعتماد هياكل الرواتب.</p>'}
+            ${run.payments.length ? `<h4>الدفعات</h4><ul class="status-text">${run.payments.map((p) => `<li>${esc(p.paid_on)} — ${hrMoney(p.amount)} — ${esc(p.reference)} — ${esc(p.recorded_by || '')}</li>`).join('')}</ul>` : ''}
+        </div>`;
+    } catch (err) { tell(err.message); }
+}
+
+async function hrPayDo(what) {
+    const ask = { approve: 'اعتماد المسير؟ يُقفل بعدها، وتُرحّل إليه العمولات والاستقطاعات. أي تصحيح لاحق بمسير تكميلي.', close: 'إغلاق المسير نهائياً؟', reopen: 'إعادة المسير للتعديل؟' }[what];
+    if (ask && !await askYes(ask)) return;
+    try { await api('POST', `/api/admin/hr/payroll/runs/${hrPayRunId}/${what}`); await loadHrPayroll(); } catch (err) { tell(err.message); await hrPayOpen(hrPayRunId); }
+}
+
+async function hrPayPickEmployee(list) {
+    const pick = await askText(`رقم الموظف:\n${list.map((e, i) => `${i + 1}) ${e.name_ar}${e.emp_no ? ` (${e.emp_no})` : ''}`).join('\n')}`, '');
+    if (!pick) return null;
+    const e = list[Number(pick) - 1];
+    if (!e) { tell('رقم غير صحيح'); return null; }
+    return e;
+}
+
+async function hrPayAddLine() {
+    const run = (await api('GET', `/api/admin/hr/payroll/runs/${hrPayRunId}`)).run;
+    const e = await hrPayPickEmployee(run.employees.length ? run.employees.map((x) => ({ id: x.employee_id, name_ar: x.name_ar, emp_no: x.emp_no })) : hrPayMeta.employees);
+    if (!e) return;
+    const names = Object.fromEntries(hrPayMeta.components.filter((c) => hrPayMeta.manual.includes(c.code)).map((c) => [c.code, c.name]));
+    const component = await hrPick('البند:', names, '');
+    if (!component) return;
+    const amount = await askText('المبلغ (ر.ع):', '');
+    if (!amount) return;
+    const reason = await askText('السبب والمرجع (إلزامي):', '');
+    if (!reason) return;
+    try { await api('POST', `/api/admin/hr/payroll/runs/${hrPayRunId}/lines`, { employee_id: e.id, component, amount, reason }); await loadHrPayroll(); } catch (err) { tell(err.message); }
+}
+
+async function hrPayRemoveLine(lineId) {
+    if (!await askYes('حذف البند اليدوي؟')) return;
+    try { await api('DELETE', `/api/admin/hr/payroll/runs/${hrPayRunId}/lines/${lineId}`); await loadHrPayroll(); } catch (err) { tell(err.message); }
+}
+
+async function hrPayPay(employeeId, left) {
+    const body = {};
+    if (employeeId) {
+        body.employee_id = employeeId;
+        body.amount = await askText('المبلغ المدفوع (ر.ع):', hrMoney(left));
+        if (!body.amount) return;
+    } else if (!await askYes('تسجيل دفع كل الصوافي المتبقية؟ سجّل فقط بعد أن يؤكد البنك التحويل.')) return;
+    body.reference = await askText('مرجع التحويل أو الدفع (إلزامي):', '');
+    if (!body.reference) return;
+    body.paid_on = await askText('تاريخ الدفع (YYYY-MM-DD):', new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 10));
+    if (!body.paid_on) return;
+    try { await api('POST', `/api/admin/hr/payroll/runs/${hrPayRunId}/pay`, body); await loadHrPayroll(); } catch (err) { tell(err.message); }
+}
+
+/* Salary structures: dated, approved by a manager other than their author */
+async function hrPayStructures(employeeId) {
+    if (!hrPayMeta) hrPayMeta = await api('GET', '/api/admin/hr/payroll/meta');
+    const e = employeeId ? hrPayMeta.employees.find((x) => x.id === employeeId) : await hrPayPickEmployee(hrPayMeta.employees);
+    if (!e) return;
+    try {
+        const s = (await api('GET', `/api/admin/hr/payroll/structures/${e.id}`)).structures;
+        hrPayRunId = null;
+        $id('hrPayrollRun').innerHTML = `<div class="card" style="margin:10px 0;padding:12px"><h4>هياكل راتب ${esc(e.name_ar)}
+                <button class="link-btn" onclick="$id('hrPayrollRun').innerHTML=''">إغلاق ✕</button></h4>
+            <button class="btn btn-outline btn-sm" onclick="hrPayNewStructure(${e.id})"><i class="fas fa-plus"></i> هيكل جديد</button>
+            ${s.length ? `<ul class="status-text">${s.map((x) => `<li>من ${esc(x.effective_from)}${x.effective_to ? ` إلى ${esc(x.effective_to)}` : ''} — <b>${x.status === 'approved' ? 'معتمد' : 'مسودة'}</b>
+                — ${x.lines.map((l) => `${esc(l.name)} ${hrMoney(l.amount)}`).join('، ')} — المجموع <b>${hrMoney(x.fixed_total)}</b>${x.social_protection ? ' — مشمول بالحماية الاجتماعية' : ''}
+                ${x.status === 'draft' && hrPayMeta.manager && (x.created_by_id ?? null) !== (ME.id ?? null) ? `<button class="link-btn" onclick="hrPayApproveStructure(${x.id}, ${e.id})">اعتماد</button>` : ''}</li>`).join('')}</ul>`
+                : '<p class="status-text">لا يوجد هيكل راتب لهذا الموظف.</p>'}</div>`;
+    } catch (err) { tell(err.message); }
+}
+
+async function hrPayNewStructure(employeeId) {
+    const effective_from = await askText('تاريخ السريان (YYYY-MM-DD):', new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 8) + '01');
+    if (!effective_from) return;
+    const lines = {};
+    for (const c of hrPayMeta.components.filter((x) => x.category === 'earning_fixed' && x.active)) {
+        const v = await askText(`${c.name} (ر.ع)${c.code === 'BASIC' ? ' — إلزامي' : ' — اتركه فارغاً إن لم يوجد'}:`, '');
+        if (v === null) return;
+        lines[c.code] = v.trim();
+    }
+    const social_protection = await askYes('هل الموظف مشمول بالحماية الاجتماعية (عُماني)؟ يحتاج قاعدة معتمدة بمرجعها.', { okLabel: 'نعم، مشمول' });
+    try { await api('POST', `/api/admin/hr/payroll/structures/${employeeId}`, { effective_from, lines, social_protection }); await hrPayStructures(employeeId); } catch (err) { tell(err.message); }
+}
+
+async function hrPayApproveStructure(id, employeeId) {
+    if (!await askYes('اعتماد هيكل الراتب؟ ينهي الهيكل السابق في اليوم السابق لسريانه.')) return;
+    try { await api('POST', `/api/admin/hr/payroll/structures/${id}/approve`); await hrPayStructures(employeeId); } catch (err) { tell(err.message); }
+}
+
+/* Social protection: no rate by default — each rule carries its official reference and is approved by another manager */
+async function hrPayRules() {
+    if (!hrPayMeta) hrPayMeta = await api('GET', '/api/admin/hr/payroll/meta');
+    const comp = { SPF_EMP: 'اشتراك الموظف (يُخصم)', SPF_ER: 'مساهمة صاحب العمل (تكلفة)' };
+    hrPayRunId = null;
+    $id('hrPayrollRun').innerHTML = `<div class="card" style="margin:10px 0;padding:12px"><h4>قواعد الحماية الاجتماعية
+            <button class="link-btn" onclick="$id('hrPayrollRun').innerHTML=''">إغلاق ✕</button></h4>
+        <p class="status-text">لا توجد نسب افتراضية. أدخل النسب من صندوق الحماية الاجتماعية مع المرجع الرسمي، ويعتمدها مدير غير الذي كتبها.</p>
+        ${hrPayMeta.manager ? '<button class="btn btn-outline btn-sm" onclick="hrPayNewRule()"><i class="fas fa-plus"></i> قاعدة جديدة</button>' : ''}
+        ${hrPayMeta.rules.length ? `<ul class="status-text">${hrPayMeta.rules.map((r) => `<li>${esc(comp[r.component] || r.component)} — ${r.percent}% من ${esc(r.base_components.join(' + '))}
+            — من ${esc(r.effective_from)} — <b>${r.status === 'approved' ? 'معتمدة' : r.status === 'draft' ? 'مسودة' : 'منتهية'}</b><br><small>${esc(r.legal_reference)}</small>
+            ${hrPayMeta.manager && r.status === 'draft' && (r.created_by_id ?? null) !== (ME.id ?? null) ? `<button class="link-btn" onclick="hrPayRule(${r.id}, 'approve')">اعتماد</button>` : ''}
+            ${hrPayMeta.manager && r.status !== 'retired' ? `<button class="link-btn" onclick="hrPayRule(${r.id}, 'retire')">إنهاء</button>` : ''}</li>`).join('')}</ul>` : '<p class="status-text">لا توجد قواعد.</p>'}</div>`;
+}
+
+async function hrPayNewRule() {
+    const component = await hrPick('القاعدة:', { SPF_EMP: 'اشتراك الموظف (يُخصم من الصافي)', SPF_ER: 'مساهمة صاحب العمل (تكلفة على الشركة)' }, '');
+    if (!component) return;
+    const percent = await askText('النسبة % (من الصندوق):', '');
+    if (!percent) return;
+    const base = await askText('بنود أجر الاشتراك (رموز مفصولة بفواصل):', 'BASIC, HOUSING');
+    if (!base) return;
+    const legal_reference = await askText('المرجع الرسمي (القانون/القرار ورقم المادة) — إلزامي:', '');
+    if (!legal_reference) return;
+    const effective_from = await askText('شهر السريان (YYYY-MM):', new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 7));
+    if (!effective_from) return;
+    try {
+        await api('POST', '/api/admin/hr/payroll/rules', { component, percent: Number(percent), base_components: base.split(/[,،\s]+/).filter(Boolean).map((x) => x.toUpperCase()), legal_reference, effective_from });
+        hrPayMeta = null; await hrPayRules();
+    } catch (err) { tell(err.message); }
+}
+
+async function hrPayRule(id, action) {
+    if (!await askYes(action === 'approve' ? 'اعتماد القاعدة؟ تُطبق على المسيرات من شهر سريانها.' : 'إنهاء القاعدة؟')) return;
+    try { await api('POST', `/api/admin/hr/payroll/rules/${id}/${action}`); hrPayMeta = null; await hrPayRules(); } catch (err) { tell(err.message); }
+}
+
+/* «قسائم راتبي» in the wallet tab: the employee's own payslips of approved runs */
+async function loadMyPayslips() {
+    try {
+        const r = await api('GET', '/api/admin/hr/me');
+        const list = r.file && r.file.payslips ? r.file.payslips : [];
+        $id('myPayslipsCard').hidden = !list.length;
+        $id('myPayslips').innerHTML = list.map((p) => `<div class="filter-row"><span>${esc(p.period)}${p.kind === 'supplementary' ? ' (تكميلي)' : ''} — الصافي <b>${hrMoney(p.net)}</b> ${p.paid ? '✓ مدفوع' : ''}</span>
+            <button class="link-btn" onclick="hrDownload('/api/admin/hr/me/payslips/${p.run_id}.pdf')">القسيمة PDF</button></div>`).join('');
+    } catch { $id('myPayslipsCard').hidden = true; }
+}
+const switchTabBeforePay = window.switchTab;
+window.switchTab = function (tabId) {
+    switchTabBeforePay(tabId);
+    if (typeof online !== 'undefined' && !online) return;
+    if (tabId === 'wallet') loadMyPayslips();
+};

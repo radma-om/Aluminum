@@ -49,6 +49,7 @@ const hr = require('./hr');
 const hrFin = require('./hr-finance');
 const hrVio = require('./hr-violations');
 const hrInc = require('./hr-incentives');
+const hrPay = require('./hr-payroll');
 const push = require('./push');
 const appNotices = require('./appnotices');
 const changelog = require('./changelog');
@@ -498,6 +499,7 @@ function createApp(db, { agentClient } = {}) {
     hrFin.ensureTables(db);
     hrVio.ensureTables(db);
     hrInc.ensureTables(db);
+    hrPay.ensureTables(db);
     orderNotify.ensureTables(db);
     quotePage.ensureColumns(db);
     phoneVerify.ensureTable(db);
@@ -2143,6 +2145,8 @@ function createApp(db, { agentClient } = {}) {
         const file = hr.mine(db, req.user.id);
         // The violations the employee was notified of (phase 3), with their own share — never the investigation notes
         if (file) file.violations = hrVio.mine(db, file.employee.id);
+        // Their payslips of approved runs (phase 5)
+        if (file) file.payslips = hrPay.myPayslips(db, file.employee.id);
         res.json({ file });
     });
     admin.get('/hr/summary', (req, res) => res.json(hr.summary(db)));
@@ -2326,6 +2330,53 @@ function createApp(db, { agentClient } = {}) {
     admin.post('/hr/incentives/transactions/approve', (req, res) => {
         const ids = Array.isArray((req.body || {}).ids) ? req.body.ids : [];
         res.json({ approved: hrInc.approveTxns(db, ids, hrActor(req)) });
+    });
+
+    /* ---- الموارد البشرية — المرحلة 5 (src/hr-payroll.js): salary structures, runs, payslips, the bank CSV, payments.
+       The «payroll» section; approving and paying: managers, never the one who calculated / wrote it ---- */
+    admin.get('/hr/payroll/meta', (req, res) => res.json({
+        components: hrPay.components(db), categories: hrPay.CATEGORIES, states: hrPay.RUN_STATES, manual: hrPay.MANUAL, rules: hrPay.rules(db), manager: isManager(req),
+        employees: db.prepare("SELECT id, name_ar, emp_no, status FROM hr_employees WHERE status != 'archived' ORDER BY name_ar").all()
+    }));
+    admin.get('/hr/payroll/structures/:employeeId(\\d+)', (req, res) => res.json({ structures: hrPay.structures(db, req.params.employeeId) }));
+    admin.post('/hr/payroll/structures/:employeeId(\\d+)', (req, res) => {
+        hrPay.addStructure(db, req.params.employeeId, req.body || {}, hrActor(req));
+        res.status(201).json({ structures: hrPay.structures(db, req.params.employeeId) });
+    });
+    admin.post('/hr/payroll/structures/:id(\\d+)/approve', (req, res) => {
+        const emp = hrPay.approveStructure(db, req.params.id, hrActor(req));
+        res.json({ structures: hrPay.structures(db, emp) });
+    });
+    admin.post('/hr/payroll/rules', (req, res) => res.status(201).json({ id: hrPay.addRule(db, req.body || {}, hrActor(req)), rules: hrPay.rules(db) }));
+    admin.post('/hr/payroll/rules/:id(\\d+)/:action(approve|retire)', (req, res) => { hrPay.ruleAction(db, req.params.id, req.params.action, hrActor(req)); res.json({ rules: hrPay.rules(db) }); });
+    admin.get('/hr/payroll/runs', (req, res) => res.json({ runs: hrPay.runs(db) }));
+    admin.post('/hr/payroll/runs', (req, res) => res.status(201).json({ run: hrPay.getRun(db, hrPay.createRun(db, req.body || {}, hrActor(req)), { fullBank: isManager(req) }) }));
+    admin.get('/hr/payroll/runs/:id(\\d+)', (req, res) => res.json({ run: hrPay.getRun(db, req.params.id, { fullBank: isManager(req) }) }));
+    admin.post('/hr/payroll/runs/:id(\\d+)/calculate', (req, res) => { hrPay.calculate(db, req.params.id, hrActor(req)); res.json({ run: hrPay.getRun(db, req.params.id, { fullBank: isManager(req) }) }); });
+    admin.post('/hr/payroll/runs/:id(\\d+)/lines', (req, res) => { hrPay.addManualLine(db, req.params.id, req.body || {}, hrActor(req)); res.json({ run: hrPay.getRun(db, req.params.id, { fullBank: isManager(req) }) }); });
+    admin.delete('/hr/payroll/runs/:id(\\d+)/lines/:lineId(\\d+)', (req, res) => { hrPay.removeManualLine(db, req.params.id, req.params.lineId, hrActor(req)); res.json({ run: hrPay.getRun(db, req.params.id, { fullBank: isManager(req) }) }); });
+    admin.post('/hr/payroll/runs/:id(\\d+)/:action(submit|approve|reopen|close)', (req, res) => {
+        hrPay.action(db, req.params.id, req.params.action, req.body || {}, hrActor(req));
+        res.json({ run: hrPay.getRun(db, req.params.id, { fullBank: isManager(req) }) });
+    });
+    admin.post('/hr/payroll/runs/:id(\\d+)/pay', (req, res) => { hrPay.pay(db, req.params.id, req.body || {}, hrActor(req)); res.json({ run: hrPay.getRun(db, req.params.id, { fullBank: isManager(req) }) }); });
+    // The bank file: a plain CSV (not WPS — see docs/hr); managers only; the download is in the activity log
+    admin.get('/hr/payroll/runs/:id(\\d+)/bank.csv', (req, res) => {
+        const csv = hrPay.exportCsv(db, req.params.id, hrActor(req));
+        audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: 'تصدير ملف رواتب البنك', method: 'GET', path: req.path, details: { run: Number(req.params.id) } });
+        res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="payroll-${Number(req.params.id)}.csv"`, 'Cache-Control': 'no-store' }).send(csv);
+    });
+    admin.get('/hr/payroll/runs/:id(\\d+)/payslips/:employeeId(\\d+).pdf', (req, res) => {
+        res.set({ 'Content-Type': 'application/pdf', 'Cache-Control': 'private, no-store' });
+        hrPay.payslip(db, req.params.id, req.params.employeeId, getSettings(db), res);
+    });
+    // The employee's own payslip: only their own, only of an approved run
+    admin.get('/hr/me/payslips/:runId(\\d+).pdf', (req, res) => {
+        const file = hr.mine(db, req.user.id);
+        if (!file) throw httpError(404, 'لا يوجد ملف موظف مرتبط بحسابك');
+        if (!hrPay.myPayslips(db, file.employee.id).some((p) => p.run_id === Number(req.params.runId))) throw httpError(404, 'لا توجد قسيمة');
+        res.set({ 'Content-Type': 'application/pdf', 'Cache-Control': 'private, no-store' });
+        hrPay.payslip(db, req.params.runId, file.employee.id, getSettings(db), res);
     });
 
     /* ---- Monthly commissions (managers only: the route is not mapped to a section); each employee sees their own ---- */

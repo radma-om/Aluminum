@@ -31,7 +31,8 @@ const SECTIONS = {
     integrations: 'الربط والإعدادات',
     tracking: 'تتبع الفريق (مواقع الفنيين والمسوقين)',
     hr: 'الموارد البشرية (الموظفون والعقود والوثائق)',
-    hr_violations: 'المخالفات والتحقيقات (صلاحية مشددة)'
+    hr_violations: 'المخالفات والتحقيقات (صلاحية مشددة)',
+    payroll: 'الرواتب (الهياكل والمسيرات والقسائم)'
 };
 /* A marketer works like an employee (the sections the manager gives, commission on their sales), records
    customer visits, and shares their place during the working day like a technician (fieldtrack.js) */
@@ -320,6 +321,9 @@ function sectionsFor(method, path) {
         [/^\/me(\/|$)/, 'any'],
         // Each account's own HR file (src/hr.js mine); the rest of HR is the «hr» section
         [/^\/hr\/me$/, 'any'],
+        // Each account's own payslips (approved runs only)
+        [/^\/hr\/me\/payslips(\/|$)/, 'any'],
+        [/^\/hr\/payroll(\/|$)/, ['payroll']],
         // Violations and investigations: their own, stricter section (the «hr» section alone does not open them)
         [/^\/hr\/(violations|violation-meta|deduction-rules)(\/|$)/, ['hr_violations']],
         // Commission policies and their transactions: managers only (as «المكافآت والعمولات»)

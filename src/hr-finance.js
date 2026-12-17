@@ -252,7 +252,7 @@ function advanceView(db, a) {
     const installments = inst.map((i) => { const covered = Math.min(i.amount_bz, Math.max(0, left)); left -= covered; return { ...i, amount: omr(i.amount_bz), covered: omr(covered), done: covered >= i.amount_bz }; });
     return {
         ...a, installment_count: a.installments, amount: omr(a.amount_bz), status_label: ADVANCE_STATES[a.status] || a.status, repaid: omr(repaid), outstanding: omr(outstanding),
-        installments, repayments: reps.map((r) => ({ ...r, amount: omr(r.amount_bz), method_label: PAY_METHODS[r.method] || r.method, reversed: Boolean(r.reversed_at) }))
+        installments, repayments: reps.map((r) => ({ ...r, amount: omr(r.amount_bz), method_label: PAY_METHODS[r.method] || (r.method === 'payroll' ? 'استقطاع من الراتب' : r.method), reversed: Boolean(r.reversed_at) }))
     };
 }
 
