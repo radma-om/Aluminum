@@ -30,7 +30,8 @@ const SECTIONS = {
     agent: 'المساعد الذكي',
     integrations: 'الربط والإعدادات',
     tracking: 'تتبع الفريق (مواقع الفنيين والمسوقين)',
-    hr: 'الموارد البشرية (الموظفون والعقود والوثائق)'
+    hr: 'الموارد البشرية (الموظفون والعقود والوثائق)',
+    hr_violations: 'المخالفات والتحقيقات (صلاحية مشددة)'
 };
 /* A marketer works like an employee (the sections the manager gives, commission on their sales), records
    customer visits, and shares their place during the working day like a technician (fieldtrack.js) */
@@ -319,6 +320,8 @@ function sectionsFor(method, path) {
         [/^\/me(\/|$)/, 'any'],
         // Each account's own HR file (src/hr.js mine); the rest of HR is the «hr» section
         [/^\/hr\/me$/, 'any'],
+        // Violations and investigations: their own, stricter section (the «hr» section alone does not open them)
+        [/^\/hr\/(violations|violation-meta|deduction-rules)(\/|$)/, ['hr_violations']],
         [/^\/hr(\/|$)/, ['hr']],
         // Petty cash: each account its own book; the routes themselves keep the rest for managers
         [/^\/wallet(\/|$)/, 'any'],

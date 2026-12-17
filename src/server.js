@@ -47,6 +47,7 @@ const team = require('./team');
 const bonuses = require('./bonuses');
 const hr = require('./hr');
 const hrFin = require('./hr-finance');
+const hrVio = require('./hr-violations');
 const push = require('./push');
 const appNotices = require('./appnotices');
 const changelog = require('./changelog');
@@ -494,6 +495,7 @@ function createApp(db, { agentClient } = {}) {
     wallets.ensureTables(db);
     hr.ensureTables(db);
     hrFin.ensureTables(db);
+    hrVio.ensureTables(db);
     orderNotify.ensureTables(db);
     quotePage.ensureColumns(db);
     phoneVerify.ensureTable(db);
@@ -2135,7 +2137,12 @@ function createApp(db, { agentClient } = {}) {
     const hrFile = (req, id) => ({
         employee: hrEmployee(req, id), contracts: hr.contracts(db, id), documents: hr.documents(db, id, { full: true }), history: hr.history(db, id)
     });
-    admin.get('/hr/me', (req, res) => res.json({ file: hr.mine(db, req.user.id) }));
+    admin.get('/hr/me', (req, res) => {
+        const file = hr.mine(db, req.user.id);
+        // The violations the employee was notified of (phase 3), with their own share — never the investigation notes
+        if (file) file.violations = hrVio.mine(db, file.employee.id);
+        res.json({ file });
+    });
     admin.get('/hr/summary', (req, res) => res.json(hr.summary(db)));
     admin.get('/hr/meta', (req, res) => res.json({
         statuses: hr.STATUSES, contract_types: hr.CONTRACT_TYPES, doc_states: hr.DOC_STATES, types: hr.types(db), full_bank: hrFull(req),
@@ -2233,7 +2240,10 @@ function createApp(db, { agentClient } = {}) {
     });
     admin.get('/hr/employees/:id(\\d+)/ledger', (req, res) => {
         hrEmployee(req, req.params.id);
-        res.json({ ledger: hrFin.ledger(db, req.params.id), expenses: hrFin.expenses(db, { employeeId: req.params.id }), advances: hrFin.advances(db, { employeeId: req.params.id }) });
+        const ledger = hrFin.ledger(db, req.params.id);
+        // What the employee owes for approved violation decisions: only for whoever may see violations
+        if (isManager(req) || req.user.permissions.includes('hr_violations')) ledger.owed_by_employee.violations = hrVio.owedBy(db, req.params.id);
+        res.json({ ledger, expenses: hrFin.expenses(db, { employeeId: req.params.id }), advances: hrFin.advances(db, { employeeId: req.params.id }) });
     });
     admin.get('/hr/assets', (req, res) => res.json({ assets: hrFin.assets(db, { status: String(req.query.status || ''), q: String(req.query.q || '') }) }));
     admin.post('/hr/assets', (req, res) => res.status(201).json({ asset: hrFin.getAsset(db, hrFin.saveAsset(db, null, req.body || {}, hrActor(req))) }));
@@ -2246,6 +2256,41 @@ function createApp(db, { agentClient } = {}) {
     admin.post('/hr/assets/:id(\\d+)/:action(assign|return|transfer|status)', (req, res) => {
         hrFin.assetAction(db, req.params.id, req.params.action, req.body || {}, hrActor(req));
         res.json({ asset: hrFin.getAsset(db, req.params.id) });
+    });
+
+    /* ---- الموارد البشرية — المرحلة 3 (src/hr-violations.js): violations, investigation, decision, appeal, settlement;
+       the «hr_violations» section; approving and ruling: a manager other than the one who decided ---- */
+    admin.get('/hr/violation-meta', (req, res) => res.json({
+        categories: hrVio.CATEGORIES, natures: hrVio.NATURES, states: hrVio.STATES, liability: hrVio.LIABILITY, settle_methods: hrVio.SETTLE_METHODS,
+        types: hrVio.types(db), summary: hrVio.summary(db), manager: isManager(req),
+        employees: db.prepare("SELECT id, name_ar, emp_no FROM hr_employees WHERE status NOT IN ('archived') ORDER BY name_ar").all()
+    }));
+    admin.get('/hr/violations', (req, res) => res.json({ violations: hrVio.list(db, {
+        employeeId: req.query.employee || null, status: String(req.query.status || ''), nature: String(req.query.nature || ''), liability: String(req.query.liability || '') }) }));
+    admin.post('/hr/violations', (req, res) => res.status(201).json({ violation: hrVio.get(db, hrVio.create(db, req.body || {}, hrActor(req))) }));
+    const hrVioGet = (id) => {
+        const v = hrVio.get(db, id);
+        if (!v) throw httpError(404, 'المخالفة غير موجودة');
+        return v;
+    };
+    admin.get('/hr/violations/:id(\\d+)', (req, res) => res.json({ violation: hrVioGet(req.params.id) }));
+    admin.post('/hr/violations/:id(\\d+)/:action(notify|defence|investigation|decide|approve|appeal|rule_appeal|external_paid|cancel|note)', (req, res) => {
+        hrVio.act(db, req.params.id, req.params.action, req.body || {}, hrActor(req));
+        res.json({ violation: hrVioGet(req.params.id) });
+    });
+    admin.post('/hr/violations/:id(\\d+)/settle', (req, res) => {
+        hrVio.settle(db, req.params.id, req.body || {}, hrActor(req));
+        res.json({ violation: hrVioGet(req.params.id) });
+    });
+    admin.post('/hr/violations/:id(\\d+)/settlements/:sid(\\d+)/reverse', (req, res) => {
+        hrVio.reverseSettlement(db, req.params.id, req.params.sid, (req.body || {}).reason, hrActor(req));
+        res.json({ violation: hrVioGet(req.params.id) });
+    });
+    admin.get('/hr/deduction-rules', (req, res) => res.json({ rules: hrVio.rules(db) }));
+    admin.post('/hr/deduction-rules', (req, res) => res.status(201).json({ id: hrVio.addRule(db, req.body || {}, hrActor(req)), rules: hrVio.rules(db) }));
+    admin.post('/hr/deduction-rules/:id(\\d+)/:action(approve|retire)', (req, res) => {
+        hrVio.ruleAction(db, req.params.id, req.params.action, hrActor(req));
+        res.json({ rules: hrVio.rules(db) });
     });
 
     /* ---- Monthly commissions (managers only: the route is not mapped to a section); each employee sees their own ---- */
