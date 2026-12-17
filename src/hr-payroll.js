@@ -361,10 +361,12 @@ function calculate(db, id, actor) {
             for (const st of db.prepare("SELECT * FROM hr_violation_settlements WHERE employee_id = ? AND status = 'authorized' AND reversed_at IS NULL AND (payroll_run_id IS NULL OR payroll_run_id = ?)").all(e.id, run.id)) {
                 line(e.id, 'VIOLATION_DED', -st.amount_bz, 'violation', st.id, `مخالفة #${st.violation_id}`);
             }
+            // In service during the period with no approved structure (a regular run): listed with a blocking error, never left out silently
+            if (run.kind === 'regular' && !structs.length && start <= end && e.status !== 'terminated') errors.push('لا يوجد هيكل راتب معتمد للفترة');
             const rows = db.prepare('SELECT * FROM hr_payroll_lines WHERE run_id = ? AND employee_id = ?').all(run.id, e.id);
             if (!rows.length && !errors.length) continue;
             // Amounts due (commissions, deductions, manual lines) for someone with no approved structure in a regular run: blocking
-            if (run.kind === 'regular' && !structs.length) errors.push('لا يوجد هيكل راتب معتمد للفترة');
+            if (run.kind === 'regular' && !structs.length && !errors.includes('لا يوجد هيكل راتب معتمد للفترة')) errors.push('لا يوجد هيكل راتب معتمد للفترة');
             if (rows.some((l) => l.category === 'unknown')) errors.push('بند غير معروف المصدر');
             // Social protection: only under an approved rule; covered without one → blocking
             const covered = structs.some((s) => s.social_protection);
@@ -536,7 +538,7 @@ function settleEmployee(db, run, empId, paidOn, ref, actor) {
                 .run(a.id, amount, paidOn, `مسير ${run.period} #${run.id} — ${ref}`, actor.name);
             if (repaid() >= a.amount_bz) db.prepare("UPDATE hr_advances SET status = 'settled' WHERE id = ?").run(a.id);
         } else if (l.source_type === 'violation') {
-            db.prepare("UPDATE hr_violation_settlements SET status = 'paid', paid_on = ?, reference = ? WHERE id = ?").run(paidOn, `مسير ${run.period} #${run.id}`, l.source_id);
+            db.prepare("UPDATE hr_violation_settlements SET status = 'paid', paid_on = ?, reference = ? WHERE id = ? AND status = 'authorized' AND reversed_at IS NULL").run(paidOn, `مسير ${run.period} #${run.id}`, l.source_id);
             const st = db.prepare('SELECT violation_id FROM hr_violation_settlements WHERE id = ?').get(l.source_id);
             const open = db.prepare('SELECT employee_id, share_bz FROM hr_violation_employees WHERE violation_id = ? AND share_bz > 0').all(st.violation_id).some((x) =>
                 db.prepare("SELECT IFNULL(SUM(amount_bz), 0) AS s FROM hr_violation_settlements WHERE violation_id = ? AND employee_id = ? AND status = 'paid' AND reversed_at IS NULL").get(st.violation_id, x.employee_id).s < x.share_bz);
@@ -551,10 +553,12 @@ function settleEmployee(db, run, empId, paidOn, ref, actor) {
 
 function runs(db) {
     ensureTables(db);
-    return db.prepare('SELECT * FROM hr_payroll_runs ORDER BY period DESC, id DESC LIMIT 60').all().map((r) => {
-        const t = db.prepare('SELECT COUNT(*) AS n, IFNULL(SUM(gross_bz), 0) AS g, IFNULL(SUM(net_bz), 0) AS net, IFNULL(SUM(employer_bz), 0) AS er, IFNULL(SUM(paid_bz), 0) AS paid FROM hr_payroll_employees WHERE run_id = ?').get(r.id);
-        return { ...r, status_label: RUN_STATES[r.status], employees: t.n, gross: omr(t.g), net: omr(t.net), employer_cost: omr(t.er), paid: omr(t.paid) };
-    });
+    return db.prepare('SELECT * FROM hr_payroll_runs ORDER BY period DESC, id DESC LIMIT 60').all().map((r) => summary(db, r));
+}
+
+function summary(db, r) {
+    const t = db.prepare('SELECT COUNT(*) AS n, IFNULL(SUM(gross_bz), 0) AS g, IFNULL(SUM(net_bz), 0) AS net, IFNULL(SUM(employer_bz), 0) AS er, IFNULL(SUM(paid_bz), 0) AS paid FROM hr_payroll_employees WHERE run_id = ?').get(r.id);
+    return { ...r, status_label: RUN_STATES[r.status], employees: t.n, gross: omr(t.g), net: omr(t.net), employer_cost: omr(t.er), paid: omr(t.paid) };
 }
 
 function getRun(db, id, { fullBank = false } = {}) {
@@ -569,7 +573,7 @@ function getRun(db, id, { fullBank = false } = {}) {
             lines: db.prepare('SELECT * FROM hr_payroll_lines WHERE run_id = ? AND employee_id = ? ORDER BY category, id').all(run.id, pe.employee_id).map((l) => ({ ...l, amount: omr(l.amount_bz) }))
         };
     });
-    return { ...runs(db).find((r) => r.id === run.id), employees: emps, payments: db.prepare('SELECT * FROM hr_payroll_payments WHERE run_id = ? ORDER BY id').all(run.id).map((p) => ({ ...p, amount: omr(p.amount_bz) })) };
+    return { ...summary(db, runRow(db, run.id)), employees: emps, payments: db.prepare('SELECT * FROM hr_payroll_payments WHERE run_id = ? ORDER BY id').all(run.id).map((p) => ({ ...p, amount: omr(p.amount_bz) })) };
 }
 
 /* ------------------------------ The payslip (PDF) ------------------------------ */
