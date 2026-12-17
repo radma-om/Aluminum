@@ -46,6 +46,7 @@ const costs = require('./costs');
 const team = require('./team');
 const bonuses = require('./bonuses');
 const hr = require('./hr');
+const hrFin = require('./hr-finance');
 const push = require('./push');
 const appNotices = require('./appnotices');
 const changelog = require('./changelog');
@@ -492,6 +493,7 @@ function createApp(db, { agentClient } = {}) {
     pruneOldLogs(db);
     wallets.ensureTables(db);
     hr.ensureTables(db);
+    hrFin.ensureTables(db);
     orderNotify.ensureTables(db);
     quotePage.ensureColumns(db);
     phoneVerify.ensureTable(db);
@@ -2203,6 +2205,47 @@ function createApp(db, { agentClient } = {}) {
         if (!f) throw httpError(404, 'الملف غير موجود');
         audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: 'فتح ملف وثيقة موظف', method: 'GET', path: req.path, details: { document: d.id, file: f.id } });
         res.set({ 'Cache-Control': 'private, no-store', 'Content-Disposition': `inline; filename="doc-${d.id}-${f.id}"` }).type(f.mime).send(Buffer.from(f.data));
+    });
+
+    /* ---- الموارد البشرية — المرحلة 2 (src/hr-finance.js): expenses and claims, advances, the employee's statement
+       (with the existing petty cash), assets. Approving and paying: managers, never the account that asked. ---- */
+    admin.get('/hr/finance/meta', (req, res) => res.json({
+        expense_kinds: hrFin.EXPENSE_KINDS, expense_states: hrFin.EXPENSE_STATES, categories: hrFin.DEFAULT_CATEGORIES, pay_methods: hrFin.PAY_METHODS,
+        advance_states: hrFin.ADVANCE_STATES, asset_states: hrFin.ASSET_STATES, asset_categories: hrFin.ASSET_CATEGORIES, summary: hrFin.summary(db), manager: isManager(req)
+    }));
+    admin.get('/hr/expenses', (req, res) => res.json({ expenses: hrFin.expenses(db, { employeeId: req.query.employee || null, status: String(req.query.status || ''), kind: String(req.query.kind || '') }) }));
+    admin.post('/hr/employees/:id(\\d+)/expenses', (req, res) => {
+        const id = hrFin.addExpense(db, req.params.id, req.body || {}, hrActor(req));
+        res.status(201).json({ id, ledger: hrFin.ledger(db, req.params.id) });
+    });
+    admin.post('/hr/expenses/:id(\\d+)/:action(approve|reject|pay|cancel)', (req, res) => {
+        const emp = hrFin.expenseAction(db, req.params.id, req.params.action, req.body || {}, hrActor(req));
+        res.json({ ledger: hrFin.ledger(db, emp) });
+    });
+    admin.get('/hr/advances', (req, res) => res.json({ advances: hrFin.advances(db, { employeeId: req.query.employee || null, status: String(req.query.status || '') }) }));
+    admin.post('/hr/employees/:id(\\d+)/advances', (req, res) => {
+        const id = hrFin.addAdvance(db, req.params.id, req.body || {}, hrActor(req));
+        res.status(201).json({ advance: hrFin.getAdvance(db, id), ledger: hrFin.ledger(db, req.params.id) });
+    });
+    admin.post('/hr/advances/:id(\\d+)/:action(approve|reject|disburse|repay|reverse|cancel)', (req, res) => {
+        const emp = hrFin.advanceAction(db, req.params.id, req.params.action, req.body || {}, hrActor(req));
+        res.json({ advance: hrFin.getAdvance(db, req.params.id), ledger: hrFin.ledger(db, emp) });
+    });
+    admin.get('/hr/employees/:id(\\d+)/ledger', (req, res) => {
+        hrEmployee(req, req.params.id);
+        res.json({ ledger: hrFin.ledger(db, req.params.id), expenses: hrFin.expenses(db, { employeeId: req.params.id }), advances: hrFin.advances(db, { employeeId: req.params.id }) });
+    });
+    admin.get('/hr/assets', (req, res) => res.json({ assets: hrFin.assets(db, { status: String(req.query.status || ''), q: String(req.query.q || '') }) }));
+    admin.post('/hr/assets', (req, res) => res.status(201).json({ asset: hrFin.getAsset(db, hrFin.saveAsset(db, null, req.body || {}, hrActor(req))) }));
+    admin.get('/hr/assets/:id(\\d+)', (req, res) => {
+        const a = hrFin.getAsset(db, req.params.id);
+        if (!a) throw httpError(404, 'الأصل غير موجود');
+        res.json({ asset: a });
+    });
+    admin.put('/hr/assets/:id(\\d+)', (req, res) => res.json({ asset: hrFin.getAsset(db, hrFin.saveAsset(db, req.params.id, req.body || {}, hrActor(req))) }));
+    admin.post('/hr/assets/:id(\\d+)/:action(assign|return|transfer|status)', (req, res) => {
+        hrFin.assetAction(db, req.params.id, req.params.action, req.body || {}, hrActor(req));
+        res.json({ asset: hrFin.getAsset(db, req.params.id) });
     });
 
     /* ---- Monthly commissions (managers only: the route is not mapped to a section); each employee sees their own ---- */
