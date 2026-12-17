@@ -2118,6 +2118,7 @@
                     <button class="chip" data-view="assets" onclick="hrView('assets')">العهد والأصول</button>
                     <button class="chip" data-view="types" onclick="hrView('types')">أنواع الوثائق</button>
                     <button class="chip" data-view="violations" onclick="hrView('violations')">المخالفات</button>
+                    <button class="chip manager-only" data-view="incentives" onclick="hrView('incentives')">سياسات العمولات</button>
                 </div>
                 <div id="hrEmployeesView">
                     <div class="filter-row">
@@ -2162,6 +2163,16 @@
                     </div>
                     <div id="hrViolations"></div>
                     <div id="hrViolation"></div>
+                </div>
+                <div id="hrIncentivesView" hidden>
+                    <p class="status-text">سياسات بإصدارات مؤرخة يعتمدها مدير غير الذي كتبها. الاحتساب الشهري يحوّل الفواتير والدفعات والتركيبات إلى معاملات — مرة واحدة لكل حدث، ولا يغيّر إصدارٌ جديد ما احتُسب قبله. «المكافآت والعمولات» الحالية تبقى تعمل حتى تعتمد السياسات الجديدة.</p>
+                    <div class="filter-row">
+                        <input type="month" id="hrIncMonth" onchange="loadHrIncentives()">
+                        <button class="btn btn-accent btn-sm" onclick="hrIncCalculate()"><i class="fas fa-calculator"></i> احتساب الشهر</button>
+                        <button class="btn btn-outline btn-sm" onclick="hrIncNewPolicy()"><i class="fas fa-plus"></i> سياسة جديدة</button>
+                        <button class="btn btn-outline btn-sm" onclick="hrIncImport()"><i class="fas fa-file-import"></i> استيراد الخطط الحالية</button>
+                    </div>
+                    <div id="hrIncentives"></div>
                 </div>
                 <div id="hrTypesView" hidden>
                     <p class="status-text">أيام التنبيه قبل الانتهاء لكل نوع (افتراضياً 90، 60، 30، 7، ويوم الانتهاء 0). يصل التنبيه إشعاراً للمديرين ومن له صلاحية «الموارد البشرية» والمسؤول عن متابعة الوثيقة، مرة واحدة لكل مرحلة، دون رقم الوثيقة.</p>

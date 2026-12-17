@@ -576,7 +576,7 @@ hrView = function (view) {
 function hrApplySections() {
     const full = canSee('hr');
     const vio = canSee('hr_violations');
-    document.querySelectorAll('#hrViews .chip').forEach((c) => { c.hidden = c.dataset.view === 'violations' ? !vio : !full; });
+    document.querySelectorAll('#hrViews .chip').forEach((c) => { c.hidden = c.dataset.view === 'violations' ? !vio : c.dataset.view === 'incentives' ? ME.role !== 'manager' : !full; });
     $id('hrSummary').hidden = !full;
     return { full, vio };
 }
@@ -761,4 +761,121 @@ async function hrRules() {
         }
         await loadHrViolations();
     } catch (err) { tell(err.message); }
+}
+
+/* =============================================================
+   Phase 4 (3.78.0): commission policies with versions, the month's calculation, approval (src/hr-incentives.js)
+   ============================================================= */
+let hrInc = null;
+
+const hrViewBeforeInc = hrView;
+hrView = function (view) {
+    hrViewBeforeInc(view);
+    $id('hrIncentivesView').hidden = view !== 'incentives';
+    if (view === 'incentives') loadHrIncentives();
+};
+
+async function loadHrIncentives() {
+    try {
+        if (!$id('hrIncMonth').value) $id('hrIncMonth').value = new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 7);
+        const month = $id('hrIncMonth').value;
+        hrInc = await api('GET', '/api/admin/hr/incentives/meta?month=' + month);
+        const [p, t] = await Promise.all([api('GET', '/api/admin/hr/incentives/policies'), api('GET', '/api/admin/hr/incentives/transactions?month=' + month)]);
+        const s = hrInc.summary;
+        const mine = (id) => (id ?? null) === (ME.id ?? null);
+        const toApprove = t.transactions.filter((x) => x.status === 'calculated' && !mine(x.calculated_by_id));
+        $id('hrIncentives').innerHTML = `<div class="money-grid"><div><small>السياسات</small><strong>${s.policies}</strong></div><div><small>إصدارات بانتظار الاعتماد</small><strong>${s.versions_draft}</strong></div>
+                <div><small>معاملات بانتظار الاعتماد</small><strong>${s.to_approve}</strong></div><div><small>بانتظار التكلفة</small><strong>${s.pending_cost}</strong></div>
+                <div><small>المعتمد هذا الشهر</small><strong>${hrMoney(s.approved_bz / 1000)}</strong></div></div>
+            <h4>السياسات</h4>
+            ${p.policies.length ? p.policies.map((x) => `<div class="card" style="margin:8px 0;padding:10px"><b>${esc(x.name)}</b> <small>(${esc(x.kind_label)})</small>
+                <button class="link-btn" onclick="hrIncNewVersion(${x.id})">إصدار جديد</button>
+                <ul class="status-text">${x.versions.map((v) => `<li>الإصدار ${v.version} — <b>${v.status === 'approved' ? 'معتمد' : v.status === 'draft' ? 'مسودة' : 'منتهٍ'}</b> — ${esc(v.basis_label)}
+                    — ${v.fixed != null ? `${hrMoney(v.fixed)} ر.ع` : v.tiers ? `شرائح (${v.tier_mode === 'whole' ? 'على الإجمالي' : 'هامشية'}): ${v.tiers.map((x) => `${hrMoney(x.from_bz / 1000)}+ → ${x.percent}%`).join('، ')}` : `${v.rate_percent}%`}
+                    ${v.threshold ? ` — الهدف ${hrMoney(v.threshold)}` : ''}${v.cap != null ? ` — السقف ${hrMoney(v.cap)}` : ''}
+                    — من ${esc(v.effective_from)}${v.effective_to ? ` إلى ${esc(v.effective_to)}` : ''} — ${esc([...v.scope_names, ...(v.scope.roles || []).map((r) => ({ staff: 'كل الموظفين', marketer: 'كل المسوقين', technician: 'كل الفنيين', manager: 'كل المديرين' })[r] || r)].join('، '))}
+                    ${v.split ? ` — توزيع: ${v.split.map((s) => `${s.percent}%`).join(' / ')}` : ''}
+                    ${v.status === 'draft' && !mine(v.created_by_id) ? `<button class="link-btn" onclick="hrIncVersion(${v.id}, 'approve')">اعتماد</button>` : ''}
+                    ${v.status !== 'retired' ? `<button class="link-btn" onclick="hrIncVersion(${v.id}, 'retire')">إنهاء</button>` : ''}</li>`).join('')}</ul></div>`).join('')
+                : '<p class="status-text">لا توجد سياسات. أنشئ سياسة، أو استورد الخطط الحالية من «المكافآت والعمولات» (تُنشأ مسودات).</p>'}
+            <h4>معاملات ${esc(month)}</h4>
+            ${toApprove.length ? `<button class="btn btn-accent btn-sm" onclick="hrIncApprove([${toApprove.map((x) => x.id).join(',')}])">اعتماد ${toApprove.length} معاملة</button>` : ''}
+            ${t.transactions.length ? `<table class="stack-table"><thead><tr><th>المستفيد</th><th>السياسة</th><th>المصدر</th><th>الأساس</th><th>العمولة</th><th>الحالة</th></tr></thead><tbody>
+                ${t.transactions.map((x) => `<tr><td data-label="المستفيد">${esc(x.user_name)}</td><td data-label="السياسة">${esc(x.policy_name)} <small>(إ${esc(x.detail.version)})</small></td>
+                    <td data-label="المصدر">${esc(x.detail.invoice || x.detail.order || x.detail.month || x.event_key)}${x.detail.share_percent && x.detail.share_percent !== 100 ? ` <small>حصة ${x.detail.share_percent}%</small>` : ''}${x.detail.missing && x.detail.missing.length ? `<br><small>تكلفة ناقصة: ${esc(x.detail.missing.join('، '))}</small>` : ''}</td>
+                    <td data-label="الأساس">${hrMoney(x.basis)}</td><td data-label="العمولة"><b>${hrMoney(x.amount)}</b>${x.note ? `<br><small>${esc(x.note)}</small>` : ''}</td>
+                    <td data-label="الحالة">${esc(x.status_label)}${x.is_reversal ? ' (عكس)' : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="status-text">لا معاملات لهذا الشهر — اضغط «احتساب الشهر» بعد اعتماد سياسة.</p>'}`;
+    } catch (err) { setStatus('hrStatusMsg', err.message, 'err'); }
+}
+
+async function hrIncAskVersion(defaults = {}) {
+    const basis = await hrPick('أساس الاحتساب:', hrInc.bases, '');
+    if (!basis) return null;
+    const body = { basis };
+    if (basis === 'fixed_per_job') { body.fixed = await askText('المبلغ لكل أمر تركيب (ر.ع):', ''); if (!body.fixed) return null; }
+    else {
+        body.rate_percent = await askText('النسبة % (اتركها فارغة لاستخدام الشرائح في الأسس الشهرية):', defaults.rate_percent ?? '');
+        if (body.rate_percent === null) return null;
+        if (basis.startsWith('monthly_')) {
+            body.threshold = await askText('الهدف الشهري (ر.ع، 0 = بلا هدف):', '0'); if (body.threshold === null) return null;
+            if (!body.rate_percent) {
+                const t = await askText('الشرائح فوق الهدف: «من:نسبة» مفصولة بفواصل، مثل 0:2, 1000:4', ''); if (!t) return null;
+                body.tiers = t.split(/[,،]/).map((x) => { const [from, percent] = x.split(':'); return { from: (from || '0').trim(), percent: Number(percent) }; });
+                body.tier_mode = await hrPick('طريقة الشرائح:', { marginal: 'هامشية (كل جزء بنسبته)', whole: 'على الإجمالي (نسبة الشريحة المبلوغة على الكل)' }, '1'); if (!body.tier_mode) return null;
+            }
+        }
+    }
+    const who = await askText(`على من تنطبق؟ أرقام الحسابات مفصولة بفواصل:\n${hrInc.users.map((u, i) => `${i + 1}) ${u.display_name}`).join('\n')}\nأو اكتب دوراً: staff / marketer / technician`, '');
+    if (!who) return null;
+    body.user_ids = who.split(/[,،\s]+/).map((n) => (hrInc.users[Number(n) - 1] || {}).id).filter(Boolean);
+    body.roles = who.split(/[,،\s]+/).filter((r) => ['staff', 'marketer', 'technician'].includes(r));
+    if (!basis.startsWith('monthly_') && await askYes('توزيع العمولة على فريق (بنسب)؟', { okLabel: 'نعم، فريق' })) {
+        const s = await askText('التوزيع «رقم الحساب:النسبة» مفصولة بفواصل، مثل 1:60, 2:40 (المجموع 100):', '');
+        if (!s) return null;
+        body.split = s.split(/[,،]/).map((x) => { const [n, p] = x.split(':'); return { user_id: (hrInc.users[Number(n) - 1] || {}).id, percent: Number(p) }; });
+    }
+    body.cap = await askText('سقف الفترة لكل شخص (ر.ع، اختياري):', ''); if (body.cap === null) return null;
+    body.effective_from = await askText('شهر بداية السريان (YYYY-MM):', $id('hrIncMonth').value); if (!body.effective_from) return null;
+    return body;
+}
+
+async function hrIncNewPolicy() {
+    const name = await askText('اسم السياسة:', '');
+    if (!name) return;
+    const kind = await hrPick('النوع:', hrInc.kinds, '1');
+    if (!kind) return;
+    const v = await hrIncAskVersion();
+    if (!v) return;
+    try { await api('POST', '/api/admin/hr/incentives/policies', { name, kind, ...v }); await loadHrIncentives(); } catch (err) { tell(err.message); }
+}
+
+async function hrIncNewVersion(policyId) {
+    const v = await hrIncAskVersion();
+    if (!v) return;
+    try { await api('POST', `/api/admin/hr/incentives/policies/${policyId}/versions`, v); await loadHrIncentives(); } catch (err) { tell(err.message); }
+}
+
+async function hrIncVersion(id, action) {
+    if (!await askYes(action === 'approve' ? 'اعتماد الإصدار؟ سيُحتسب به من شهر بدايته.' : 'إنهاء الإصدار؟ لا يُحتسب به بعد ذلك (ما احتُسب يبقى).')) return;
+    try { await api('POST', `/api/admin/hr/incentives/versions/${id}/${action}`); await loadHrIncentives(); } catch (err) { tell(err.message); }
+}
+
+async function hrIncImport() {
+    const effective_from = await askText('تسري المسودات المستوردة من شهر (YYYY-MM):', $id('hrIncMonth').value);
+    if (!effective_from) return;
+    try { const r = await api('POST', '/api/admin/hr/incentives/import', { effective_from }); tell(`أُنشئت ${r.made} سياسة كمسودة — تحتاج اعتماد مدير آخر.`); await loadHrIncentives(); } catch (err) { tell(err.message); }
+}
+
+async function hrIncCalculate() {
+    try {
+        const r = await api('POST', '/api/admin/hr/incentives/calculate', { month: $id('hrIncMonth').value });
+        const x = r.result;
+        tell(`الاحتساب: ${x.added} جديدة، ${x.updated} محدّثة، ${x.pending_cost} بانتظار التكلفة، ${x.reversals} عكس، ${x.voided} لاغية.`);
+        await loadHrIncentives();
+    } catch (err) { tell(err.message); }
+}
+
+async function hrIncApprove(ids) {
+    if (!await askYes(`اعتماد ${ids.length} معاملة عمولة؟`)) return;
+    try { await api('POST', '/api/admin/hr/incentives/transactions/approve', { ids }); await loadHrIncentives(); } catch (err) { tell(err.message); }
 }
