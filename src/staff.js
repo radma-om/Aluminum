@@ -322,6 +322,8 @@ function sectionsFor(method, path) {
         [/^\/hr\/me$/, 'any'],
         // Violations and investigations: their own, stricter section (the «hr» section alone does not open them)
         [/^\/hr\/(violations|violation-meta|deduction-rules)(\/|$)/, ['hr_violations']],
+        // Commission policies and their transactions: managers only (as «المكافآت والعمولات»)
+        [/^\/hr\/incentives(\/|$)/, 'manager'],
         [/^\/hr(\/|$)/, ['hr']],
         // Petty cash: each account its own book; the routes themselves keep the rest for managers
         [/^\/wallet(\/|$)/, 'any'],

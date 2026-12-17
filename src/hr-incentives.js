@@ -1,0 +1,458 @@
+/* =============================================================
+   الموارد البشرية — المرحلة 4 (3.78.0): محرك المكافآت والعمولات بسياسات وإصدارات.
+   الخطة: docs/hr/2026-12-17-hr-payroll-plan.md (القسم 4د). للمديرين فقط.
+   - A policy has dated versions (basis, rate or fixed amount, threshold / tiers, cap, who it applies to,
+     a team split). A version is written as a draft and approved by a manager other than its author; an
+     approved version is never edited — a new one is added. No rate is set by default.
+   - Calculating a month turns the business events into transactions, ONE per policy, event and
+     beneficiary (a unique index): running it again, or a new version, never pays an event twice, and a
+     new rate never touches what was counted before. Each transaction keeps a copy of the version, the
+     basis and the sources it was computed from.
+   - Bases, read from the existing data (src/bonuses.js and src/costs.js — not copied):
+       sales_net        an invoice once half of it is paid (as «المكافآت»): before VAT, without installation,
+                        delivery and services — to the quote's owner
+       gross_profit     the same invoice, its price before VAT less its recorded cost. A missing cost is never
+                        taken as zero: the transaction waits «بانتظار التكلفة»
+       collection       each payment received (before VAT) — to the invoice's owner; never more than the invoice
+       installation_fee each installation order completed — to its technician (as «المكافآت»)
+       fixed_per_job    a fixed amount per installation order completed
+       monthly_sales / monthly_installation   the month's total of the above per person, over a target, with
+                        tiers (marginal or on the whole) — what «المكافآت والعمولات» does today
+   - Status: pending_cost → calculated → approved (a manager other than the one who calculated) →
+     posted (to the payroll, phase 5) → paid. Before approval a figure follows its source; after it, a
+     change becomes a reversal transaction (approved again), never an edit or a deletion.
+   - A split (60:40…) is shared in whole baisa; the baisa left by rounding goes to the largest shares first
+     (then in the order written), so the shares always add up to the commission.
+   ============================================================= */
+const err = (status, message) => Object.assign(new Error(message), { status });
+const clip = (v, n) => String(v ?? '').trim().slice(0, n);
+const optText = (v, n) => (v === undefined || v === null || String(v).trim() === '' ? null : clip(v, n));
+const { toBz, omr } = require('./hr-finance');
+const bonuses = require('./bonuses');
+const accountKey = (id) => (id === null || id === undefined ? 'owner' : `u:${Number(id)}`);
+const parse = (s, f) => { try { return JSON.parse(s) ?? f; } catch { return f; } };
+const isMonth = (m) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(m || ''));
+const toBzNum = (n) => Math.round(Number(n || 0) * 1000);
+
+const KINDS = { sales: 'عمولة مبيعات', collection: 'عمولة تحصيل', installation: 'مكافأة تركيب', maintenance: 'مكافأة صيانة', production: 'مكافأة إنتاج', performance: 'مكافأة أداء', exceptional: 'مكافأة استثنائية' };
+const BASES = {
+    sales_net: 'صافي المبيعات المؤهلة (قبل الضريبة، بدون التركيب والتوصيل والخدمات) — لكل فاتورة',
+    gross_profit: 'الربح الإجمالي للفاتورة (السعر قبل الضريبة − التكلفة المسجلة)',
+    collection: 'المبلغ المحصل فعلاً (قبل الضريبة) — لكل دفعة',
+    installation_fee: 'مبلغ التركيب لكل أمر تركيب مكتمل',
+    fixed_per_job: 'مبلغ ثابت لكل أمر تركيب مكتمل',
+    monthly_sales: 'مجموع مبيعات الشهر فوق الهدف (بالشرائح)',
+    monthly_installation: 'مجموع مبالغ التركيب في الشهر (بالشرائح)'
+};
+const STATES = { pending_cost: 'بانتظار التكلفة', calculated: 'محسوبة — بانتظار الاعتماد', approved: 'معتمدة', posted: 'مُرحّلة للمسير', paid: 'مدفوعة', void: 'لاغية' };
+
+function tx(db, fn) {
+    db.exec('BEGIN IMMEDIATE');
+    try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+
+function ensureTables(db) {
+    require('./hr').ensureTables(db);
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS hr_incentive_policies (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            name        TEXT NOT NULL,
+            kind        TEXT NOT NULL,
+            source      TEXT,
+            notes       TEXT,
+            created_by  TEXT, created_by_id INTEGER,
+            created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS hr_incentive_source ON hr_incentive_policies(source) WHERE source IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS hr_incentive_versions (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            policy_id       INTEGER NOT NULL REFERENCES hr_incentive_policies(id),
+            version         INTEGER NOT NULL,
+            basis           TEXT NOT NULL,
+            rate_percent    REAL,
+            fixed_bz        INTEGER,
+            threshold_bz    INTEGER NOT NULL DEFAULT 0,
+            tiers_json      TEXT,
+            tier_mode       TEXT NOT NULL DEFAULT 'marginal',
+            cap_bz          INTEGER,
+            scope_json      TEXT NOT NULL DEFAULT '{}',
+            split_json      TEXT,
+            effective_from  TEXT NOT NULL,
+            effective_to    TEXT,
+            status          TEXT NOT NULL DEFAULT 'draft',
+            created_by      TEXT, created_by_id INTEGER,
+            approved_by     TEXT, approved_at TEXT,
+            created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE (policy_id, version)
+        );
+        CREATE TABLE IF NOT EXISTS hr_incentive_txns (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            policy_id       INTEGER NOT NULL REFERENCES hr_incentive_policies(id),
+            version_id      INTEGER NOT NULL REFERENCES hr_incentive_versions(id),
+            event_key       TEXT NOT NULL,
+            period          TEXT NOT NULL,
+            user_id         INTEGER,
+            is_reversal     INTEGER NOT NULL DEFAULT 0,
+            reversal_of     INTEGER REFERENCES hr_incentive_txns(id),
+            basis_bz        INTEGER NOT NULL DEFAULT 0,
+            amount_bz       INTEGER NOT NULL DEFAULT 0,
+            status          TEXT NOT NULL,
+            detail_json     TEXT NOT NULL DEFAULT '{}',
+            note            TEXT,
+            calculated_by   TEXT, calculated_by_id INTEGER,
+            approved_by     TEXT, approved_at TEXT,
+            created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        -- One transaction per policy, event and beneficiary (and one reversal of it): never counted twice
+        CREATE UNIQUE INDEX IF NOT EXISTS hr_incentive_once ON hr_incentive_txns(policy_id, event_key, IFNULL(user_id, 0), is_reversal);
+    `);
+}
+
+/* ------------------------------ Policies and versions ------------------------------ */
+
+function cleanVersion(db, input) {
+    if (!BASES[input.basis]) throw err(400, 'اختر أساس الاحتساب');
+    const monthly = input.basis.startsWith('monthly_');
+    const rate = input.rate_percent === undefined || input.rate_percent === null || input.rate_percent === '' ? null : Number(input.rate_percent);
+    if (rate !== null && !(rate >= 0 && rate <= 100)) throw err(400, 'النسبة من 0 إلى 100');
+    const fixed = input.fixed === undefined || input.fixed === null || input.fixed === '' ? null : toBz(input.fixed, 'المبلغ الثابت');
+    if (input.basis === 'fixed_per_job' ? !fixed : rate === null && !(Array.isArray(input.tiers) && input.tiers.length)) throw err(400, input.basis === 'fixed_per_job' ? 'اكتب المبلغ الثابت' : 'اكتب النسبة (أو الشرائح)');
+    const tiers = Array.isArray(input.tiers) && input.tiers.length ? input.tiers.map((t) => {
+        const pct = Number(t.percent);
+        if (!(pct >= 0 && pct <= 100)) throw err(400, 'نسبة الشريحة من 0 إلى 100');
+        return { from_bz: toBz(t.from ?? 0, 'بداية الشريحة', { allowZero: true }), percent: pct };
+    }).sort((a, b) => a.from_bz - b.from_bz) : null;
+    if (tiers && !monthly) throw err(400, 'الشرائح للأسس الشهرية فقط');
+    if (tiers && tiers[0].from_bz !== 0) throw err(400, 'أول شريحة تبدأ من 0 (فوق الهدف)');
+    if (!['marginal', 'whole'].includes(input.tier_mode || 'marginal')) throw err(400, 'طريقة الشرائح: هامشية أو على الإجمالي');
+    const scope = { user_ids: Array.isArray(input.user_ids) ? [...new Set(input.user_ids.map(Number).filter(Boolean))] : [], roles: Array.isArray(input.roles) ? input.roles.filter((r) => ['staff', 'marketer', 'technician', 'manager'].includes(r)) : [] };
+    for (const u of scope.user_ids) if (!db.prepare('SELECT 1 FROM staff_users WHERE id = ?').get(u)) throw err(400, 'حساب غير موجود في النطاق');
+    if (!scope.user_ids.length && !scope.roles.length) throw err(400, 'حدد على من تنطبق السياسة (موظفون أو أدوار)');
+    let split = null;
+    if (Array.isArray(input.split) && input.split.length) {
+        if (monthly) throw err(400, 'التوزيع على فريق للأسس لكل حدث فقط');
+        split = input.split.map((s) => ({ user_id: Number(s.user_id), percent: Number(s.percent) }));
+        if (split.some((s) => !db.prepare('SELECT 1 FROM staff_users WHERE id = ?').get(s.user_id) || !(s.percent > 0))) throw err(400, 'توزيع الفريق: حساب ونسبة أكبر من صفر لكل فرد');
+        if (Math.abs(split.reduce((s, x) => s + x.percent, 0) - 100) > 0.001) throw err(400, 'مجموع نسب التوزيع يجب أن يكون 100%');
+    }
+    const from = String(input.effective_from || '');
+    if (!isMonth(from)) throw err(400, 'شهر بداية السريان بصيغة YYYY-MM');
+    const to = input.effective_to ? String(input.effective_to) : null;
+    if (to && (!isMonth(to) || to < from)) throw err(400, 'شهر نهاية السريان غير صالح');
+    return {
+        basis: input.basis, rate_percent: rate, fixed_bz: fixed, threshold_bz: input.threshold ? toBz(input.threshold, 'الهدف / الحد الأدنى', { allowZero: true }) : 0,
+        tiers_json: tiers ? JSON.stringify(tiers) : null, tier_mode: input.tier_mode || 'marginal',
+        cap_bz: input.cap ? toBz(input.cap, 'السقف') : null, scope_json: JSON.stringify(scope), split_json: split ? JSON.stringify(split) : null,
+        effective_from: from, effective_to: to
+    };
+}
+
+function createPolicy(db, input, actor, { source = null } = {}) {
+    ensureTables(db);
+    if (!actor.manager) throw err(403, 'سياسات العمولات للإدارة');
+    const name = optText(input.name, 120);
+    if (!name) throw err(400, 'اكتب اسم السياسة');
+    if (!KINDS[input.kind]) throw err(400, 'اختر نوع السياسة');
+    return tx(db, () => {
+        const v = cleanVersion(db, input);
+        const id = Number(db.prepare('INSERT INTO hr_incentive_policies (name, kind, source, notes, created_by, created_by_id) VALUES (?, ?, ?, ?, ?, ?)')
+            .run(name, input.kind, source, optText(input.notes, 1000), actor.name, actor.id ?? null).lastInsertRowid);
+        addVersionRow(db, id, 1, v, actor);
+        return id;
+    });
+}
+
+function addVersionRow(db, policyId, version, v, actor) {
+    const cols = Object.keys(v);
+    db.prepare(`INSERT INTO hr_incentive_versions (policy_id, version, ${cols.join(', ')}, created_by, created_by_id) VALUES (?, ?, ${cols.map(() => '?').join(', ')}, ?, ?)`)
+        .run(policyId, version, ...cols.map((c) => v[c]), actor.name, actor.id ?? null);
+}
+
+function addVersion(db, policyId, input, actor) {
+    ensureTables(db);
+    if (!actor.manager) throw err(403, 'سياسات العمولات للإدارة');
+    return tx(db, () => {
+        if (!db.prepare('SELECT 1 FROM hr_incentive_policies WHERE id = ?').get(Number(policyId))) throw err(404, 'السياسة غير موجودة');
+        const v = cleanVersion(db, input);
+        const last = db.prepare('SELECT MAX(version) AS v FROM hr_incentive_versions WHERE policy_id = ?').get(Number(policyId)).v || 0;
+        addVersionRow(db, Number(policyId), last + 1, v, actor);
+        return Number(policyId);
+    });
+}
+
+const overlaps = (a, b) => a.effective_from <= (b.effective_to || '9999-12') && b.effective_from <= (a.effective_to || '9999-12');
+
+function versionAction(db, versionId, action, actor) {
+    ensureTables(db);
+    if (!actor.manager) throw err(403, 'سياسات العمولات للإدارة');
+    return tx(db, () => {
+        const v = db.prepare('SELECT * FROM hr_incentive_versions WHERE id = ?').get(Number(versionId));
+        if (!v) throw err(404, 'الإصدار غير موجود');
+        if (action === 'approve') {
+            if (v.status !== 'draft') throw err(400, 'الإصدار ليس مسودة');
+            if (accountKey(v.created_by_id) === accountKey(actor.id)) throw err(403, 'يعتمد الإصدار مدير غير الذي كتبه');
+            // An earlier approved version open-ended: it ends the month before this one starts
+            for (const o of db.prepare("SELECT * FROM hr_incentive_versions WHERE policy_id = ? AND status = 'approved' AND id != ?").all(v.policy_id, v.id)) {
+                if (!overlaps(o, v)) continue;
+                if (o.effective_from < v.effective_from && !o.effective_to) {
+                    const [y, m] = v.effective_from.split('-').map(Number);
+                    db.prepare('UPDATE hr_incentive_versions SET effective_to = ? WHERE id = ?').run(new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7), o.id);
+                } else throw err(400, `يتداخل مع الإصدار ${o.version} المعتمد`);
+            }
+            db.prepare("UPDATE hr_incentive_versions SET status = 'approved', approved_by = ?, approved_at = datetime('now') WHERE id = ?").run(actor.name, v.id);
+        } else if (action === 'retire') {
+            db.prepare("UPDATE hr_incentive_versions SET status = 'retired' WHERE id = ?").run(v.id);
+        } else throw err(400, 'إجراء غير معروف');
+        return v.policy_id;
+    });
+}
+
+function policies(db) {
+    ensureTables(db);
+    const users = new Map(db.prepare('SELECT id, display_name FROM staff_users').all().map((u) => [u.id, u.display_name]));
+    return db.prepare('SELECT * FROM hr_incentive_policies ORDER BY id DESC').all().map((p) => ({
+        ...p, kind_label: KINDS[p.kind],
+        versions: db.prepare('SELECT * FROM hr_incentive_versions WHERE policy_id = ? ORDER BY version DESC').all(p.id).map((v) => {
+            const scope = parse(v.scope_json, {});
+            return { ...v, basis_label: BASES[v.basis], fixed: v.fixed_bz == null ? null : omr(v.fixed_bz), threshold: omr(v.threshold_bz), cap: v.cap_bz == null ? null : omr(v.cap_bz),
+                tiers: parse(v.tiers_json, null), scope, scope_names: (scope.user_ids || []).map((id) => users.get(id) || `#${id}`), split: parse(v.split_json, null) };
+        })
+    }));
+}
+
+/* The plans already set in «المكافآت والعمولات» (target and % per account) become draft policies — never active by themselves */
+function importPlans(db, actor, month) {
+    ensureTables(db);
+    if (!actor.manager) throw err(403, 'سياسات العمولات للإدارة');
+    if (!isMonth(month)) throw err(400, 'شهر بداية السريان بصيغة YYYY-MM');
+    let made = 0;
+    for (const u of db.prepare('SELECT id, display_name, role, bonus_target, bonus_percent FROM staff_users WHERE bonus_percent > 0').all()) {
+        const source = `bonuses:user:${u.id}`;
+        if (db.prepare('SELECT 1 FROM hr_incentive_policies WHERE source = ?').get(source)) continue;
+        const tech = u.role === 'technician';
+        createPolicy(db, {
+            name: `${tech ? 'مكافأة التركيب' : 'عمولة المبيعات'} الشهرية — ${u.display_name} (منقولة من «المكافآت والعمولات»)`, kind: tech ? 'installation' : 'sales',
+            basis: tech ? 'monthly_installation' : 'monthly_sales', rate_percent: u.bonus_percent, threshold: tech ? 0 : String(Number(u.bonus_target || 0).toFixed(3)),
+            user_ids: [u.id], effective_from: month, notes: 'نُقلت كما هي: تحتاج اعتماد مدير قبل أن تُحتسب'
+        }, actor, { source });
+        made++;
+    }
+    return made;
+}
+
+/* ------------------------------ Calculation ------------------------------ */
+
+/* The beneficiaries of an amount: the event's own person, or the team split (whole baisa; the rounding baisa
+   to the largest shares first, then in the order written — the shares always add up to the amount) */
+function distribute(amountBz, split, ownUserId) {
+    if (!split) return ownUserId ? [{ user_id: ownUserId, amount_bz: amountBz, share: 100 }] : [];
+    const raw = split.map((s, i) => ({ ...s, i, exact: amountBz * s.percent / 100 }));
+    raw.forEach((r) => { r.amount_bz = Math.floor(r.exact); r.rest = r.exact - r.amount_bz; });
+    let left = amountBz - raw.reduce((s, r) => s + r.amount_bz, 0);
+    for (const r of [...raw].sort((a, b) => b.rest - a.rest || b.percent - a.percent || a.i - b.i)) { if (left <= 0) break; r.amount_bz += 1; left -= 1; }
+    return raw.map((r) => ({ user_id: r.user_id, amount_bz: r.amount_bz, share: r.percent }));
+}
+
+/* The commission on a month's total over the target: tiers marginal (each slice at its own %) or whole (the % of the
+   tier reached on all of it) */
+function tiered(baseBz, v) {
+    const over = Math.max(0, baseBz - v.threshold_bz);
+    const tiers = parse(v.tiers_json, null);
+    if (!tiers) return Math.round(over * (v.rate_percent || 0) / 100);
+    if (v.tier_mode === 'whole') {
+        const t = [...tiers].reverse().find((x) => over >= x.from_bz) || tiers[0];
+        return Math.round(over * t.percent / 100);
+    }
+    let total = 0;
+    tiers.forEach((t, i) => {
+        const end = i + 1 < tiers.length ? tiers[i + 1].from_bz : Infinity;
+        if (over > t.from_bz) total += (Math.min(over, end) - t.from_bz) * t.percent / 100;
+    });
+    return Math.round(total);
+}
+
+const userByName = (db) => {
+    const m = new Map();
+    for (const u of db.prepare('SELECT id, display_name FROM staff_users').all()) if (!m.has(u.display_name)) m.set(u.display_name, u.id);
+    return m;
+};
+
+/* The business events of a month for a basis: [{ key, user_id, basis_bz, detail, pending_cost? }] */
+function eventsFor(db, basis, month, settings, cache) {
+    const names = cache.names || (cache.names = userByName(db));
+    const sales = () => {
+        if (cache.sales) return cache.sales;
+        const all = cache.all || (cache.all = bonuses.invoicesWithPayments(db));
+        const done = new Map();
+        cache.sales = all.filter((i) => i.qualified_on && i.qualified_on.slice(0, 7) === month).map((i) => {
+            const inv = bonuses.withBase(db, i, done);
+            const row = db.prepare('SELECT details_json FROM invoices WHERE id = ?').get(i.id);
+            const d = parse(row && row.details_json, {}) || {};
+            return { ...inv, owner_id: d.created_by_id != null ? Number(d.created_by_id) : names.get(inv.owner) ?? null };
+        });
+        return cache.sales;
+    };
+    if (basis === 'sales_net') return sales().map((i) => ({ key: `inv:${i.id}`, user_id: i.owner_id, basis_bz: toBzNum(i.base), detail: { invoice: i.number, customer: i.customer_name, qualified_on: i.qualified_on } }));
+    if (basis === 'gross_profit') {
+        return sales().map((i) => {
+            const inv = require('./invoices').get(db, i.id);
+            const c = require('./costs').recordCost(db, inv, settings);
+            const detail = { invoice: i.number, customer: i.customer_name, subtotal: inv.subtotal, cost: c.cost, missing: c.missing };
+            // A cost not recorded is never zero: the commission waits until it is
+            if (c.missing.length) return { key: `inv:${i.id}`, user_id: i.owner_id, basis_bz: 0, detail, pending_cost: true };
+            return { key: `inv:${i.id}`, user_id: i.owner_id, basis_bz: Math.max(0, toBzNum(inv.subtotal) - toBzNum(c.cost)), detail };
+        });
+    }
+    if (basis === 'collection') {
+        return db.prepare(`SELECT p.id, p.amount, p.paid_on, i.id AS invoice_id, i.number, i.vat_percent, i.details_json, i.created_by FROM payments p JOIN invoices i ON i.id = p.invoice_id
+            WHERE i.status = 'issued' AND substr(p.paid_on, 1, 7) = ?`).all(month).map((p) => {
+            const d = parse(p.details_json, {}) || {};
+            const owner = d.created_by_id != null ? Number(d.created_by_id) : names.get(d.created_by || p.created_by) ?? null;
+            const before = Math.round(toBzNum(p.amount) * 100 / (100 + (Number(p.vat_percent) || 0)));
+            return { key: `pay:${p.id}`, user_id: owner, basis_bz: before, detail: { invoice: p.number, paid_on: p.paid_on, amount: Number(p.amount) } };
+        });
+    }
+    if (basis === 'installation_fee' || basis === 'fixed_per_job') {
+        const orders = cache.orders || (cache.orders = bonuses.installationsOf(db, month));
+        // An order counted before, or on a cancelled invoice, earns nothing
+        return orders.filter((o) => (basis === 'installation_fee' ? o.fee > 0 : !/ملغاة|احتُسب/.test(o.note || '')))
+            .map((o) => ({ key: `wo:${o.id}`, user_id: o.technician_id, basis_bz: toBzNum(o.fee), detail: { order: o.number, customer: o.customer_name, date: o.date } }));
+    }
+    if (basis === 'monthly_sales' || basis === 'monthly_installation') {
+        const s = cache.statement || (cache.statement = bonuses.compute(db, month));
+        return s.people.filter((p) => p.kind === (basis === 'monthly_sales' ? 'sales' : 'technician'))
+            .map((p) => ({ key: `month:${month}`, user_id: p.user_id, basis_bz: toBzNum(p.base), detail: { month, count: p.count } }));
+    }
+    return [];
+}
+
+function inScope(db, v, userId) {
+    if (!userId) return false;
+    const scope = parse(v.scope_json, {});
+    if ((scope.user_ids || []).includes(userId)) return true;
+    const u = db.prepare('SELECT role FROM staff_users WHERE id = ?').get(userId);
+    return Boolean(u && (scope.roles || []).includes(u.role));
+}
+
+/* Turn the month's events into transactions — safe to run again: it never adds an event twice */
+function calculate(db, month, actor, { settings = require('./db').getSettings(db) } = {}) {
+    ensureTables(db);
+    if (!actor.manager) throw err(403, 'احتساب العمولات للإدارة');
+    if (!isMonth(month)) throw err(400, 'الشهر بصيغة YYYY-MM');
+    const out = { added: 0, updated: 0, pending_cost: 0, reversals: 0, voided: 0 };
+    const cache = {};
+    return tx(db, () => {
+        const versions = db.prepare(`SELECT v.*, p.name FROM hr_incentive_versions v JOIN hr_incentive_policies p ON p.id = v.policy_id
+            WHERE v.status = 'approved' AND v.effective_from <= ? AND (v.effective_to IS NULL OR v.effective_to >= ?)`).all(month, month);
+        const seen = new Set();
+        for (const v of versions) {
+            const split = parse(v.split_json, null);
+            const events = eventsFor(db, v.basis, month, settings, cache);
+            for (const ev of events) {
+                // Who earns it: the event's person when in scope; a team split takes the event when its person is in scope
+                if (!inScope(db, v, ev.user_id)) continue;
+                const amount = v.basis === 'fixed_per_job' ? v.fixed_bz : v.basis.startsWith('monthly_') ? tiered(ev.basis_bz, v) : Math.round(ev.basis_bz * (v.rate_percent || 0) / 100);
+                for (const share of distribute(ev.pending_cost ? 0 : amount, split, ev.user_id)) {
+                    let amt = share.amount_bz;
+                    let note = null;
+                    // The cap of the period, per person and policy
+                    if (v.cap_bz != null && !ev.pending_cost) {
+                        const so_far = db.prepare(`SELECT IFNULL(SUM(amount_bz), 0) AS s FROM hr_incentive_txns WHERE policy_id = ? AND period = ? AND IFNULL(user_id, 0) = ? AND status NOT IN ('void')
+                            AND event_key != ?`).get(v.policy_id, month, share.user_id, ev.key).s;
+                        if (so_far + amt > v.cap_bz) { amt = Math.max(0, v.cap_bz - so_far); note = `السقف ${(v.cap_bz / 1000).toFixed(3)} ر.ع`; }
+                    }
+                    const status = ev.pending_cost ? 'pending_cost' : 'calculated';
+                    const detail = JSON.stringify({ ...ev.detail, policy: v.name, version: v.version, basis: v.basis, rate_percent: v.rate_percent, fixed_bz: v.fixed_bz,
+                        threshold_bz: v.threshold_bz, tiers: parse(v.tiers_json, null), tier_mode: v.tier_mode, share_percent: share.share, event_amount_bz: amount });
+                    seen.add(`${v.policy_id}|${ev.key}|${share.user_id}`);
+                    const had = db.prepare('SELECT * FROM hr_incentive_txns WHERE policy_id = ? AND event_key = ? AND IFNULL(user_id, 0) = ? AND is_reversal = 0').get(v.policy_id, ev.key, share.user_id || 0);
+                    if (!had) {
+                        db.prepare(`INSERT INTO hr_incentive_txns (policy_id, version_id, event_key, period, user_id, basis_bz, amount_bz, status, detail_json, note, calculated_by, calculated_by_id)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(v.policy_id, v.id, ev.key, month, share.user_id, ev.basis_bz, amt, status, detail, note, actor.name, actor.id ?? null);
+                        out.added++;
+                        if (status === 'pending_cost') out.pending_cost++;
+                    } else if (['calculated', 'pending_cost'].includes(had.status) && had.version_id === v.id && (had.amount_bz !== amt || had.status !== status || had.basis_bz !== ev.basis_bz)) {
+                        // Not approved yet: it follows its source (a cost recorded, a figure corrected)
+                        db.prepare("UPDATE hr_incentive_txns SET basis_bz = ?, amount_bz = ?, status = ?, detail_json = ?, note = ?, updated_at = datetime('now') WHERE id = ?")
+                            .run(ev.basis_bz, amt, status, detail, note, had.id);
+                        out.updated++;
+                    }
+                }
+            }
+        }
+        // Transactions of this month whose event is gone (an invoice cancelled, a payment deleted, an order reopened)
+        // Checked against the events of the basis it was counted on, whatever version is in force now
+        const present = new Map();
+        const eventsOf = (basis) => {
+            if (!present.has(basis)) present.set(basis, new Set(eventsFor(db, basis, month, settings, cache).map((e) => e.key)));
+            return present.get(basis);
+        };
+        for (const t of db.prepare("SELECT * FROM hr_incentive_txns WHERE period = ? AND is_reversal = 0 AND status != 'void'").all(month)) {
+            if (seen.has(`${t.policy_id}|${t.event_key}|${t.user_id}`)) continue;
+            const v = db.prepare('SELECT basis FROM hr_incentive_versions WHERE id = ?').get(t.version_id);
+            if (!v || eventsOf(v.basis).has(t.event_key)) continue;
+            if (['calculated', 'pending_cost'].includes(t.status)) {
+                db.prepare("UPDATE hr_incentive_txns SET status = 'void', note = 'زال سببها قبل الاعتماد', updated_at = datetime('now') WHERE id = ?").run(t.id);
+                out.voided++;
+            } else if (!db.prepare('SELECT 1 FROM hr_incentive_txns WHERE reversal_of = ?').get(t.id)) {
+                // Approved already: a reversal, approved again — never an edit
+                db.prepare(`INSERT INTO hr_incentive_txns (policy_id, version_id, event_key, period, user_id, is_reversal, reversal_of, basis_bz, amount_bz, status, detail_json, note, calculated_by, calculated_by_id)
+                    VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, 'calculated', ?, ?, ?, ?)`).run(t.policy_id, t.version_id, t.event_key, month, t.user_id, t.id, -t.basis_bz, -t.amount_bz, t.detail_json,
+                    'عكس: زال سبب العمولة بعد اعتمادها (فاتورة ملغاة أو دفعة محذوفة)', actor.name, actor.id ?? null);
+                out.reversals++;
+            }
+        }
+        return out;
+    });
+}
+
+function txnView(t, names) {
+    const d = parse(t.detail_json, {});
+    return { ...t, amount: omr(t.amount_bz), basis: omr(t.basis_bz), status_label: STATES[t.status] || t.status, user_name: names.get(t.user_id) || '—', detail: d };
+}
+
+function transactions(db, { period = '', status = '', userId = null } = {}) {
+    ensureTables(db);
+    const names = new Map(db.prepare('SELECT id, display_name FROM staff_users').all().map((u) => [u.id, u.display_name]));
+    const where = [];
+    const args = [];
+    if (period) { where.push('t.period = ?'); args.push(String(period)); }
+    if (status) { where.push('t.status = ?'); args.push(String(status)); }
+    if (userId) { where.push('t.user_id = ?'); args.push(Number(userId)); }
+    return db.prepare(`SELECT t.*, p.name AS policy_name FROM hr_incentive_txns t JOIN hr_incentive_policies p ON p.id = t.policy_id
+        ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY t.period DESC, t.id DESC LIMIT 1000`).all(...args).map((t) => txnView(t, names));
+}
+
+/* Approve (a manager other than the one who calculated), one by one or a month's at once */
+function approveTxns(db, ids, actor) {
+    ensureTables(db);
+    if (!actor.manager) throw err(403, 'الاعتماد للإدارة');
+    return tx(db, () => {
+        let n = 0;
+        for (const id of ids) {
+            const t = db.prepare('SELECT * FROM hr_incentive_txns WHERE id = ?').get(Number(id));
+            if (!t) throw err(404, 'المعاملة غير موجودة');
+            if (t.status === 'pending_cost') throw err(400, 'معاملة بانتظار التكلفة — سجّل التكلفة ثم أعد الاحتساب');
+            if (t.status !== 'calculated') continue;
+            if (accountKey(t.calculated_by_id) === accountKey(actor.id)) throw err(403, 'يعتمد العمولة مدير غير الذي احتسبها');
+            db.prepare("UPDATE hr_incentive_txns SET status = 'approved', approved_by = ?, approved_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(actor.name, t.id);
+            n++;
+        }
+        return n;
+    });
+}
+
+function summary(db, period) {
+    ensureTables(db);
+    const one = (sql, ...a) => db.prepare(sql).get(...a).n;
+    return {
+        policies: one('SELECT COUNT(*) AS n FROM hr_incentive_policies'),
+        versions_draft: one("SELECT COUNT(*) AS n FROM hr_incentive_versions WHERE status = 'draft'"),
+        to_approve: one("SELECT COUNT(*) AS n FROM hr_incentive_txns WHERE status = 'calculated' AND period = ?", period),
+        pending_cost: one("SELECT COUNT(*) AS n FROM hr_incentive_txns WHERE status = 'pending_cost' AND period = ?", period),
+        approved_bz: one("SELECT IFNULL(SUM(amount_bz), 0) AS n FROM hr_incentive_txns WHERE status IN ('approved', 'posted', 'paid') AND period = ?", period)
+    };
+}
+
+module.exports = { KINDS, BASES, STATES, ensureTables, createPolicy, addVersion, versionAction, policies, importPlans, distribute, tiered, calculate, transactions, approveTxns, summary };

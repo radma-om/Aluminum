@@ -329,4 +329,4 @@ function mine(db, user, month = thisMonth()) {
         previous: before ? { month: addMonths(month, -1), name: monthName(addMonths(month, -1)), commission: before.commission, progress: before.progress ?? null } : null };
 }
 
-module.exports = { PAID_SHARE, dropUnfinished, statement, approve, unapprove, setPlan, mine, compute, history, closeEndedMonth, period, share, isInstallation, isDelivery, thisMonth, addMonths };
+module.exports = { invoicesWithPayments, withBase, installationsOf, PAID_SHARE, dropUnfinished, statement, approve, unapprove, setPlan, mine, compute, history, closeEndedMonth, period, share, isInstallation, isDelivery, thisMonth, addMonths };
