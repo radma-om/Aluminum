@@ -16,7 +16,7 @@ const BOSS = { id: null, name: 'المدير العام', manager: true };
 const OTHER = { id: 999, name: 'مدير ثانٍ', manager: true };
 const month = new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 7);
 
-async function start(t) {
+async function start(t, { cutover = true } = {}) {
     const db = openDatabase(':memory:');
     const server = http.createServer(createApp(db));
     await new Promise((r) => server.listen(0, r));
@@ -26,6 +26,8 @@ async function start(t) {
         const res = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body ? JSON.stringify(body) : undefined });
         return { status: res.status, body: await res.json().catch(() => null) };
     };
+    // 3.82.1 (HR-F07): the policies are calculated only from a cutover month approved by two managers
+    if (cutover) { inc.proposeCutover(db, '2020-01', BOSS); inc.approveCutover(db, OTHER); }
     const salem = staff.create(db, { username: 'salem', display_name: 'سالم', password: 'pass-12345', permissions: ['quotes'] });
     const huda = staff.create(db, { username: 'huda', display_name: 'هدى', password: 'pass-12345', permissions: ['quotes'] });
     // A product bought at 1,300.000, sold here at 2,000.000 before VAT
@@ -88,7 +90,7 @@ test('the task\'s example: 100.000 on sales, 35.000 on profit, 21.000 + 14.000 s
     assert.equal(profit[0].basis, 700);
     // Again: nothing new
     r = await call('POST', '/api/admin/hr/incentives/calculate', { month });
-    assert.deepEqual(r.body.result, { added: 0, updated: 0, pending_cost: 0, reversals: 0, voided: 0 });
+    assert.deepEqual(r.body.result, { added: 0, updated: 0, pending_cost: 0, reversals: 0, voided: 0, conflicts: 0 });
     assert.equal(r.body.transactions.length, 3);
 });
 
@@ -144,7 +146,8 @@ test('a missing cost is never zero: the profit commission waits, then follows th
 });
 
 test('importing the current plans makes drafts only; a cap; managers only', async (t) => {
-    const { db, call, salem } = await start(t);
+    // Before the cutover: the legacy screen still sets the plan
+    const { db, call, salem } = await start(t, { cutover: false });
     require('../src/bonuses').setPlan(db, salem.id, { target: 7000, percent: 2.5 });
     staff.create(db, { username: 'clerk', display_name: 'موظفة', password: 'pass-12345', permissions: ['hr', 'hr_violations'] });
     const clerk = (await call('POST', '/api/auth/login', { username: 'clerk', password: 'pass-12345' }, '')).body.token;

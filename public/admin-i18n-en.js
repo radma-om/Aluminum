@@ -1268,7 +1268,7 @@ window.I18N_EN = {
     "احتساب الشهر": "Calculate the month",
     "سياسة جديدة": "New policy",
     "الرواتب": "Payroll",
-    "هيكل راتب معتمد لكل موظف، ثم مسير شهري يجمع الثابت والعمولات المعتمدة والأقساط والاستقطاعات المأذونة. يعتمد المسير مدير غير الذي احتسبه ويُقفل بعدها؛ والسلف والاستقطاعات لا تُسدَّد إلا عند دفع الصافي. ملف البنك CSV عادي وليس صيغة WPS الرسمية.": "An approved salary structure for each employee, then a monthly run that gathers the fixed pay, approved commissions, instalments and authorized deductions. A manager other than the one who calculated it approves the run, which then locks; advances and deductions are settled only when the net is paid. The bank file is a plain CSV, not the official WPS format.",
+    "هيكل راتب معتمد لكل موظف، ثم مسير شهري يجمع الثابت والعمولات المعتمدة والأقساط والاستقطاعات المأذونة. يعتمد المسير مدير غير الذي احتسبه ويُقفل بعدها؛ والسلف والاستقطاعات لا تُسدَّد إلا عند دفع الصافي. ملف البنك دفعات CSV بالمتبقي لكل موظف تُطابق مع كشف البنك قبل تسجيل الدفع، وليس صيغة WPS الرسمية.": "An approved salary structure for each employee, then a monthly run that gathers the fixed pay, approved commissions, instalments and authorized deductions. A manager other than the one who calculated it approves the run, which then locks; advances and deductions are settled only when the net is paid. The bank file comes in CSV batches of each employee's remaining amount, reconciled with the bank statement before any payment is recorded; it is not the official WPS format.",
     "مسير جديد": "New run",
     "هياكل الرواتب": "Salary structures",
     "قواعد الحماية الاجتماعية": "Social protection rules",

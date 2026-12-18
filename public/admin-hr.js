@@ -787,6 +787,12 @@ async function loadHrIncentives() {
         $id('hrIncentives').innerHTML = `<div class="money-grid"><div><small>السياسات</small><strong>${s.policies}</strong></div><div><small>إصدارات بانتظار الاعتماد</small><strong>${s.versions_draft}</strong></div>
                 <div><small>معاملات بانتظار الاعتماد</small><strong>${s.to_approve}</strong></div><div><small>بانتظار التكلفة</small><strong>${s.pending_cost}</strong></div>
                 <div><small>المعتمد هذا الشهر</small><strong>${hrMoney(s.approved_bz / 1000)}</strong></div></div>
+            ${(() => { const c = hrInc.cutover; return `<div class="card" style="margin:8px 0;padding:10px"><b>مصدر العمولات:</b>
+                ${c && c.approved_at ? `السياسات من <b>${esc(c.month)}</b> — ما قبله في «المكافآت والعمولات» (اعتمده ${esc(c.proposed_by)} و${esc(c.approved_by)})`
+                : c ? `مقترح الانتقال من ${esc(c.month)} (${esc(c.proposed_by)}) — بانتظار مدير آخر ${(c.proposed_by_id ?? null) !== (ME.id ?? null) ? '<button class="link-btn" onclick="hrIncCutoverApprove()">اعتماد الانتقال</button>' : ''}`
+                : 'لم يُحدَّد شهر الانتقال — «المكافآت والعمولات» هي المصدر، والسياسات لا تُحتسب بعد. <button class="link-btn" onclick="hrIncCutover()">اقتراح شهر الانتقال</button>'}</div>`; })()}
+            ${hrInc.conflicts && hrInc.conflicts.length ? `<div class="card" style="margin:8px 0;padding:10px;border-inline-start:4px solid var(--danger,#c0392b)"><b>⛔ تعارض سياسات بنفس الأولوية (${hrInc.conflicts.length})</b> — لم يُحتسب شيء من المجموعة ولا تُعتمد عمولات الشهر حتى يُحدَّد: أنهِ إحدى السياسات، أو اجعلها «قابلة للجمع»، أو غيّر مجموعتها.
+                <ul class="status-text">${hrInc.conflicts.map((c) => `<li>${esc(c.event_key)} — ${esc((hrInc.users.find((u) => u.id === c.user_id) || {}).display_name || c.user_id || '')} — ${c.policies.map((id) => esc((p.policies.find((x) => x.id === id) || {}).name || id)).join(' ↔ ')}</li>`).join('')}</ul></div>` : ''}
             <h4>السياسات</h4>
             ${p.policies.length ? p.policies.map((x) => `<div class="card" style="margin:8px 0;padding:10px"><b>${esc(x.name)}</b> <small>(${esc(x.kind_label)})</small>
                 <button class="link-btn" onclick="hrIncNewVersion(${x.id})">إصدار جديد</button>
@@ -795,6 +801,8 @@ async function loadHrIncentives() {
                     ${v.threshold ? ` — الهدف ${hrMoney(v.threshold)}` : ''}${v.cap != null ? ` — السقف ${hrMoney(v.cap)}` : ''}
                     — من ${esc(v.effective_from)}${v.effective_to ? ` إلى ${esc(v.effective_to)}` : ''} — ${esc([...v.scope_names, ...(v.scope.roles || []).map((r) => ({ staff: 'كل الموظفين', marketer: 'كل المسوقين', technician: 'كل الفنيين', manager: 'كل المديرين' })[r] || r)].join('، '))}
                     ${v.split ? ` — توزيع: ${v.split.map((s) => `${s.percent}%`).join(' / ')}` : ''}
+                    — مجموعة: ${esc(v.conflict_group || 'افتراضية (النوع والأساس)')}${v.stackable ? ' — <b>قابلة للجمع</b>' : ' — حصرية'}
+                    ${v.overlaps && v.overlaps.length ? `<br><small>⚠️ تتداخل مع: ${v.overlaps.map((o) => `${esc(o.name)} (إ${o.version}${o.stackable ? '، قابلة للجمع' : ''})`).join('، ')} — يُحتسب الأخص (المحدد بالاسم قبل الدور)، والتساوي تعارض</small>` : ''}
                     ${v.status === 'draft' && !mine(v.created_by_id) ? `<button class="link-btn" onclick="hrIncVersion(${v.id}, 'approve')">اعتماد</button>` : ''}
                     ${v.status !== 'retired' ? `<button class="link-btn" onclick="hrIncVersion(${v.id}, 'retire')">إنهاء</button>` : ''}</li>`).join('')}</ul></div>`).join('')
                 : '<p class="status-text">لا توجد سياسات. أنشئ سياسة، أو استورد الخطط الحالية من «المكافآت والعمولات» (تُنشأ مسودات).</p>'}
@@ -835,6 +843,9 @@ async function hrIncAskVersion(defaults = {}) {
         body.split = s.split(/[,،]/).map((x) => { const [n, p] = x.split(':'); return { user_id: (hrInc.users[Number(n) - 1] || {}).id, percent: Number(p) }; });
     }
     body.cap = await askText('سقف الفترة لكل شخص (ر.ع، اختياري):', ''); if (body.cap === null) return null;
+    body.conflict_group = await askText('مجموعة التعارض (اختياري — فارغ = النوع والأساس). سياستان في نفس المجموعة لا تُجمعان على نفس الحدث:', defaults.conflict_group || '');
+    if (body.conflict_group === null) return null;
+    body.stackable = await askYes('هل تُجمع هذه السياسة فوق غيرها من نفس المجموعة؟ (الافتراضي: لا — حصرية)', { okLabel: 'نعم، قابلة للجمع', cancelLabel: 'لا، حصرية' });
     body.effective_from = await askText('شهر بداية السريان (YYYY-MM):', $id('hrIncMonth').value); if (!body.effective_from) return null;
     return body;
 }
@@ -863,7 +874,23 @@ async function hrIncVersion(id, action) {
 async function hrIncImport() {
     const effective_from = await askText('تسري المسودات المستوردة من شهر (YYYY-MM):', $id('hrIncMonth').value);
     if (!effective_from) return;
-    try { const r = await api('POST', '/api/admin/hr/incentives/import', { effective_from }); tell(`أُنشئت ${r.made} سياسة كمسودة — تحتاج اعتماد مدير آخر.`); await loadHrIncentives(); } catch (err) { tell(err.message); }
+    try {
+        const r = await api('POST', '/api/admin/hr/incentives/import', { effective_from });
+        const label = { new: 'سياسة جديدة (مسودة)', new_version: 'إصدار جديد (مسودة) — المعتمد يبقى حتى يُعتمد', none: 'بلا تغيير' };
+        tell(`الاستيراد: ${r.made} سياسة جديدة، ${r.drafted} إصدار جديد — كلها مسودات تحتاج اعتماد مدير آخر.\n${(r.report || []).map((x) => `• ${x.user}: ${label[x.change] || x.change}`).join('\n')}`);
+        await loadHrIncentives();
+    } catch (err) { tell(err.message); }
+}
+
+async function hrIncCutover() {
+    const month = await askText('شهر الانتقال (YYYY-MM): من هذا الشهر تُحتسب العمولات بالسياسات فقط، وما قبله يبقى في «المكافآت والعمولات». يعتمده مدير آخر:', $id('hrIncMonth').value);
+    if (!month) return;
+    try { await api('POST', '/api/admin/hr/incentives/cutover', { month }); await loadHrIncentives(); } catch (err) { tell(err.message); }
+}
+
+async function hrIncCutoverApprove() {
+    if (!await askYes(`اعتماد الانتقال من ${hrInc.cutover.month}؟ بعدها لا يعتمد «المكافآت والعمولات» هذا الشهر وما بعده، وتعديل الخطة هناك يُنشئ مسودة إصدار.`)) return;
+    try { await api('POST', '/api/admin/hr/incentives/cutover/approve'); await loadHrIncentives(); } catch (err) { tell(err.message); }
 }
 
 async function hrIncCalculate() {
@@ -977,10 +1004,11 @@ async function hrPayOpen(id) {
                 ${btn(run.status === 'calculated', 'إرسال للمراجعة', `hrPayDo('submit')`)}
                 ${btn(mgr && run.status === 'review', 'إعادة للتعديل', `hrPayDo('reopen')`)}
                 ${btn(mgr && ['calculated', 'review'].includes(run.status) && !mine, '<i class="fas fa-check"></i> اعتماد وإقفال', `hrPayDo('approve')`, 'btn-accent')}
-                ${btn(mgr && ['approved', 'exported', 'partially_paid'].includes(run.status), '<i class="fas fa-file-csv"></i> ملف البنك CSV', `hrDownload('/api/admin/hr/payroll/runs/${run.id}/bank.csv', 'payroll-${esc(run.period)}.csv')`)}
+                ${btn(mgr && ['approved', 'exported', 'partially_paid'].includes(run.status) && !run.batches.some((b) => b.status === 'open'), '<i class="fas fa-file-csv"></i> دفعة بنك (CSV بالمتبقي)', 'hrPayBatch()')}
                 ${btn(mgr && ['approved', 'exported', 'partially_paid'].includes(run.status), '<i class="fas fa-money-bill-transfer"></i> تسجيل دفع الكل', 'hrPayPay()')}
                 ${btn(run.status === 'paid', 'إغلاق المسير', `hrPayDo('close')`)}
             </div>
+            ${run.stale_reason ? `<div class="card" style="margin:8px 0;padding:10px;border-inline-start:4px solid var(--danger,#c0392b)">⛔ <b>يحتاج إعادة احتساب قبل الاعتماد:</b> ${esc(run.stale_reason)} <small>(${esc(run.stale_at || '')})</small></div>` : ''}
             ${editable && mine && mgr ? '<p class="status-text">احتسبت هذا المسير — يعتمده مدير آخر.</p>' : ''}
             ${run.employees.length ? `<div class="table-wrapper"><table class="stack-table"><thead><tr><th>الموظف</th><th>البنود</th><th>الإجمالي</th><th>الخصومات</th><th>الصافي</th><th>ملاحظات</th><th></th></tr></thead><tbody>
                 ${run.employees.map((e) => `<tr><td data-label="الموظف">${esc(e.name_ar)}<br><small>${esc(e.emp_no || '')} — ${e.days_paid ?? ''} يوم</small></td>
@@ -990,9 +1018,19 @@ async function hrPayOpen(id) {
                     <td data-label="ملاحظات" style="white-space:normal;min-width:160px;max-width:320px"><div>${e.errors.map((x) => `<div style="color:var(--danger,#c0392b)">⛔ ${esc(x)}</div>`).join('')}${e.warnings.map((x) => `<div>⚠️ ${esc(x)}</div>`).join('')}
                         ${e.bank ? `<small>${esc(e.bank.bank_name || '')} ${esc(e.bank.account || '')}</small>` : ''}</div></td>
                     <td>${['draft', 'calculated', 'review'].includes(run.status) ? '' : `<button class="link-btn" onclick="hrDownload('/api/admin/hr/payroll/runs/${run.id}/payslips/${e.employee_id}.pdf')">القسيمة</button>`}
-                        ${mgr && ['approved', 'exported', 'partially_paid'].includes(run.status) && e.paid < e.net ? `<br><button class="link-btn" onclick="hrPayPay(${e.employee_id}, ${e.net - e.paid})">دفع</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+                        ${mgr && ['approved', 'exported', 'partially_paid'].includes(run.status) && e.paid < e.net ? `<br><button class="link-btn" onclick="hrPayPay(${e.employee_id}, ${e.net - e.paid})">دفع</button>
+                            <br><button class="link-btn" onclick="hrPayInstruction(${e.employee_id})">تعديل تعليمات الدفع</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
                 : '<p class="status-text">لا موظفين في المسير — اضغط «إعادة الاحتساب» بعد اعتماد هياكل الرواتب.</p>'}
-            ${run.payments.length ? `<h4>الدفعات</h4><ul class="status-text">${run.payments.map((p) => `<li>${esc(p.paid_on)} — ${hrMoney(p.amount)} — ${esc(p.reference)} — ${esc(p.recorded_by || '')}</li>`).join('')}</ul>` : ''}
+            ${run.batches.length ? `<h4>دفعات البنك</h4>${run.batches.map((b) => `<div class="card" style="margin:6px 0;padding:8px">
+                <b>دفعة #${b.id}</b> — ${esc(b.status_label)} — ${hrMoney(b.total)} — ${esc(b.created_at)} — ${esc(b.created_by || '')}
+                <button class="link-btn" onclick="hrDownload('/api/admin/hr/payroll/runs/${run.id}/bank-batches/${b.id}.csv', 'payroll-${esc(run.period)}-batch-${b.id}.csv')">تنزيل النسخة</button>
+                ${mgr && b.status === 'open' ? `<button class="link-btn" onclick="hrPayReconcile(${b.id})">مطابقة كشف البنك</button> <button class="link-btn" onclick="hrPayCancelBatch(${b.id})">إلغاء الدفعة</button>` : ''}
+                <ul class="status-text" style="margin:4px 0">${b.items.map((i) => `<li>${esc(i.name_ar)} — ${hrMoney(i.amount)} — ${{ pending: 'بانتظار البنك', paid: 'مدفوع', failed: 'فشل', cancelled: 'ملغى' }[i.status] || esc(i.status)}${i.reference ? ` — ${esc(i.reference)}` : ''}</li>`).join('')}</ul>
+                ${b.exceptions.length ? `<div class="status-text">استثناءات لم تدخل الملف:<ul>${b.exceptions.map((x) => `<li>⚠️ ${esc(x.name_ar)} (${hrMoney(x.remaining)}) — ${esc(x.reason)}</li>`).join('')}</ul></div>` : ''}</div>`).join('')}` : ''}
+            ${run.instruction_changes.length ? `<h4>تعديلات تعليمات الدفع</h4><ul class="status-text">${run.instruction_changes.map((c) => `<li>${esc((run.employees.find((e) => e.employee_id === c.employee_id) || {}).name_ar || c.employee_id)} — ${esc(c.reason)} — ${{ requested: 'بانتظار اعتماد مستقل', approved: 'معتمد', rejected: 'مرفوض' }[c.status] || esc(c.status)} — ${esc(c.requested_by || '')}
+                ${mgr && c.status === 'requested' ? `<button class="link-btn" onclick="hrPayDecideInstruction(${c.id}, 'approve')">اعتماد</button> <button class="link-btn" onclick="hrPayDecideInstruction(${c.id}, 'reject')">رفض</button>` : ''}</li>`).join('')}</ul>` : ''}
+            ${run.payments.length ? `<h4>الدفعات</h4><ul class="status-text">${run.payments.map((p) => `<li>${p.reversed_at ? '<s>' : ''}${esc(p.paid_on)} — ${hrMoney(p.amount)} — ${esc(p.reference)} — ${esc(p.recorded_by || '')}${p.batch_id ? ` — دفعة #${p.batch_id}` : ''}${p.reversed_at ? `</s> <small>معكوسة: ${esc(p.reverse_reason || '')}</small>` : ''}
+                ${mgr && !p.reversed_at && run.status !== 'closed' ? `<button class="link-btn" onclick="hrPayReverse(${p.id})">عكس (خطأ تسجيل)</button>` : ''}</li>`).join('')}</ul>` : ''}
         </div>`;
     } catch (err) { tell(err.message); }
 }
@@ -1022,7 +1060,18 @@ async function hrPayAddLine() {
     if (!amount) return;
     const reason = await askText('السبب والمرجع (إلزامي):', '');
     if (!reason) return;
-    try { await api('POST', `/api/admin/hr/payroll/runs/${hrPayRunId}/lines`, { employee_id: e.id, component, amount, reason }); await loadHrPayroll(); } catch (err) { tell(err.message); }
+    const body = { employee_id: e.id, component, amount, reason };
+    if ((hrPayMeta.components.find((c) => c.code === component) || {}).category === 'deduction') {
+        // A text reason alone is not enough: an approved deduction rule with its legal reference, and the document
+        const rules = hrPayMeta.deduction_rules || [];
+        if (!rules.length) { tell('لا توجد قاعدة استقطاع معتمدة — تُضاف من «المخالفات ← قواعد الاستقطاع» وتعتمد من مدير آخر.'); return; }
+        const rule = await hrPick('قاعدة الاستقطاع المعتمدة:', Object.fromEntries(rules.map((r) => [r.id, `${r.title} — حد ${r.max_percent ?? '—'}% — ${r.legal_reference || ''}`])), '');
+        if (!rule) return;
+        body.rule_id = Number(rule);
+        body.document_ref = await askText('رقم المستند أو القرار الذي يجيز الاستقطاع (إلزامي):', '');
+        if (!body.document_ref) return;
+    }
+    try { await api('POST', `/api/admin/hr/payroll/runs/${hrPayRunId}/lines`, body); await loadHrPayroll(); } catch (err) { tell(err.message); }
 }
 
 async function hrPayRemoveLine(lineId) {
@@ -1031,7 +1080,8 @@ async function hrPayRemoveLine(lineId) {
 }
 
 async function hrPayPay(employeeId, left) {
-    const body = {};
+    // One key per dialog: a double click or a resend is recorded once (HR-F03)
+    const body = { idempotency_key: (crypto.randomUUID ? crypto.randomUUID() : `k${Date.now()}${Math.random().toString(36).slice(2)}`) };
     if (employeeId) {
         body.employee_id = employeeId;
         body.amount = await askText('المبلغ المدفوع (ر.ع):', hrMoney(left));
@@ -1042,6 +1092,55 @@ async function hrPayPay(employeeId, left) {
     body.paid_on = await askText('تاريخ الدفع (YYYY-MM-DD):', new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 10));
     if (!body.paid_on) return;
     try { await api('POST', `/api/admin/hr/payroll/runs/${hrPayRunId}/pay`, body); await loadHrPayroll(); } catch (err) { tell(err.message); }
+}
+
+/* 3.82.1 — bank batches by the remaining amount, bank-statement reconciliation, reversals, payment instructions */
+const hrPayPost = async (path, body) => { try { await api('POST', `/api/admin/hr/payroll/runs/${hrPayRunId}${path}`, body); await loadHrPayroll(); await hrPayOpen(hrPayRunId); } catch (err) { tell(err.message); } };
+
+async function hrPayBatch() {
+    if (!await askYes('إنشاء دفعة بنك بالمتبقي لكل موظف؟ تُحفظ نسخة الملف، ولا يُسجَّل دفع إلا بعد مطابقة كشف البنك. (ملف CSV عادي — ليس WPS)')) return;
+    try {
+        const r = await api('POST', `/api/admin/hr/payroll/runs/${hrPayRunId}/bank-batches`);
+        if (r.exceptions && r.exceptions.length) tell(`استثناءات لم تدخل الملف (تحتاج تصحيحاً قبل الدفع):\n${r.exceptions.map((x) => `• ${x.name_ar}: ${x.reason}`).join('\n')}`);
+        await hrDownload(`/api/admin/hr/payroll/runs/${hrPayRunId}/bank-batches/${r.batch_id}.csv`, `payroll-batch-${r.batch_id}.csv`);
+        await loadHrPayroll(); await hrPayOpen(hrPayRunId);
+    } catch (err) { tell(err.message); }
+}
+
+async function hrPayReconcile(batchId) {
+    const run = (await api('GET', `/api/admin/hr/payroll/runs/${hrPayRunId}`)).run;
+    const b = run.batches.find((x) => x.id === batchId);
+    const paid_on = await askText('تاريخ التحويل حسب كشف البنك (YYYY-MM-DD):', new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 10));
+    if (!paid_on) return;
+    const results = [];
+    for (const i of b.items.filter((x) => x.status === 'pending')) {
+        const st = await hrPick(`${i.name_ar} — ${hrMoney(i.amount)}:`, { paid: 'مدفوع حسب كشف البنك', failed: 'فشل/مرفوض', skip: 'لم يظهر بعد (يبقى معلقاً)' }, '');
+        if (!st) return;
+        if (st === 'skip') continue;
+        const reference = st === 'paid' ? await askText('مرجع التحويل في كشف البنك (إلزامي):', '') : '';
+        if (st === 'paid' && !reference) return;
+        results.push({ employee_id: i.employee_id, status: st, reference, paid_on });
+    }
+    if (results.length) await hrPayPost(`/bank-batches/${batchId}/reconcile`, { results });
+}
+
+async function hrPayCancelBatch(batchId) {
+    const reason = await askText('سبب إلغاء الدفعة (لم تُرسل للبنك، أو رُفض الملف كاملاً):', '');
+    if (reason) await hrPayPost(`/bank-batches/${batchId}/cancel`, { reason });
+}
+
+async function hrPayReverse(paymentId) {
+    const reason = await askText('سبب عكس الدفعة (خطأ تسجيل — يبقى السجل الأصلي ظاهراً):', '');
+    if (reason) await hrPayPost(`/payments/${paymentId}/reverse`, { reason });
+}
+
+async function hrPayInstruction(employeeId) {
+    const reason = await askText('سبب تعديل تعليمات الدفع (يُستخدم الحساب المعتمد حالياً بعد موافقة حساب آخر):', '');
+    if (reason) await hrPayPost('/instructions', { employee_id: employeeId, reason });
+}
+
+async function hrPayDecideInstruction(changeId, action) {
+    if (await askYes(action === 'approve' ? 'اعتماد تعديل تعليمات الدفع؟' : 'رفض التعديل؟')) await hrPayPost(`/instructions/${changeId}/${action}`);
 }
 
 /* Salary structures: dated, approved by a manager other than their author */
@@ -1474,6 +1573,7 @@ async function loadHrReports() {
                 html += `<details${rd.ready ? '' : ' open'}><summary><b>جاهزية التشغيل ${rd.ready ? '✅' : '— قرارات مطلوبة قبل أول مسير'}</b></summary>
                     <ul class="status-text">${rd.items.map((i) => `<li>${icon[i.status]} <b>${esc(i.label)}</b> — ${esc(i.detail)}${i.status !== 'ok' && i.where !== '—' ? ` <small>(${esc(i.where)})</small>` : ''}</li>`).join('')}</ul></details>`;
             } catch { /* readiness is optional on this screen */ }
+            html += `<button class="btn btn-outline btn-sm" onclick="hrIntegrity()"><i class="fas fa-shield-halved"></i> تقرير السلامة المالية (للقراءة فقط)</button><div id="hrIntegrityBox"></div>`;
         }
         if (d.incentives) html += `<h4>العمولات — ${esc(month)}</h4><div class="money-grid">${hrCard('محسوبة بانتظار الاعتماد', hrMoney(d.incentives.calculated))}${hrCard('معتمدة', hrMoney(d.incentives.approved))}${hrCard('مدفوعة', hrMoney(d.incentives.paid))}${hrCard('غير مسددة (كل الفترات)', hrMoney(d.incentives.unpaid_all))}</div>`;
         if (d.violations) html += `<h4>المخالفات</h4><div class="money-grid">${hrCard('مفتوحة', d.violations.open)}${hrCard('بانتظار الاعتماد', d.violations.awaiting_approval)}${hrCard('اعتراضات', d.violations.appealed)}${hrCard('المبالغ المعتمدة', hrMoney(d.violations.approved_amount))}${hrCard('المسوّى', hrMoney(d.violations.settled_amount))}</div>`;
@@ -1600,3 +1700,16 @@ window.switchTab = function (tabId) {
     if (typeof online !== 'undefined' && !online) return;
     if (tabId === 'wallet') loadMyPortal();
 };
+
+/* 3.82.1 — financial integrity (managers, read-only): what needs a decision; nothing is reversed or deleted from here */
+async function hrIntegrity() {
+    try {
+        const r = await api('GET', '/api/admin/hr/reports/integrity');
+        const icon = { ok: '✅', blocker: '⛔', review: '⚠️', info: 'ℹ️' };
+        const cell = (v) => (v && typeof v === 'object' ? esc(JSON.stringify(v)) : esc(v ?? ''));
+        $id('hrIntegrityBox').innerHTML = `<div class="card" style="margin:8px 0;padding:10px"><b>${r.blockers ? `⛔ ${r.blockers} بند مانع` : '✅ لا بنود مانعة'}</b>
+            <small>— للقراءة فقط: كل تصحيح تاريخي بقرار واعتماد مستقل، ولا يُعكس شيء تلقائياً.</small>
+            <ul class="status-text">${r.findings.map((f) => `<li>${icon[f.level]} <b>${esc(f.finding)}</b>${f.count ? ` — ${f.count}` : ''}
+                ${f.rows.length ? `<details><summary>التفاصيل</summary><ul>${f.rows.map((row) => `<li>${Object.entries(row).map(([k, v]) => `${esc(k)}: ${cell(k.endsWith('_bz') ? hrMoney(v / 1000) : v)}`).join(' — ')}</li>`).join('')}</ul></details>` : ''}</li>`).join('')}</ul></div>`;
+    } catch (err) { tell(err.message); }
+}

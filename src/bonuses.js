@@ -257,6 +257,9 @@ function closeEndedMonth(db, nowMs = Date.now()) {
     // Nothing to close before the commissions were set up
     const anyPlan = db.prepare('SELECT COUNT(*) AS n FROM staff_users WHERE bonus_percent > 0').get().n;
     if (!anyPlan) return null;
+    // After the cutover the month is the policies' (HR-F07): nothing closed here
+    const moved = movedFrom(db);
+    if (moved && prev >= moved) return null;
     const s = db.prepare('SELECT 1 FROM bonus_months WHERE month = ?').get(prev) ? statement(db, prev) : approve(db, prev, 'إغلاق تلقائي بنهاية الشهر');
     // Mark it only after a statement exists. A first run with no plans must
     // not permanently skip the previous month if plans are added later.
@@ -278,8 +281,18 @@ function closeEndedMonth(db, nowMs = Date.now()) {
     return s;
 }
 
+/* HR-F07: from the approved cutover month the commissions are the policies' (src/hr-incentives.js) — not approved here */
+const movedFrom = (db) => {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'hr_incentive_settings'").get()) return null;
+    const r = db.prepare("SELECT value FROM hr_incentive_settings WHERE key = 'cutover'").get();
+    const c = r ? JSON.parse(r.value) : null;
+    return c && c.status === 'approved' ? c.month : null;
+};
+
 function approve(db, month, by) {
     if (!isMonth(month)) throw err(400, 'الشهر غير صالح');
+    const moved = movedFrom(db);
+    if (moved && month >= moved) throw err(400, `من ${moved} تُحتسب العمولات في «سياسات العمولات» — لا يُعتمد كشف هنا (منع الدفع مرتين)`);
     // A month is final only when it has ended (it closes by itself on the 1st of the next month)
     if (month >= thisMonth()) throw err(400, 'يُعتمد الكشف بعد انتهاء الشهر — يُغلق تلقائياً في أول الشهر التالي');
     if (db.prepare('SELECT 1 FROM bonus_months WHERE month = ?').get(month)) throw err(400, 'هذا الشهر معتمد من قبل');
@@ -301,9 +314,15 @@ function dropUnfinished(db, nowMs = Date.now()) {
 }
 
 /* The manager sets an employee's target and % (a technician: the % of installation only) */
-function setPlan(db, userId, { target, percent }) {
+function setPlan(db, userId, { target, percent, effective_from }, actor = null) {
     const u = db.prepare('SELECT id, role FROM staff_users WHERE id = ?').get(Number(userId));
     if (!u) throw err(404, 'الموظف غير موجود');
+    // HR-F07: after the cutover a change here is a new draft version of the policy (approved by another manager), never
+    // a parallel rate edited in place
+    if (movedFrom(db)) {
+        if (!actor) throw err(400, 'بعد الانتقال تُعدَّل النسب في «سياسات العمولات»');
+        return { ...require('./hr-incentives').draftFromLegacy(db, u.id, { target, percent, effective_from }, actor), message: 'أُنشئ إصدار مسودة في «سياسات العمولات» — يحتاج اعتماد مدير آخر، ولا يغيّر ما احتُسب' };
+    }
     const num = (v, label, max) => {
         if (v === '' || v === null || v === undefined) return null;
         const n = Number(v);
