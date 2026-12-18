@@ -6,6 +6,17 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.83.0', date: '2026-12-18',
+        ar: ['قائمة «العملاء» بقالب جديد: بحث فوري، فلاتر المحافظة والمصدر و«عليهم مبالغ» كرقائق قابلة للإزالة، فرز بالضغط على العنوان، صفحات 20/50/100، وإجماليات كل النتائج — ويتذكر الجهاز اختيارك',
+            'استيراد عملاء دفترة (للمديرين): ارفع نسخة ZIP أو CSV، فتظهر معاينة بسبعة قرارات (جديد، ربط، تحديث، مطابق، تعارض، ناقص، مستبعد) قبل أي تغيير، وتراجع التعارض والناقص سطراً سطراً، ثم «اعتماد الاستيراد» — دون أي رسالة أو إشعار، ومع إمكانية التراجع عن الدفعة',
+            'تنقية الأرقام: الأرقام العربية و+968 و00968 والعلامات المخفية؛ ولا يُستكمل رقم ناقص ولا يُخترع رقم',
+            'ملف العميل يعرض المحافظة ورقمه في دفترة وجهات الاتصال'],
+        en: ['The «Customers» list on a new template: instant search, governorate / source / «owing» filters as removable chips, sort by clicking a heading, pages of 20/50/100, and the totals of all results — remembered on your device',
+            'Import Daftra customers (managers): upload a ZIP or CSV backup and a preview with seven decisions (new, link, update, same, conflict, incomplete, excluded) appears before anything changes; conflicts and incomplete rows are reviewed one by one, then «Approve the import» — with no message or notification, and the batch can be rolled back',
+            'Phone cleaning: Arabic digits, +968, 00968 and hidden marks; a short number is never completed and no number is invented',
+            'The customer file shows the governorate, the Daftra number and the contacts']
+    },
+    {
         version: '3.82.1', date: '2026-12-18',
         ar: ['إصلاح السلامة المالية للرواتب والعمولات (HR-F01…F08): لا يُعتمد مسير محسوب على بيانات تغيّرت (هيكل، حساب بنكي، عمل إضافي، إجازة…) — يعود للمسودة مع السبب ويُطلب إعادة الاحتساب',
             'ملف البنك صار «دفعات» بالمتبقي لكل موظف (لا يتكرر المدفوع)، تُحفظ نسختها وتُطابق مع كشف البنك قبل تسجيل الدفع؛ ومن بلا حساب معتمد يظهر استثناءً',

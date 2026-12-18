@@ -352,6 +352,8 @@ function sectionsFor(method, path) {
         [/^\/invoices(\/|$)/, ['invoices']],
         [/^\/work-orders(\/|$)/, ['work_orders']],
         [/^\/service-requests(\/|$)/, ['work_orders']],
+        // Importing customers (Daftra): managers only — it touches many records at once
+        [/^\/customers\/import(\/|$)/, 'manager'],
         [/^\/customers\/\d+$/, method === 'DELETE' ? 'manager' : ['customers']],
         [/^\/customers(\/|$)/, ['customers']],
         [/^\/quotes(\/|$)/, ['quotes']],

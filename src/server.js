@@ -57,6 +57,7 @@ const appNotices = require('./appnotices');
 const changelog = require('./changelog');
 const autoreply = require('./autoreply');
 const customers = require('./customers');
+const customerImport = require('./customer-import');
 const wallets = require('./wallets');
 const staffquotes = require('./staffquotes');
 const promotions = require('./promotions');
@@ -504,6 +505,7 @@ function createApp(db, { agentClient } = {}) {
     hrPay.ensureTables(db);
     hrTime.ensureTables(db);
     hrReports.ensureTables(db);
+    customerImport.ensureTables(db);
     orderNotify.ensureTables(db);
     quotePage.ensureColumns(db);
     phoneVerify.ensureTable(db);
@@ -1655,13 +1657,57 @@ function createApp(db, { agentClient } = {}) {
         if (!c || !staff.seesCustomer(db, req.user, c)) throw httpError(404, 'العميل غير موجود');
         return c;
     };
-    admin.get('/customers', (req, res) => res.json({
-        customers: customers.list(db, {
+    admin.get('/customers', (req, res) => {
+        const filters = {
             q: String(req.query.q || '').trim(),
             owes: req.query.owes === '1',
+            governorate: String(req.query.governorate || '').slice(0, 60),
+            source: ['manual', 'imported'].includes(req.query.source) ? req.query.source : '',
             mineOf: req.user.leads_scope === 'mine' ? req.user.display_name : null
-        })
+        };
+        // With «page»: the list template (sort, pages, totals of everything filtered); without it: as before
+        if (req.query.page) return res.json(customers.listPage(db, { ...filters, page: req.query.page, size: req.query.size, sort: String(req.query.sort || ''), dir: String(req.query.dir || '') }));
+        res.json({ customers: customers.list(db, filters) });
+    });
+
+    /* ---- Customer import (Daftra ZIP/CSV): preview → review → apply → rollback. Managers only
+       (staff.sectionsFor); nothing is sent to anyone, and the audit keeps counts, not customers' data. ---- */
+    const importActor = (req) => ({ id: req.user.id ?? null, name: staffName(req), manager: isManager(req) });
+    const importAudit = (req, action, details) => audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action, method: req.method, path: req.path, details });
+    admin.post('/customers/import/preview', express.raw({ type: () => true, limit: '10mb' }), asyncRoute(async (req, res) => {
+        let mapping = {};
+        try { mapping = req.query.mapping ? JSON.parse(String(req.query.mapping)) : {}; } catch { throw httpError(400, 'خريطة الأعمدة غير صالحة'); }
+        const list = (v) => String(v || '').split(',').map((x) => x.trim()).filter((x) => x !== '' || String(v).includes(',')).slice(0, 50);
+        const scope = { categories: req.query.categories !== undefined ? list(req.query.categories) : [], staff: req.query.staff !== undefined ? list(req.query.staff) : [] };
+        const b = await customerImport.preview(db, { buffer: req.body, fileName: (() => { try { return decodeURIComponent(String(req.get('x-file-name') || '')).slice(0, 200); } catch { return ''; } })(), account: req.query.account, mapping, scope }, importActor(req));
+        importAudit(req, 'معاينة استيراد عملاء', { batch: b.id, source: `${b.source_system}:${b.source_account}`, counts: b.counts });
+        res.status(201).json({ batch: b });
     }));
+    admin.get('/customers/import/batches', (req, res) => res.json({ batches: customerImport.batches(db) }));
+    admin.get('/customers/import/batches/:id(\\d+)', (req, res) => res.json({ batch: customerImport.batch(db, req.params.id) }));
+    admin.get('/customers/import/batches/:id(\\d+)/rows', (req, res) => res.json(customerImport.rows(db, req.params.id, {
+        decision: String(req.query.decision || ''), flag: String(req.query.flag || ''), q: String(req.query.q || ''), page: req.query.page, size: req.query.size
+    })));
+    admin.get('/customers/import/batches/:id(\\d+)/report.csv', (req, res) => {
+        importAudit(req, 'تنزيل تقرير استيراد العملاء', { batch: Number(req.params.id), decision: String(req.query.decision || 'review') });
+        res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="customer-import-${Number(req.params.id)}.csv"`, 'Cache-Control': 'no-store' })
+            .send(customerImport.reportCsv(db, req.params.id, { decision: String(req.query.decision || '') }));
+    });
+    admin.post('/customers/import/rows/:rowId(\\d+)/resolve', (req, res) => {
+        const b = req.body || {};
+        const row = customerImport.resolve(db, req.params.rowId, { action: b.action, customer_id: b.customer_id, phone: b.phone }, importActor(req));
+        importAudit(req, 'مراجعة سطر استيراد', { row: Number(req.params.rowId), action: String(b.action || '') });
+        res.json({ row });
+    });
+    admin.post('/customers/import/batches/:id(\\d+)/:action(apply|rollback|discard)', (req, res) => {
+        const a = req.params.action;
+        const out = a === 'apply' ? customerImport.apply(db, req.params.id, importActor(req))
+            : a === 'rollback' ? customerImport.rollback(db, req.params.id, importActor(req))
+                : (customerImport.discard(db, req.params.id, importActor(req)), { ok: true });
+        importAudit(req, { apply: 'اعتماد استيراد عملاء', rollback: 'تراجع عن استيراد عملاء', discard: 'إلغاء معاينة استيراد' }[a],
+            { batch: Number(req.params.id), result: a === 'apply' ? out.counts.results : a === 'rollback' ? { ...out, kept: out.kept.length } : null });
+        res.json(a === 'apply' ? { batch: out } : a === 'rollback' ? { report: out } : out);
+    });
     admin.get('/customers/:id', (req, res) => {
         customerFor(req, req.params.id);
         const p = customers.profile(db, req.params.id, { invoicesLib: invoices, workordersLib: workorders });
