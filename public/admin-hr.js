@@ -951,7 +951,7 @@ async function hrPayNewRun() {
 }
 
 function hrPayLine(l, editable) {
-    const src = { structure: 'الهيكل', incentive: 'عمولة معتمدة', advance: 'قسط سلفة', violation: 'استقطاع مأذون', rule: 'قاعدة معتمدة', manual: 'يدوي' }[l.source_type] || l.source_type;
+    const src = { structure: 'الهيكل', incentive: 'عمولة معتمدة', advance: 'قسط سلفة', violation: 'استقطاع مأذون', rule: 'قاعدة معتمدة', manual: 'يدوي', leave: 'إجازة معتمدة', overtime: 'عمل إضافي معتمد' }[l.source_type] || l.source_type;
     return `<li>${esc(l.name)}: <b>${hrMoney(l.amount)}</b> <small>(${esc(src)}${l.note ? ` — ${esc(l.note)}` : ''})</small>
         ${editable && l.manual ? `<button class="link-btn" onclick="hrPayRemoveLine(${l.id})">حذف</button>` : ''}</li>`;
 }
@@ -1130,4 +1130,304 @@ window.switchTab = function (tabId) {
     switchTabBeforePay(tabId);
     if (typeof online !== 'undefined' && !online) return;
     if (tabId === 'wallet') loadMyPayslips();
+};
+
+/* =============================================================
+   Phase 6 (3.80.0): attendance, leave and balances, overtime, end of service (src/hr-time.js)
+   ============================================================= */
+let hrTm = null;
+let hrTmTab = 'leaves';
+const hrThisMonth = () => new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 7);
+const hrToday = () => new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 10);
+
+const hrViewBeforeTime = hrView;
+hrView = function (view) {
+    hrViewBeforeTime(view);
+    $id('hrTimeView').hidden = view !== 'time';
+    if (view === 'time') loadHrTime();
+};
+
+function hrTimeTab(t) {
+    hrTmTab = t;
+    document.querySelectorAll('#hrTimeTabs .chip').forEach((c) => c.classList.toggle('on', c.dataset.t === t));
+    loadHrTime();
+}
+
+const hrTmBtn = (label, fn, cls = 'btn-outline') => `<button class="btn ${cls} btn-sm" onclick="${fn}">${label}</button>`;
+const hrTmMine = (id) => (id ?? null) === (ME.id ?? null);
+
+async function loadHrTime() {
+    try {
+        if (!$id('hrTimeMonth').value) $id('hrTimeMonth').value = hrThisMonth();
+        const month = $id('hrTimeMonth').value;
+        hrTm = await api('GET', '/api/admin/hr/time/meta');
+        const s = hrTm.summary;
+        const head = `<div class="money-grid"><div><small>إجازات بانتظار المراجعة</small><strong>${s.leave_requested}</strong></div><div><small>عمل إضافي بانتظار الاعتماد</small><strong>${s.overtime_requested}</strong></div>
+            <div><small>تسويات نهاية خدمة (مسودة)</small><strong>${s.settlements_draft}</strong></div></div>
+            ${s.rest_days_set ? '' : '<p class="status-text">⚠️ لم تُحدد أيام الراحة الأسبوعية — تُحسب أيام الإجازة بكل أيام الأسبوع حتى تُضبط في «الإعدادات والقواعد».</p>'}`;
+        let body = '';
+        if (hrTmTab === 'leaves') {
+            const r = await api('GET', '/api/admin/hr/time/leaves?month=' + month);
+            body = `<div class="filter-row">${hrTmBtn('<i class="fas fa-plus"></i> طلب إجازة لموظف', 'hrTmNewLeave()', 'btn-accent')}${hrTmBtn('رصيد إجازات', 'hrTmAllocate()')}${hrTmBtn('أرصدة موظف', 'hrTmBalances()')}</div>
+                ${r.leaves.length ? `<div class="table-wrapper"><table class="stack-table"><thead><tr><th>الموظف</th><th>النوع</th><th>الفترة</th><th>أيام العمل</th><th>الحالة</th><th></th></tr></thead><tbody>
+                ${r.leaves.map((l) => `<tr><td data-label="الموظف">${esc(l.name_ar)}</td><td data-label="النوع">${esc(l.type_name)} <small>(${l.pay_percent}% أجر)</small></td>
+                    <td data-label="الفترة"><div>${esc(l.from_date)} ← ${esc(l.to_date)}<br><small>${l.calendar_days} يوماً تقويمياً</small>${l.reason ? `<br><small>${esc(l.reason)}</small>` : ''}</div></td><td data-label="أيام العمل">${l.work_days}</td>
+                    <td data-label="الحالة"><div>${esc(l.status_label)}${l.decided_by ? `<br><small>${esc(l.decided_by)}${l.decision_note ? ` — ${esc(l.decision_note)}` : ''}</small>` : ''}</div></td>
+                    <td>${l.status === 'requested' && !hrTmMine(l.requested_by_id) ? `<button class="link-btn" onclick="hrTmLeave(${l.id}, 'approve')">اعتماد</button> <button class="link-btn" onclick="hrTmLeave(${l.id}, 'reject')">رفض</button>` : ''}
+                        ${['requested', 'approved'].includes(l.status) ? `<button class="link-btn" onclick="hrTmLeave(${l.id}, 'cancel')">إلغاء</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+                : '<p class="status-text">لا إجازات في هذا الشهر.</p>'}`;
+        } else if (hrTmTab === 'attendance') {
+            const r = await api('GET', '/api/admin/hr/time/attendance?month=' + month);
+            body = `<div class="filter-row">${hrTmBtn('<i class="fas fa-plus"></i> تسجيل / تصحيح يوم', 'hrTmAttendance()', 'btn-accent')}${hrTmBtn('<i class="fas fa-file-import"></i> استيراد CSV', 'hrTmImport()')}</div>
+                ${r.summary.length ? `<h4>ملخص الشهر (للمراجعة — لا خصم تلقائي)</h4><ul class="status-text">${r.summary.map((x) => `<li><b>${esc(x.name_ar)}</b>: حضور ${x.present}، تأخر ${x.late}، غياب ${x.absent}، بعذر ${x.excused}
+                    ${x.uncovered_absences.length ? ` — <span style="color:var(--danger,#c0392b)">غياب بلا إجازة معتمدة: ${esc(x.uncovered_absences.join('، '))}</span>` : ''}</li>`).join('')}</ul>` : ''}
+                ${r.rows.length ? `<div class="table-wrapper"><table class="stack-table"><thead><tr><th>التاريخ</th><th>الموظف</th><th>الحضور</th><th>الانصراف</th><th>الحالة</th><th>المصدر</th></tr></thead><tbody>
+                ${r.rows.map((a) => `<tr><td data-label="التاريخ">${esc(a.work_date)}</td><td data-label="الموظف">${esc(a.name_ar)}</td><td data-label="الحضور">${esc(a.check_in || '—')}</td><td data-label="الانصراف">${esc(a.check_out || '—')}</td>
+                    <td data-label="الحالة"><div>${esc(a.status_label)}${a.note ? `<br><small>${esc(a.note)}</small>` : ''}${a.changes.length ? `<br><small>صُحّح ${a.changes.length} مرة — آخر سبب: ${esc(a.changes[a.changes.length - 1].reason)}</small>` : ''}</div></td>
+                    <td data-label="المصدر">${a.source === 'import' ? 'استيراد' : 'يدوي'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="status-text">لا سجلات حضور لهذا الشهر.</p>'}`;
+        } else if (hrTmTab === 'overtime') {
+            const r = await api('GET', '/api/admin/hr/time/overtime?month=' + month);
+            body = `<div class="filter-row">${hrTmBtn('<i class="fas fa-plus"></i> تسجيل عمل إضافي', 'hrTmOvertime()', 'btn-accent')}</div>
+                ${r.overtime.length ? `<div class="table-wrapper"><table class="stack-table"><thead><tr><th>الموظف</th><th>التاريخ</th><th>الساعات</th><th>السبب</th><th>الحالة</th><th></th></tr></thead><tbody>
+                ${r.overtime.map((o) => `<tr><td data-label="الموظف">${esc(o.name_ar)}</td><td data-label="التاريخ"><div>${esc(o.work_date)}<br><small>${esc(o.kind_label)}</small></div></td><td data-label="الساعات">${o.hours}</td>
+                    <td data-label="السبب"><div>${esc(o.reason)}<br><small>${esc(o.requested_by || '')}</small></div></td><td data-label="الحالة">${esc(o.status_label)}</td>
+                    <td>${o.status === 'requested' && hrTm.manager && !hrTmMine(o.requested_by_id) ? `<button class="link-btn" onclick="hrTmOt(${o.id}, 'approve')">اعتماد</button> <button class="link-btn" onclick="hrTmOt(${o.id}, 'reject')">رفض</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+                : '<p class="status-text">لا عمل إضافي في هذا الشهر. القيمة تُحسب في المسير بالقاعدة المعتمدة.</p>'}`;
+        } else if (hrTmTab === 'eos') {
+            const r = await api('GET', '/api/admin/hr/time/settlements');
+            body = `<div class="filter-row">${hrTmBtn('<i class="fas fa-plus"></i> إعداد تسوية نهائية', 'hrTmNewSettlement()', 'btn-accent')}</div>
+                ${r.settlements.length ? r.settlements.map((x) => hrTmSettlementCard(x)).join('') : '<p class="status-text">لا توجد تسويات.</p>'}`;
+        } else {
+            const st = hrTm.settings;
+            body = `<h4>أيام الراحة الأسبوعية والعطلات</h4>
+                <p>${st.rest_days.length ? st.rest_days.map((d) => esc(st.weekdays[d])).join('، ') : 'غير محددة'} ${hrTm.manager ? `<button class="link-btn" onclick="hrTmRestDays()">تعديل</button>` : ''}</p>
+                <ul class="status-text">${st.holidays.map((h) => `<li>${esc(h.holiday_on)} — ${esc(h.name)} ${hrTm.manager ? `<button class="link-btn" onclick="hrTmHoliday(${h.id})">حذف</button>` : ''}</li>`).join('')}</ul>
+                ${hrTm.manager ? hrTmBtn('إضافة عطلة', 'hrTmHoliday()') : ''}
+                <h4>أنواع الإجازات</h4><ul class="status-text">${hrTm.leave_types.map((t) => `<li><b>${esc(t.name)}</b> — ${t.pay_percent}% أجر — ${t.balance_tracked ? 'برصيد' : 'بلا رصيد'}${t.active ? '' : ' (موقوف)'}${t.legal_reference ? `<br><small>${esc(t.legal_reference)}</small>` : ''}
+                    ${hrTm.manager ? `<button class="link-btn" onclick="hrTmTypeToggle(${t.id}, ${!t.active})">${t.active ? 'إيقاف' : 'تفعيل'}</button>` : ''}</li>`).join('')}</ul>
+                ${hrTm.manager ? hrTmBtn('نوع إجازة جديد', 'hrTmNewType()') : ''}
+                <h4>قواعد العمل الإضافي</h4>${hrTmRules(hrTm.overtime_rules, 'overtime-rules', (r) => `${esc(r.kind_label)} — × ${r.multiplier} — أجر الساعة = (${esc(r.base_components.join(' + '))}) ÷ ${r.hours_per_month} — من ${esc(r.effective_from)}`)}
+                ${hrTm.manager ? hrTmBtn('قاعدة عمل إضافي', 'hrTmNewOtRule()') : ''}
+                <h4>قواعد مكافأة نهاية الخدمة</h4>${hrTmRules(hrTm.eos_rules, 'eos-rules', (r) => `${esc(r.category_label)} — ${r.tiers.map((t) => `من السنة ${t.from_year}: ${t.days_per_year} يوماً/سنة`).join('، ')} — الأجر (${esc(r.base_components.join(' + '))}) ÷ ${r.days_per_month} — من ${esc(r.effective_from)}`)}
+                ${hrTm.manager ? hrTmBtn('قاعدة نهاية خدمة', 'hrTmNewEosRule()') : ''}`;
+        }
+        $id('hrTime').innerHTML = head + body;
+    } catch (err) { setStatus('hrStatusMsg', err.message, 'err'); }
+}
+
+const hrTmRules = (rules, path, text) => (rules.length ? `<ul class="status-text">${rules.map((r) => `<li>${text(r)} — <b>${r.status === 'approved' ? 'معتمدة' : r.status === 'draft' ? 'مسودة' : 'منتهية'}</b><br><small>${esc(r.legal_reference)}</small>
+    ${hrTm.manager && r.status === 'draft' && !hrTmMine(r.created_by_id) ? `<button class="link-btn" onclick="hrTmRule('${path}', ${r.id}, 'approve')">اعتماد</button>` : ''}
+    ${hrTm.manager && r.status !== 'retired' ? `<button class="link-btn" onclick="hrTmRule('${path}', ${r.id}, 'retire')">إنهاء</button>` : ''}</li>`).join('')}</ul>` : '<p class="status-text">لا توجد قواعد — لا يُحسب المبلغ حتى تُعتمد قاعدة بمرجعها.</p>');
+
+async function hrTmDo(method, url, body) { try { const r = await api(method, url, body); await loadHrTime(); return r; } catch (err) { tell(err.message); return null; } }
+async function hrTmEmployee() { return hrPayPickEmployee(hrTm.employees); }
+
+async function hrTmNewLeave() {
+    const e = await hrTmEmployee(); if (!e) return;
+    const type_id = await hrPick('نوع الإجازة:', Object.fromEntries(hrTm.leave_types.filter((t) => t.active).map((t) => [t.id, `${t.name} (${t.pay_percent}% أجر)`])), '');
+    if (!type_id) return;
+    const from_date = await askText('من (YYYY-MM-DD):', hrToday()); if (!from_date) return;
+    const to_date = await askText('إلى (YYYY-MM-DD):', from_date); if (!to_date) return;
+    const reason = await askText('السبب (اختياري):', ''); if (reason === null) return;
+    await hrTmDo('POST', '/api/admin/hr/time/leaves', { employee_id: e.id, type_id: Number(type_id), from_date, to_date, reason });
+}
+
+async function hrTmLeave(id, action) {
+    const body = {};
+    if (action === 'reject' || action === 'cancel') { body.note = await askText(action === 'reject' ? 'سبب الرفض:' : 'سبب الإلغاء (اختياري):', ''); if (body.note === null || (action === 'reject' && !body.note)) return; }
+    else if (!await askYes('اعتماد الإجازة؟ يُخصم من الرصيد، والإجازة بأجر ناقص تُخصم في المسير.')) return;
+    await hrTmDo('POST', `/api/admin/hr/time/leaves/${id}/${action}`, body);
+}
+
+async function hrTmAllocate() {
+    const e = await hrTmEmployee(); if (!e) return;
+    const tracked = hrTm.leave_types.filter((t) => t.balance_tracked);
+    const type_id = await hrPick('النوع:', Object.fromEntries(tracked.map((t) => [t.id, t.name])), '1'); if (!type_id) return;
+    const year = await askText('السنة:', hrToday().slice(0, 4)); if (!year) return;
+    const days = await askText('عدد الأيام (السالب للتصحيح):', ''); if (!days) return;
+    const reason = await askText('السبب والمرجع (العقد، الاستحقاق المعتمد، رصيد مُرحّل):', ''); if (!reason) return;
+    await hrTmDo('POST', '/api/admin/hr/time/allocations', { employee_id: e.id, type_id: Number(type_id), year: Number(year), days: Number(days), reason });
+}
+
+async function hrTmBalances() {
+    const e = await hrTmEmployee(); if (!e) return;
+    try {
+        const r = await api('GET', `/api/admin/hr/time/balances/${e.id}?year=${hrToday().slice(0, 4)}`);
+        tell(r.balances.length ? r.balances.map((b) => `${b.name}: الرصيد ${b.allocated} — المأخوذ ${b.taken} — قيد الطلب ${b.pending} — المتبقي ${b.left}`).join('\n') : 'لا أنواع برصيد');
+    } catch (err) { tell(err.message); }
+}
+
+async function hrTmAttendance() {
+    const e = await hrTmEmployee(); if (!e) return;
+    const work_date = await askText('التاريخ (YYYY-MM-DD):', hrToday()); if (!work_date) return;
+    const status = await hrPick('الحالة:', hrTm.attendance_states, '1'); if (!status) return;
+    const check_in = ['present', 'late'].includes(status) ? await askText('وقت الحضور (HH:MM):', '') : '';
+    if (check_in === null) return;
+    const check_out = ['present', 'late'].includes(status) ? await askText('وقت الانصراف (HH:MM، اختياري):', '') : '';
+    if (check_out === null) return;
+    const reason = await askText('إن كان تصحيحاً ليوم مسجل: السبب الموثق (وإلا اتركه فارغاً):', ''); if (reason === null) return;
+    await hrTmDo('POST', '/api/admin/hr/time/attendance', { employee_id: e.id, work_date, status, check_in, check_out, reason });
+}
+
+function hrTmImport() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.csv,text/csv';
+    input.onchange = async () => {
+        const f = input.files[0];
+        if (!f) return;
+        if (f.size > 1024 * 1024) { tell('الملف أكبر من 1MB'); return; }
+        const csv = await f.text();
+        try {
+            const dry = await api('POST', '/api/admin/hr/time/attendance/import', { csv, dry_run: true });
+            const msg = `سيُضاف ${dry.added} يوماً، ويتجاهل ${dry.duplicates} موجوداً، و${dry.errors.length} سطراً فيه خطأ:\n${dry.errors.slice(0, 15).map((x) => `سطر ${x.line}: ${x.error}`).join('\n')}`;
+            if (!dry.added) { tell(msg); return; }
+            if (!await askYes(msg + '\n\nاستيراد الأيام الصحيحة؟')) return;
+            const r = await api('POST', '/api/admin/hr/time/attendance/import', { csv });
+            tell(`أُضيف ${r.added} يوماً.`);
+            await loadHrTime();
+        } catch (err) { tell(err.message); }
+    };
+    input.click();
+}
+
+async function hrTmOvertime() {
+    const e = await hrTmEmployee(); if (!e) return;
+    const work_date = await askText('تاريخ العمل (YYYY-MM-DD):', hrToday()); if (!work_date) return;
+    const hours = await askText('الساعات (أرباع الساعة):', ''); if (!hours) return;
+    const kind = await hrPick('اليوم:', hrTm.overtime_kinds, '1'); if (!kind) return;
+    const reason = await askText('السبب ومن كلّف به:', ''); if (!reason) return;
+    await hrTmDo('POST', '/api/admin/hr/time/overtime', { employee_id: e.id, work_date, hours: Number(hours), kind, reason });
+}
+
+async function hrTmOt(id, action) {
+    if (!await askYes(action === 'approve' ? 'اعتماد العمل الإضافي؟ يُحسب في مسير الشهر بالقاعدة المعتمدة.' : 'رفض العمل الإضافي؟')) return;
+    await hrTmDo('POST', `/api/admin/hr/time/overtime/${id}/${action}`);
+}
+
+async function hrTmRule(path, id, action) {
+    if (!await askYes(action === 'approve' ? 'اعتماد القاعدة؟' : 'إنهاء القاعدة؟')) return;
+    await hrTmDo('POST', `/api/admin/hr/time/${path}/${id}/${action}`);
+}
+
+async function hrTmRestDays() {
+    const v = await askText(`أرقام أيام الراحة مفصولة بفواصل:\n${hrTm.settings.weekdays.map((d, i) => `${i}) ${d}`).join('\n')}`, hrTm.settings.rest_days.join(','));
+    if (v === null) return;
+    await hrTmDo('POST', '/api/admin/hr/time/settings', { rest_days: v.split(/[,،\s]+/).filter((x) => x !== '').map(Number) });
+}
+
+async function hrTmHoliday(removeId) {
+    if (removeId) { if (await askYes('حذف العطلة؟')) await hrTmDo('POST', '/api/admin/hr/time/settings', { remove_holiday: removeId }); return; }
+    const date = await askText('تاريخ العطلة (YYYY-MM-DD):', ''); if (!date) return;
+    const name = await askText('اسم العطلة:', ''); if (!name) return;
+    await hrTmDo('POST', '/api/admin/hr/time/settings', { add_holiday: { date, name } });
+}
+
+async function hrTmNewType() {
+    const name = await askText('اسم نوع الإجازة:', ''); if (!name) return;
+    const pay_percent = await askText('نسبة الأجر أثناء الإجازة (0–100):', ''); if (!pay_percent) return;
+    const balance_tracked = await askYes('هل لهذا النوع رصيد يُخصم منه؟', { okLabel: 'نعم، برصيد' });
+    const legal_reference = await askText('المرجع (مادة القانون أو السياسة المعتمدة) — إلزامي:', ''); if (!legal_reference) return;
+    await hrTmDo('POST', '/api/admin/hr/time/leave-types', { name, pay_percent: Number(pay_percent), balance_tracked, legal_reference });
+}
+
+async function hrTmTypeToggle(id, active) { await hrTmDo('POST', '/api/admin/hr/time/leave-types', { id, active }); }
+
+async function hrTmAskBase(def) {
+    const v = await askText(`بنود الأجر (رموز مفصولة بفواصل):\n${hrTm.components.map((c) => `${c.code} = ${c.name}`).join('\n')}`, def);
+    return v ? v.split(/[,،\s]+/).filter(Boolean).map((x) => x.toUpperCase()) : null;
+}
+
+async function hrTmNewOtRule() {
+    const kind = await hrPick('اليوم:', hrTm.overtime_kinds, '1'); if (!kind) return;
+    const multiplier = await askText('معامل الأجر (مثل 1.25):', ''); if (!multiplier) return;
+    const base_components = await hrTmAskBase('BASIC'); if (!base_components) return;
+    const hours_per_month = await askText('ساعات العمل الشهرية التي يُقسم عليها الأجر:', ''); if (!hours_per_month) return;
+    const legal_reference = await askText('المرجع الرسمي (مادة قانون العمل أو العقد) — إلزامي:', ''); if (!legal_reference) return;
+    const effective_from = await askText('شهر السريان (YYYY-MM):', hrThisMonth()); if (!effective_from) return;
+    await hrTmDo('POST', '/api/admin/hr/time/overtime-rules', { kind, multiplier: Number(multiplier), base_components, hours_per_month: Number(hours_per_month), legal_reference, effective_from });
+}
+
+async function hrTmNewEosRule() {
+    const category = await hrPick('الفئة:', hrTm.eos_categories, ''); if (!category) return;
+    const t = await askText('الشرائح «من سنة:أيام لكل سنة» مفصولة بفواصل، تبدأ من 0 (مثال للشكل فقط: 0:15, 3:30):', ''); if (!t) return;
+    const tiers = t.split(/[,،]/).map((x) => { const [from_year, days_per_year] = x.split(':'); return { from_year: Number(from_year), days_per_year: Number(days_per_year) }; });
+    const base_components = await hrTmAskBase('BASIC'); if (!base_components) return;
+    const days_per_month = await askText('أيام الشهر التي يُقسم عليها الأجر:', ''); if (!days_per_month) return;
+    const legal_reference = await askText('المرجع الرسمي — إلزامي (بعد التحقق من المختص):', ''); if (!legal_reference) return;
+    const effective_from = await askText('تاريخ السريان (YYYY-MM-DD):', ''); if (!effective_from) return;
+    await hrTmDo('POST', '/api/admin/hr/time/eos-rules', { category, tiers, base_components, days_per_month: Number(days_per_month), legal_reference, effective_from });
+}
+
+function hrTmSettlementCard(x) {
+    const s = x.snapshot;
+    const act = (a, label) => `<button class="link-btn" onclick="hrTmSettle(${x.id}, '${a}')">${label}</button>`;
+    return `<div class="card" style="margin:8px 0;padding:10px"><b>${esc(x.name_ar)}</b> — آخر يوم ${esc(x.end_date)} — ${esc(x.reason_label)} — <b>${esc(x.status_label)}</b>
+        <ul class="status-text">
+            <li>مدة الخدمة: ${s.service_years ?? '—'} سنة — الفئة: ${esc(x.category_label)}</li>
+            <li>مكافأة نهاية الخدمة: ${x.gratuity == null ? '<b>تحتاج قاعدة معتمدة / مراجعة قانونية</b>' : `<b>${hrMoney(x.gratuity)}</b> ر.ع (${s.gratuity.days} يوماً على أجر ${hrMoney(s.gratuity.wage)})`}</li>
+            <li>مطالبات معتمدة للموظف: ${hrMoney(s.claims_owed_to_employee)} — عمولات لم تُرحَّل: ${hrMoney(s.commissions_unposted)}</li>
+            <li>سلف غير مسددة: ${hrMoney(s.advances.reduce((t, a) => t + a.outstanding, 0))} — مخالفات غير مسوّاة: ${hrMoney(s.violations_outstanding)}</li>
+            <li>عهد لم تُسترجع: ${s.assets.length ? esc(s.assets.map((a) => `${a.name} (${a.code})`).join('، ')) : 'لا يوجد'}</li>
+            ${s.leave_left.length ? `<li>رصيد الإجازات: ${esc(s.leave_left.map((b) => `${b.name}: ${b.left}`).join('، '))}</li>` : ''}
+        </ul>
+        ${s.review.length ? `<p class="status-text">تحتاج مراجعة:</p><ul class="status-text">${s.review.map((r) => `<li>⚠️ ${esc(r)}</li>`).join('')}</ul>` : ''}
+        ${x.status === 'draft' ? act('refresh', 'تحديث من السجلات') + ' ' + act('cancel', 'إلغاء') : ''}
+        ${x.status === 'draft' && hrTm.manager && !hrTmMine(x.created_by_id) ? ' ' + act('approve', 'اعتماد') : ''}
+        ${x.status === 'approved' && hrTm.manager && x.gratuity != null ? ' ' + act('pay', 'تسجيل دفع المكافأة') : ''}
+        ${['approved', 'paid'].includes(x.status) ? ` <button class="link-btn" onclick="hrDownload('/api/admin/hr/time/settlements/${x.id}/statement.pdf')">كشف التسوية PDF</button>
+            <button class="link-btn" onclick="hrDownload('/api/admin/hr/time/settlements/${x.id}/certificate.pdf')">شهادة خدمة PDF</button>` : ''}</div>`;
+}
+
+async function hrTmNewSettlement() {
+    const e = await hrTmEmployee(); if (!e) return;
+    const end_date = await askText('آخر يوم عمل (YYYY-MM-DD):', hrToday()); if (!end_date) return;
+    const reason = await hrPick('سبب الانتهاء:', hrTm.eos_reasons, ''); if (!reason) return;
+    const category = await hrPick('الفئة (لقاعدة المكافأة):', { omani: 'عماني', non_omani: 'غير عماني' }, ''); if (!category) return;
+    const disable_login = await askYes('تعطيل دخول الموظف إلى النظام عند اعتماد التسوية؟ (السجلات تبقى)', { okLabel: 'نعم، عطّل الدخول' });
+    const notes = await askText('ملاحظات (اختياري):', ''); if (notes === null) return;
+    await hrTmDo('POST', '/api/admin/hr/time/settlements', { employee_id: e.id, end_date, reason, category, disable_login, notes });
+}
+
+async function hrTmSettle(id, action) {
+    const body = {};
+    if (action === 'approve' && !await askYes('اعتماد التسوية؟ تُعاد قراءة السجلات الآن، ويصبح الموظف «منتهية الخدمة» بتاريخه.')) return;
+    if (action === 'cancel' && !await askYes('إلغاء مسودة التسوية؟')) return;
+    if (action === 'pay') { body.reference = await askText('مرجع التحويل أو الدفع:', ''); if (!body.reference) return; }
+    await hrTmDo('POST', `/api/admin/hr/time/settlements/${id}/${action}`, body);
+}
+
+/* «إجازاتي» in the wallet tab: the employee's balances, requests and overtime */
+async function loadMyLeave() {
+    try {
+        const r = await api('GET', '/api/admin/hr/me/leave');
+        window.__myLeaveTypes = r.types;
+        $id('myLeaveCard').hidden = false;
+        $id('myLeave').innerHTML = `${r.balances.length ? `<p>${r.balances.map((b) => `${esc(b.name)}: المتبقي <b>${b.left}</b> من ${b.allocated}${b.pending ? ` (قيد الطلب ${b.pending})` : ''}`).join(' — ')}</p>` : ''}
+            <button class="btn btn-outline btn-sm" onclick="myLeaveRequest()"><i class="fas fa-plus"></i> طلب إجازة</button>
+            ${r.leaves.length ? `<ul class="status-text">${r.leaves.slice(0, 10).map((l) => `<li>${esc(l.type_name)}: ${esc(l.from_date)} ← ${esc(l.to_date)} — <b>${esc(l.status_label)}</b>${l.decision_note ? ` (${esc(l.decision_note)})` : ''}
+                ${l.status === 'requested' ? `<button class="link-btn" onclick="myLeaveCancel(${l.id})">إلغاء</button>` : ''}</li>`).join('')}</ul>` : ''}
+            ${r.overtime.length ? `<p class="status-text">العمل الإضافي: ${r.overtime.slice(0, 5).map((o) => `${esc(o.work_date)} ${o.hours} س (${esc(o.status_label)})`).join('، ')}</p>` : ''}`;
+    } catch { $id('myLeaveCard').hidden = true; }
+}
+
+async function myLeaveRequest() {
+    const type_id = await hrPick('نوع الإجازة:', Object.fromEntries((window.__myLeaveTypes || []).map((t) => [t.id, t.name])), '');
+    if (!type_id) return;
+    const from_date = await askText('من (YYYY-MM-DD):', hrToday()); if (!from_date) return;
+    const to_date = await askText('إلى (YYYY-MM-DD):', from_date); if (!to_date) return;
+    const reason = await askText('السبب (اختياري):', ''); if (reason === null) return;
+    try { await api('POST', '/api/admin/hr/me/leave', { type_id: Number(type_id), from_date, to_date, reason }); tell('أُرسل الطلب للمراجعة.'); await loadMyLeave(); } catch (err) { tell(err.message); }
+}
+
+async function myLeaveCancel(id) {
+    if (!await askYes('إلغاء طلب الإجازة؟')) return;
+    try { await api('POST', `/api/admin/hr/me/leave/${id}/cancel`); await loadMyLeave(); } catch (err) { tell(err.message); }
+}
+
+const switchTabBeforeTime = window.switchTab;
+window.switchTab = function (tabId) {
+    switchTabBeforeTime(tabId);
+    if (typeof online !== 'undefined' && !online) return;
+    if (tabId === 'wallet') loadMyLeave();
 };

@@ -329,6 +329,7 @@ function calculate(db, id, actor) {
             }
             let daysPaid = 0;
             const used = [];
+            const segments = [];
             if (run.kind === 'regular' && start <= end) {
                 for (const s of structs) {
                     const a = [start, s.effective_from].sort().pop();
@@ -337,6 +338,7 @@ function calculate(db, id, actor) {
                     const segDays = daysIncl(a, b);
                     daysPaid += segDays;
                     used.push(s.id);
+                    segments.push({ from: a, to: b, fixed_bz: db.prepare('SELECT IFNULL(SUM(amount_bz), 0) AS t FROM hr_salary_structure_lines WHERE structure_id = ?').get(s.id).t });
                     for (const l of db.prepare('SELECT * FROM hr_salary_structure_lines WHERE structure_id = ?').all(s.id)) {
                         // Prorated by the calendar days of the part; whole when the part is the whole month
                         const amount = segDays === days ? l.amount_bz : Math.round(l.amount_bz * segDays / days);
@@ -361,6 +363,10 @@ function calculate(db, id, actor) {
             for (const st of db.prepare("SELECT * FROM hr_violation_settlements WHERE employee_id = ? AND status = 'authorized' AND reversed_at IS NULL AND (payroll_run_id IS NULL OR payroll_run_id = ?)").all(e.id, run.id)) {
                 line(e.id, 'VIOLATION_DED', -st.amount_bz, 'violation', st.id, `مخالفة #${st.violation_id}`);
             }
+            // Phase 6: leave with less than full pay, and approved overtime by its approved rule
+            const time = require('./hr-time').payrollItems(db, e, run, { from, to, days, segments });
+            for (const l of time.lines) line(e.id, l.code, l.amount, l.source, l.id, l.note);
+            errors.push(...time.errors);
             // In service during the period with no approved structure (a regular run): listed with a blocking error, never left out silently
             if (run.kind === 'regular' && !structs.length && start <= end && e.status !== 'terminated') errors.push('لا يوجد هيكل راتب معتمد للفترة');
             const rows = db.prepare('SELECT * FROM hr_payroll_lines WHERE run_id = ? AND employee_id = ?').all(run.id, e.id);
@@ -454,6 +460,11 @@ function action(db, id, what, input, actor) {
                 const ch = db.prepare("UPDATE hr_incentive_txns SET status = 'posted', posted_run_id = ?, updated_at = datetime('now') WHERE id = ? AND status = 'approved' AND posted_run_id IS NULL").run(run.id, l.source_id).changes;
                 if (!ch) throw err(409, 'عمولة في المسير رُحّلت أو تغيّرت — أعد الاحتساب');
             }
+            // Approved overtime: posted to this run only
+            for (const l of db.prepare("SELECT * FROM hr_payroll_lines WHERE run_id = ? AND source_type = 'overtime'").all(run.id)) {
+                const ch = db.prepare("UPDATE hr_overtime SET status = 'posted', posted_run_id = ? WHERE id = ? AND status = 'approved' AND posted_run_id IS NULL").run(run.id, l.source_id).changes;
+                if (!ch) throw err(409, 'عمل إضافي في المسير رُحّل أو تغيّر — أعد الاحتساب');
+            }
             // An advance taken by another run approved meanwhile: never more than what is left of it
             for (const l of db.prepare("SELECT * FROM hr_payroll_lines WHERE run_id = ? AND source_type = 'advance'").all(run.id)) {
                 const a = db.prepare('SELECT * FROM hr_advances WHERE id = ?').get(l.source_id);
@@ -543,6 +554,8 @@ function settleEmployee(db, run, empId, paidOn, ref, actor) {
             const open = db.prepare('SELECT employee_id, share_bz FROM hr_violation_employees WHERE violation_id = ? AND share_bz > 0').all(st.violation_id).some((x) =>
                 db.prepare("SELECT IFNULL(SUM(amount_bz), 0) AS s FROM hr_violation_settlements WHERE violation_id = ? AND employee_id = ? AND status = 'paid' AND reversed_at IS NULL").get(st.violation_id, x.employee_id).s < x.share_bz);
             if (!open) db.prepare("UPDATE hr_violations SET status = 'settled' WHERE id = ?").run(st.violation_id);
+        } else if (l.source_type === 'overtime') {
+            db.prepare("UPDATE hr_overtime SET status = 'paid' WHERE id = ? AND status = 'posted'").run(l.source_id);
         } else if (l.source_type === 'incentive') {
             db.prepare("UPDATE hr_incentive_txns SET status = 'paid', updated_at = datetime('now') WHERE id = ? AND status = 'posted'").run(l.source_id);
         }

@@ -50,6 +50,7 @@ const hrFin = require('./hr-finance');
 const hrVio = require('./hr-violations');
 const hrInc = require('./hr-incentives');
 const hrPay = require('./hr-payroll');
+const hrTime = require('./hr-time');
 const push = require('./push');
 const appNotices = require('./appnotices');
 const changelog = require('./changelog');
@@ -500,6 +501,7 @@ function createApp(db, { agentClient } = {}) {
     hrVio.ensureTables(db);
     hrInc.ensureTables(db);
     hrPay.ensureTables(db);
+    hrTime.ensureTables(db);
     orderNotify.ensureTables(db);
     quotePage.ensureColumns(db);
     phoneVerify.ensureTable(db);
@@ -2377,6 +2379,71 @@ function createApp(db, { agentClient } = {}) {
         if (!hrPay.myPayslips(db, file.employee.id).some((p) => p.run_id === Number(req.params.runId))) throw httpError(404, 'لا توجد قسيمة');
         res.set({ 'Content-Type': 'application/pdf', 'Cache-Control': 'private, no-store' });
         hrPay.payslip(db, req.params.runId, file.employee.id, getSettings(db), res);
+    });
+
+    /* ---- الموارد البشرية — المرحلة 6 (src/hr-time.js): attendance, leave, overtime, end of service. The «hr» section;
+       rules and money approvals: managers, never the one who wrote them. No legal number is assumed. ---- */
+    const timeActor = (req) => ({ ...hrActor(req), hr: true });
+    const notifyLeave = (r) => {
+        if (r && r.notify) push.send(db, [`u:${r.notify.user_id}`], { title: 'طلب الإجازة', body: r.notify.text, url: '/admin#tab=wallet', tag: 'hr-leave' }).catch(() => {});
+    };
+    admin.get('/hr/time/meta', (req, res) => res.json({
+        settings: hrTime.settings(db), leave_types: hrTime.leaveTypes(db), leave_states: hrTime.LEAVE_STATES, attendance_states: hrTime.ATTENDANCE_STATES,
+        overtime_kinds: hrTime.OT_KINDS, overtime_states: hrTime.OT_STATES, overtime_rules: hrTime.overtimeRules(db), eos_rules: hrTime.eosRules(db),
+        eos_categories: hrTime.EOS_CATEGORIES, eos_reasons: hrTime.EOS_REASONS, summary: hrTime.summary(db), manager: isManager(req),
+        components: hrPay.components(db).filter((c) => c.category === 'earning_fixed'),
+        employees: db.prepare("SELECT id, name_ar, emp_no, status FROM hr_employees WHERE status != 'archived' ORDER BY name_ar").all()
+    }));
+    admin.post('/hr/time/settings', (req, res) => res.json({ settings: hrTime.saveSettings(db, req.body || {}, hrActor(req)) }));
+    admin.post('/hr/time/leave-types', (req, res) => { hrTime.saveLeaveType(db, req.body || {}, hrActor(req)); res.json({ leave_types: hrTime.leaveTypes(db) }); });
+    admin.post('/hr/time/allocations', (req, res) => res.status(201).json({ id: hrTime.allocate(db, req.body || {}, hrActor(req)) }));
+    admin.get('/hr/time/balances/:employeeId(\\d+)', (req, res) => res.json({ balances: hrTime.balances(db, req.params.employeeId, Number(req.query.year) || Number(new Date().toISOString().slice(0, 4))) }));
+    admin.get('/hr/time/leaves', (req, res) => res.json({ leaves: hrTime.leaves(db, { employeeId: req.query.employee || null, status: req.query.status || '', month: req.query.month || '' }) }));
+    admin.post('/hr/time/leaves', (req, res) => res.status(201).json({ id: hrTime.requestLeave(db, req.body || {}, hrActor(req)) }));
+    admin.post('/hr/time/leaves/:id(\\d+)/:action(approve|reject|cancel)', (req, res) => {
+        const r = hrTime.leaveAction(db, req.params.id, req.params.action, req.body || {}, timeActor(req));
+        notifyLeave(r);
+        res.json({ ok: true });
+    });
+    admin.get('/hr/time/attendance', (req, res) => res.json(hrTime.attendance(db, { month: String(req.query.month || ''), employeeId: req.query.employee || null })));
+    admin.post('/hr/time/attendance', (req, res) => res.json({ id: hrTime.saveAttendance(db, req.body || {}, hrActor(req)) }));
+    admin.post('/hr/time/attendance/import', (req, res) => res.json(hrTime.importAttendance(db, (req.body || {}).csv, hrActor(req), { dryRun: Boolean((req.body || {}).dry_run) })));
+    admin.get('/hr/time/overtime', (req, res) => res.json({ overtime: hrTime.overtime(db, { month: req.query.month || '', status: req.query.status || '', employeeId: req.query.employee || null }) }));
+    admin.post('/hr/time/overtime', (req, res) => res.status(201).json({ id: hrTime.addOvertime(db, req.body || {}, hrActor(req)) }));
+    admin.post('/hr/time/overtime/:id(\\d+)/:action(approve|reject)', (req, res) => { hrTime.overtimeAction(db, req.params.id, req.params.action, hrActor(req)); res.json({ ok: true }); });
+    admin.post('/hr/time/overtime-rules', (req, res) => res.status(201).json({ id: hrTime.addOvertimeRule(db, req.body || {}, hrActor(req)) }));
+    admin.post('/hr/time/overtime-rules/:id(\\d+)/:action(approve|retire)', (req, res) => { hrTime.overtimeRuleAction(db, req.params.id, req.params.action, hrActor(req)); res.json({ ok: true }); });
+    admin.post('/hr/time/eos-rules', (req, res) => res.status(201).json({ id: hrTime.addEosRule(db, req.body || {}, hrActor(req)) }));
+    admin.post('/hr/time/eos-rules/:id(\\d+)/:action(approve|retire)', (req, res) => { hrTime.eosRuleAction(db, req.params.id, req.params.action, hrActor(req)); res.json({ ok: true }); });
+    admin.get('/hr/time/settlements', (req, res) => res.json({ settlements: hrTime.settlements(db) }));
+    admin.post('/hr/time/settlements', (req, res) => res.status(201).json({ settlement: hrTime.getSettlement(db, hrTime.prepareSettlement(db, req.body || {}, hrActor(req))) }));
+    admin.get('/hr/time/settlements/:id(\\d+)', (req, res) => res.json({ settlement: hrTime.getSettlement(db, req.params.id) }));
+    admin.post('/hr/time/settlements/:id(\\d+)/:action(refresh|approve|pay|cancel)', (req, res) => {
+        hrTime.settlementAction(db, req.params.id, req.params.action, req.body || {}, hrActor(req));
+        res.json({ settlement: hrTime.getSettlement(db, req.params.id) });
+    });
+    admin.get('/hr/time/settlements/:id(\\d+)/:kind(statement|certificate).pdf', (req, res) => {
+        res.set({ 'Content-Type': 'application/pdf', 'Cache-Control': 'private, no-store' });
+        hrTime.settlementPdf(db, req.params.id, req.params.kind, getSettings(db), res);
+    });
+    // The employee's own: balances, requests (a request for themselves only), overtime
+    const myFile = (req) => {
+        const file = hr.mine(db, req.user.id);
+        if (!file) throw httpError(404, 'لا يوجد ملف موظف مرتبط بحسابك');
+        return file.employee;
+    };
+    admin.get('/hr/me/leave', (req, res) => res.json(hrTime.mine(db, myFile(req).id)));
+    admin.post('/hr/me/leave', (req, res) => {
+        const b = req.body || {};
+        res.status(201).json({ id: hrTime.requestLeave(db, { type_id: b.type_id, from_date: b.from_date, to_date: b.to_date, reason: b.reason, employee_id: myFile(req).id }, hrActor(req)) });
+    });
+    admin.post('/hr/me/leave/:id(\\d+)/cancel', (req, res) => {
+        const me = myFile(req);
+        const r = hrTime.leaves(db, { employeeId: me.id }).find((x) => x.id === Number(req.params.id));
+        if (!r) throw httpError(404, 'الطلب غير موجود');
+        if (r.status !== 'requested') throw httpError(400, 'يُلغى الطلب قبل مراجعته فقط');
+        hrTime.leaveAction(db, r.id, 'cancel', {}, { ...hrActor(req), manager: false, hr: false });
+        res.json({ ok: true });
     });
 
     /* ---- Monthly commissions (managers only: the route is not mapped to a section); each employee sees their own ---- */

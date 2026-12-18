@@ -95,8 +95,21 @@ const TABLES = [
     ['hr_payroll_runs', 'مسيرات الرواتب'],
     ['hr_payroll_employees', 'موظفو المسيرات'],
     ['hr_payroll_lines', 'بنود المسيرات'],
-    ['hr_payroll_payments', 'دفعات الرواتب']
+    ['hr_payroll_payments', 'دفعات الرواتب'],
+    // Phase 6 (3.80.0)
+    ['hr_time_settings', 'إعدادات الدوام'],
+    ['hr_holidays', 'العطلات'],
+    ['hr_leave_types', 'أنواع الإجازات'],
+    ['hr_overtime_rules', 'قواعد العمل الإضافي'],
+    ['hr_eos_rules', 'قواعد نهاية الخدمة'],
+    ['hr_leave_allocations', 'أرصدة الإجازات'],
+    ['hr_leave_requests', 'طلبات الإجازات'],
+    ['hr_attendance', 'الحضور'],
+    ['hr_attendance_changes', 'تصحيحات الحضور'],
+    ['hr_overtime', 'العمل الإضافي'],
+    ['hr_final_settlements', 'تسويات نهاية الخدمة']
 ];
+const HR_PHASE6 = ['hr_leave_allocations', 'hr_leave_requests', 'hr_attendance', 'hr_attendance_changes', 'hr_overtime', 'hr_final_settlements'];
 const HR_PHASE5 = ['hr_salary_structures', 'hr_salary_structure_lines', 'hr_payroll_runs', 'hr_payroll_employees', 'hr_payroll_lines', 'hr_payroll_payments'];
 const HR_PHASE4 = ['hr_incentive_policies', 'hr_incentive_versions', 'hr_incentive_txns'];
 const HR_PHASE3 = ['hr_violations', 'hr_violation_employees', 'hr_violation_steps', 'hr_violation_settlements'];
@@ -105,10 +118,10 @@ const HR_PHASE2 = ['hr_expenses', 'hr_advances', 'hr_advance_installments', 'hr_
 /* Sheets added after the first backups: an older file without them keeps the current data */
 const OPTIONAL = new Set(['invoice_revisions', 'overhead_sizes', 'overhead_motors', 'overhead_types', 'bonus_months', 'knowledge_items', 'motor_sections', 'motor_items', 'motor_extra_fees',
     'staff_users', 'leads', 'lead_assignments', 'lead_messages', 'lead_notes', 'invoices', 'payments', 'work_orders', 'work_order_events', 'customers', 'service_requests',
-    'wallet_requests', 'wallet_entries', 'customer_external_refs', 'hr_document_types', 'hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents', ...HR_PHASE2, 'hr_violation_types', 'hr_deduction_rules', ...HR_PHASE3, ...HR_PHASE4, 'hr_salary_components', 'hr_payroll_rules', ...HR_PHASE5]);
+    'wallet_requests', 'wallet_entries', 'customer_external_refs', 'hr_document_types', 'hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents', ...HR_PHASE2, 'hr_violation_types', 'hr_deduction_rules', ...HR_PHASE3, ...HR_PHASE4, 'hr_salary_components', 'hr_payroll_rules', ...HR_PHASE5, 'hr_time_settings', 'hr_holidays', 'hr_leave_types', 'hr_overtime_rules', 'hr_eos_rules', ...HR_PHASE6]);
 /* Restored together or not at all (a customer without its messages, or messages of another
    backup's customers, would be inconsistent) */
-const GROUPS = [['leads', 'lead_messages', 'lead_notes'], ['invoices', 'payments'], ['work_orders', 'work_order_events'], ['wallet_requests', 'wallet_entries'], ['hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents'], HR_PHASE2, HR_PHASE3, HR_PHASE4, HR_PHASE5];
+const GROUPS = [['leads', 'lead_messages', 'lead_notes'], ['invoices', 'payments'], ['work_orders', 'work_order_events'], ['wallet_requests', 'wallet_entries'], ['hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents'], HR_PHASE2, HR_PHASE3, HR_PHASE4, HR_PHASE5, HR_PHASE6];
 const INFO_SHEET = 'معلومات';
 /* Receipt photos (wallet_receipts) are images: each one is written as Base64 text in pieces of
    at most 30,000 characters (an Excel cell holds 32,767), one piece per row, joined on restore. */
@@ -133,7 +146,7 @@ const exportedColumns = (db, table) => columnsOf(db, table).filter((c) => !(NOT_
 async function exportWorkbook(db, { receipts = true, passwords = true } = {}) {
     require('./wallets').ensureTables(db);
     require('./hr-violations').ensureTables(db);
-    require('./hr-payroll').ensureTables(db);
+    require('./hr-time').ensureTables(db);
     const wb = new (xl().Workbook)();
     wb.creator = 'Radma pricing';
     wb.created = new Date();
@@ -232,7 +245,7 @@ async function readWorkbook(buffer) {
 async function restoreWorkbook(db, buffer) {
     require('./wallets').ensureTables(db);
     require('./hr-violations').ensureTables(db);
-    require('./hr-payroll').ensureTables(db);
+    require('./hr-time').ensureTables(db);
     const data = await readWorkbook(buffer);
     if (!data.settings.rows.length) throw err400('ورقة الإعدادات فارغة — الملف غير صالح للاستعادة');
     for (const group of GROUPS) {
@@ -270,6 +283,7 @@ async function restoreWorkbook(db, buffer) {
             if (data.hr_employees && !data.hr_expenses) for (const t of [...HR_PHASE2].reverse()) db.prepare(`DELETE FROM ${t}`).run();
             if (data.hr_employees && !data.hr_violations) for (const t of [...HR_PHASE3].reverse()) db.prepare(`DELETE FROM ${t}`).run();
             if (data.hr_employees && !data.hr_payroll_runs) for (const t of [...HR_PHASE5].reverse()) db.prepare(`DELETE FROM ${t}`).run();
+            if (data.hr_employees && !data.hr_leave_requests) for (const t of [...HR_PHASE6].reverse()) db.prepare(`DELETE FROM ${t}`).run();
             for (const [table, label] of present) {
                 const cols = exportedColumns(db, table).filter((c) => data[table].header.includes(c));
                 if (!cols.length) throw err400(`ورقة «${label}» لا تحتوي أسماء الأعمدة في الصف الأول`);
