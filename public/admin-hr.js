@@ -1499,7 +1499,7 @@ async function hrRepPreview(key) {
 
 async function hrRepCost() {
     try {
-        const c = await api('GET', '/api/admin/hr/reports/cost?month=' + $id('hrRepMonth').value);
+        const c = await api('GET', '/api/admin/hr/reports/cost-summary?month=' + $id('hrRepMonth').value);
         $id('hrRepCost').innerHTML = `${c.incomplete ? '<p class="status-text">⚠️ بعض الموظفين بلا مسير معتمد لهذا الشهر — الإجمالي غير مكتمل، لا يُبنى عليه حكم ربحية.</p>' : ''}
             <div class="money-grid">${hrCard('التكلفة (استحقاق)', hrMoney(c.total))}${hrCard('المدفوع نقداً (للمقارنة)', hrMoney(c.cash_paid))}</div>
             <p class="status-text">حسب القسم: ${c.by_department.map((x) => `${esc(x.name)} ${hrMoney(x.total)}`).join('، ')} — حسب مركز التكلفة: ${c.by_cost_center.map((x) => `${esc(x.name)} ${hrMoney(x.total)}`).join('، ')}</p>

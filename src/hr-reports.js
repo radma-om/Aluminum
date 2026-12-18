@@ -178,10 +178,20 @@ function dashboard(db, { month = thisMonth() } = {}, user) {
 
 /* One month: per employee — the approved payroll's earnings and employer share (by the run's period),
    the company expenses and claims attributed to them (by the expense date), and what was paid in cash */
+/* An employee's department or cost centre as it was on a date: from the dated history of src/hr.js
+   (the last change on or before the date; else the value before the first later change; else the current one) */
+function asOf(db, e, field, date) {
+    const before = db.prepare('SELECT new_value FROM hr_employee_history WHERE employee_id = ? AND field = ? AND effective_date <= ? ORDER BY effective_date DESC, id DESC LIMIT 1').get(e.id, field, date);
+    if (before) return before.new_value;
+    const after = db.prepare('SELECT old_value FROM hr_employee_history WHERE employee_id = ? AND field = ? AND effective_date > ? ORDER BY effective_date, id LIMIT 1').get(e.id, field, date);
+    return after ? after.old_value : e[field];
+}
+
 function costOf(db, month) {
     const people = new Map();
+    const monthEnd = `${month}-31`;
     const row = (e) => {
-        if (!people.has(e.id)) people.set(e.id, { employee_id: e.id, name_ar: e.name_ar, emp_no: e.emp_no, department: e.department || null, cost_center: e.cost_center || null,
+        if (!people.has(e.id)) people.set(e.id, { employee_id: e.id, name_ar: e.name_ar, emp_no: e.emp_no, department: asOf(db, e, 'department', monthEnd) || null, cost_center: asOf(db, e, 'cost_center', monthEnd) || null,
             wages_bz: 0, employer_bz: 0, expenses_bz: 0, claims_bz: 0, cash_wages_bz: 0, cash_expenses_bz: 0, payroll: false, by_center: {} });
         return people.get(e.id);
     };

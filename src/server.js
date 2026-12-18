@@ -2456,7 +2456,8 @@ function createApp(db, { agentClient } = {}) {
     /* ---- الموارد البشرية — المرحلة 7 (src/hr-reports.js): dashboard, actual cost, reports, performance indicators,
        the employee's portal. Each report is checked per section here, the same rule for the screen and the file ---- */
     admin.get('/hr/reports/dashboard', (req, res) => res.json(hrReports.dashboard(db, { month: String(req.query.month || new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 7)) }, req.user)));
-    admin.get('/hr/reports/cost', (req, res) => res.json(hrReports.cost(db, { month: String(req.query.month || '') || undefined }, req.user)));
+    // The dashboard's cost summary (the «cost» report itself is /hr/reports/cost)
+    admin.get('/hr/reports/cost-summary', (req, res) => res.json(hrReports.cost(db, { month: String(req.query.month || '') || undefined }, req.user)));
     admin.get('/hr/reports', (req, res) => res.json({ reports: hrReports.reportList(req.user) }));
     // Phase 8: what the management still has to decide before the payroll is used (managers and the payroll section)
     admin.get('/hr/reports/readiness', (req, res) => {
