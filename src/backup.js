@@ -87,6 +87,9 @@ const TABLES = [
     ['hr_incentive_policies', 'سياسات العمولات'],
     ['hr_incentive_versions', 'إصدارات سياسات العمولات'],
     ['hr_incentive_txns', 'معاملات العمولات'],
+    // 3.82.1: the cutover month and the policy conflicts
+    ['hr_incentive_settings', 'إعدادات العمولات'],
+    ['hr_incentive_conflicts', 'تعارضات العمولات'],
     // Phase 5 (3.79.0)
     ['hr_salary_components', 'بنود الرواتب'],
     ['hr_payroll_rules', 'قواعد المسير'],
@@ -96,6 +99,10 @@ const TABLES = [
     ['hr_payroll_employees', 'موظفو المسيرات'],
     ['hr_payroll_lines', 'بنود المسيرات'],
     ['hr_payroll_payments', 'دفعات الرواتب'],
+    // 3.82.1: bank batches and their items, payment-instruction changes
+    ['hr_payroll_export_batches', 'حزم ملف البنك'],
+    ['hr_payroll_export_items', 'بنود حزم ملف البنك'],
+    ['hr_payroll_instruction_changes', 'تغييرات تعليمات الدفع'],
     // Phase 6 (3.80.0)
     ['hr_time_settings', 'إعدادات الدوام'],
     ['hr_holidays', 'العطلات'],
@@ -115,16 +122,17 @@ const TABLES = [
 const HR_PHASE6 = ['hr_leave_allocations', 'hr_leave_requests', 'hr_attendance', 'hr_attendance_changes', 'hr_overtime', 'hr_final_settlements'];
 const HR_PHASE5 = ['hr_salary_structures', 'hr_salary_structure_lines', 'hr_payroll_runs', 'hr_payroll_employees', 'hr_payroll_lines', 'hr_payroll_payments'];
 const HR_PHASE4 = ['hr_incentive_policies', 'hr_incentive_versions', 'hr_incentive_txns'];
+const HR_BANK_BATCHES = ['hr_payroll_export_batches', 'hr_payroll_export_items', 'hr_payroll_instruction_changes'];
 const HR_PHASE3 = ['hr_violations', 'hr_violation_employees', 'hr_violation_steps', 'hr_violation_settlements'];
 // HR money and assets point at the employees: restored with them, or cleared when an older file brings employees without them
 const HR_PHASE2 = ['hr_expenses', 'hr_advances', 'hr_advance_installments', 'hr_advance_repayments', 'hr_assets', 'hr_asset_assignments', 'hr_asset_events'];
 /* Sheets added after the first backups: an older file without them keeps the current data */
 const OPTIONAL = new Set(['invoice_revisions', 'overhead_sizes', 'overhead_motors', 'overhead_types', 'bonus_months', 'knowledge_items', 'motor_sections', 'motor_items', 'motor_extra_fees',
     'staff_users', 'leads', 'lead_assignments', 'lead_messages', 'lead_notes', 'invoices', 'payments', 'work_orders', 'work_order_events', 'customers', 'service_requests',
-    'wallet_requests', 'wallet_entries', 'customer_external_refs', 'hr_document_types', 'hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents', ...HR_PHASE2, 'hr_violation_types', 'hr_deduction_rules', ...HR_PHASE3, ...HR_PHASE4, 'hr_salary_components', 'hr_payroll_rules', ...HR_PHASE5, 'hr_time_settings', 'hr_holidays', 'hr_leave_types', 'hr_overtime_rules', 'hr_eos_rules', ...HR_PHASE6, 'hr_kpis', 'hr_kpi_results']);
+    'wallet_requests', 'wallet_entries', 'customer_external_refs', 'hr_document_types', 'hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents', ...HR_PHASE2, 'hr_violation_types', 'hr_deduction_rules', ...HR_PHASE3, ...HR_PHASE4, 'hr_salary_components', 'hr_payroll_rules', ...HR_PHASE5, ...HR_BANK_BATCHES, 'hr_incentive_settings', 'hr_incentive_conflicts', 'hr_time_settings', 'hr_holidays', 'hr_leave_types', 'hr_overtime_rules', 'hr_eos_rules', ...HR_PHASE6, 'hr_kpis', 'hr_kpi_results']);
 /* Restored together or not at all (a customer without its messages, or messages of another
    backup's customers, would be inconsistent) */
-const GROUPS = [['leads', 'lead_messages', 'lead_notes'], ['invoices', 'payments'], ['work_orders', 'work_order_events'], ['wallet_requests', 'wallet_entries'], ['hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents'], HR_PHASE2, HR_PHASE3, HR_PHASE4, HR_PHASE5, HR_PHASE6, ['hr_kpis', 'hr_kpi_results']];
+const GROUPS = [['leads', 'lead_messages', 'lead_notes'], ['invoices', 'payments'], ['work_orders', 'work_order_events'], ['wallet_requests', 'wallet_entries'], ['hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents'], HR_PHASE2, HR_PHASE3, HR_PHASE4, HR_PHASE5, HR_BANK_BATCHES, HR_PHASE6, ['hr_kpis', 'hr_kpi_results']];
 const INFO_SHEET = 'معلومات';
 /* Receipt photos (wallet_receipts) are images: each one is written as Base64 text in pieces of
    at most 30,000 characters (an Excel cell holds 32,767), one piece per row, joined on restore. */
@@ -286,6 +294,9 @@ async function restoreWorkbook(db, buffer) {
             if (data.hr_employees && !data.hr_expenses) for (const t of [...HR_PHASE2].reverse()) db.prepare(`DELETE FROM ${t}`).run();
             if (data.hr_employees && !data.hr_violations) for (const t of [...HR_PHASE3].reverse()) db.prepare(`DELETE FROM ${t}`).run();
             if (data.hr_employees && !data.hr_payroll_runs) for (const t of [...HR_PHASE5].reverse()) db.prepare(`DELETE FROM ${t}`).run();
+            // A 3.82.0 file: its runs, without the bank batches and instruction changes that pointed at the current ones
+            if (data.hr_payroll_runs && !data.hr_payroll_export_batches) for (const t of [...HR_BANK_BATCHES].reverse()) db.prepare(`DELETE FROM ${t}`).run();
+            if (data.hr_incentive_policies && !data.hr_incentive_conflicts) db.prepare('DELETE FROM hr_incentive_conflicts').run();
             if (data.hr_employees && !data.hr_kpi_results) for (const t of ['hr_kpi_results']) db.prepare(`DELETE FROM ${t}`).run();
             if (data.hr_employees && !data.hr_leave_requests) for (const t of [...HR_PHASE6].reverse()) db.prepare(`DELETE FROM ${t}`).run();
             for (const [table, label] of present) {

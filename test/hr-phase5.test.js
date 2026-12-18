@@ -42,7 +42,12 @@ test('the example: 150 + 30 + 20 + 35 + 25 + 10 = 270, less an approved 15 → 2
     const run = pay.createRun(db, { period: '2026-11', pay_date: '2026-11-28' }, BOSS);
     pay.addManualLine(db, run, { employee_id: emp, component: 'BONUS', amount: '35', reason: 'مكافأة قرار الإدارة رقم 7' }, BOSS);
     pay.addManualLine(db, run, { employee_id: emp, component: 'OVERTIME', amount: '10', reason: '5 ساعات معتمدة' }, BOSS);
-    pay.addManualLine(db, run, { employee_id: emp, component: 'OTHER_DED', amount: '15', reason: 'استقطاع معتمد بقرار موثق' }, BOSS);
+    // A manual deduction is structured (3.82.1, HR-F04): an approved rule in force and its document
+    const vio = require('../src/hr-violations');
+    const dr = vio.addRule(db, { nature: 'debt', title: 'استرداد مبالغ موثقة', legal_reference: 'مرجع (يُثبت)', effective_from: '2026-01-01' }, BOSS);
+    vio.ruleAction(db, dr, 'approve', OTHER);
+    assert.throws(() => pay.addManualLine(db, run, { employee_id: emp, component: 'OTHER_DED', amount: '15', reason: 'نص فقط' }, BOSS), /قاعدة استقطاع معتمدة/);
+    pay.addManualLine(db, run, { employee_id: emp, component: 'OTHER_DED', amount: '15', reason: 'استقطاع معتمد بقرار موثق', rule_id: dr, document_ref: 'قرار 12' }, BOSS);
     assert.throws(() => pay.addManualLine(db, run, { employee_id: emp, component: 'BONUS', amount: '5' }, BOSS), /سبب/);
     assert.throws(() => pay.addManualLine(db, run, { employee_id: emp, component: 'BASIC', amount: '5', reason: 'x' }, BOSS), /غير مسموح/);
     const r = pay.getRun(db, run);
@@ -109,7 +114,10 @@ test('blocking errors: a negative net; social protection without an approved rul
     assert.deepEqual(e.errors, []);
     assert.equal(e.net, 250 - 17.5, '7% of 250 from the employee');
     assert.equal(e.employer_cost, 26.25, 'the company\'s share is not taken from the net');
-    pay.addManualLine(db, run, { employee_id: emp, component: 'OTHER_DED', amount: '300', reason: 'خطأ مقصود' }, BOSS);
+    const vio = require('../src/hr-violations');
+    const dr = vio.addRule(db, { nature: 'debt', title: 'استرداد', legal_reference: 'مرجع', effective_from: '2026-01-01' }, BOSS);
+    vio.ruleAction(db, dr, 'approve', OTHER);
+    pay.addManualLine(db, run, { employee_id: emp, component: 'OTHER_DED', amount: '300', reason: 'خطأ مقصود', rule_id: dr, document_ref: 'مستند' }, BOSS);
     assert.match(pay.getRun(db, run).employees[0].errors.join(' '), /سالب/);
     assert.throws(() => pay.action(db, run, 'approve', {}, OTHER), /أخطاء مانعة/);
 });
@@ -182,10 +190,13 @@ test('the payroll section, the bank CSV (managers, after approval, not WPS) and 
     assert.equal(r.body.run.employees.length, 2);
     assert.equal(r.body.run.employees.find((e) => e.employee_id === mine).bank.account, '••••0017', 'masked for the clerk');
     assert.equal((await call('POST', `/api/admin/hr/payroll/runs/${run.id}/approve`, null, clerk)).status, 403);
-    assert.equal((await call('GET', `/api/admin/hr/payroll/runs/${run.id}/bank.csv`)).status, 400, 'not before approval');
+    assert.equal((await call('POST', `/api/admin/hr/payroll/runs/${run.id}/bank-batches`)).status, 400, 'not before approval');
     assert.equal((await call('GET', `/api/admin/hr/me/payslips/${run.id}.pdf`, null, worker)).status, 404, 'no payslip before approval');
     r = await call('POST', `/api/admin/hr/payroll/runs/${run.id}/approve`);
     assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal((await call('GET', `/api/admin/hr/payroll/runs/${run.id}/bank.csv`)).status, 404, 'downloading creates nothing');
+    assert.equal((await call('POST', `/api/admin/hr/payroll/runs/${run.id}/bank-batches`, null, clerk)).status, 403, 'managers only');
+    assert.equal((await call('POST', `/api/admin/hr/payroll/runs/${run.id}/bank-batches`)).status, 201);
     const csv = await call('GET', `/api/admin/hr/payroll/runs/${run.id}/bank.csv`);
     const text = csv.body.toString('utf8');
     assert.match(text, /OM610270368024675120017.*300\.000/);
