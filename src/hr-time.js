@@ -729,6 +729,8 @@ function settlementAction(db, id, what, input, actor) {
             db.prepare("UPDATE hr_employees SET status = 'terminated', service_end_date = ?, updated_at = datetime('now') WHERE id = ?").run(s.end_date, e.id);
             if (e.status !== 'terminated') db.prepare('INSERT INTO hr_employee_history (employee_id, field, old_value, new_value, effective_date, by_name) VALUES (?, ?, ?, ?, ?, ?)')
                 .run(e.id, 'status', e.status, 'terminated', s.end_date, actor.name);
+            // A calculated run from that month on still pays the full month: calculated again before anyone approves it
+            invalidateRuns(db, s.end_date, '9999-12-31');
             if (s.disable_login && e.user_id) {
                 db.prepare('UPDATE staff_users SET active = 0 WHERE id = ?').run(e.user_id);
                 db.prepare('DELETE FROM staff_sessions WHERE user_id = ?').run(e.user_id);

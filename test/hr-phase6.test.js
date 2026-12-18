@@ -254,3 +254,23 @@ test('Codex #272: approving or cancelling a less-than-full-pay leave sends a cal
     time.leaveAction(db, l2, 'approve', {}, OTHER);
     assert.equal(pay.getRun(db, run).status, 'draft');
 });
+
+test('Codex #273: approving a final settlement (or changing service dates) sends a calculated run back to be calculated again', () => {
+    const { db, emp, structure } = base();
+    structure(emp, '2026-01-01', { BASIC: '300' });
+    const run = pay.createRun(db, { period: '2026-11' }, BOSS);
+    pay.calculate(db, run, BOSS);
+    assert.equal(pay.getRun(db, run).employees[0].net, 300);
+    const s = time.prepareSettlement(db, { employee_id: emp, end_date: '2026-11-15', reason: 'resignation' }, CLERK);
+    time.settlementAction(db, s, 'approve', {}, BOSS);
+    assert.equal(pay.getRun(db, run).status, 'draft', 'a stale full month cannot be approved');
+    assert.throws(() => pay.action(db, run, 'approve', {}, OTHER), /المحسوب/);
+    pay.calculate(db, run, BOSS);
+    assert.equal(pay.getRun(db, run).employees[0].net, 150);
+    // A service date edited in the file: the same
+    const e2 = hr.create(db, { name_ar: 'ثانٍ', hire_date: '2026-01-01' }, BOSS);
+    structure(e2, '2026-01-01', { BASIC: '300' });
+    pay.calculate(db, run, BOSS);
+    hr.update(db, e2, { hire_date: '2026-11-16' }, BOSS);
+    assert.equal(pay.getRun(db, run).status, 'draft');
+});
