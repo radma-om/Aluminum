@@ -140,3 +140,14 @@ test('size: a run of 150 employees with leave and overtime is calculated in a fe
     rep.dashboard(db, { month: '2026-11' }, MANAGER);
     assert.ok(Date.now() - t1 < 3000);
 });
+
+test('Codex #276: a structure that starts in the future is not counted as ready today', () => {
+    const db = openDatabase(':memory:');
+    rep.ensureTables(db);
+    const e = hr.create(db, { name_ar: 'مستقبلي', hire_date: '2025-01-01' }, BOSS);
+    const s = pay.addStructure(db, e, { effective_from: '2099-01-01', lines: { BASIC: '300' }, social_protection: true }, BOSS);
+    pay.approveStructure(db, s, OTHER);
+    const r = rep.readiness(db);
+    assert.equal(r.items.find((i) => i.key === 'structures').status, 'todo');
+    assert.equal(r.items.find((i) => i.key === 'spf').status, 'ok', 'not covered today either');
+});

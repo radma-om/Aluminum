@@ -83,12 +83,12 @@ function readiness(db) {
     const add = (key, label, ok, detail, where, level = 'todo') => items.push({ key, label, status: ok ? 'ok' : level, detail, where });
     const active = n("SELECT COUNT(*) AS n FROM hr_employees WHERE status IN ('active', 'on_leave', 'suspended')");
     const noStructure = n(`SELECT COUNT(*) AS n FROM hr_employees e WHERE e.status IN ('active', 'on_leave', 'suspended')
-        AND NOT EXISTS (SELECT 1 FROM hr_salary_structures s WHERE s.employee_id = e.id AND s.status = 'approved' AND (s.effective_to IS NULL OR s.effective_to >= date('now')))`);
+        AND NOT EXISTS (SELECT 1 FROM hr_salary_structures s WHERE s.employee_id = e.id AND s.status = 'approved' AND s.effective_from <= date('now', '+4 hours') AND (s.effective_to IS NULL OR s.effective_to >= date('now', '+4 hours')))`);
     add('employees', 'ملفات الموظفين', active > 0, `${active} موظفاً في الخدمة`, 'الموارد البشرية ← الموظفون');
     add('structures', 'هياكل رواتب معتمدة لكل موظف في الخدمة', active > 0 && noStructure === 0, noStructure ? `${noStructure} بلا هيكل معتمد ساري` : 'كلهم لهم هيكل معتمد', 'الرواتب ← هياكل الرواتب');
     const noBank = n("SELECT COUNT(*) AS n FROM hr_employees WHERE status IN ('active', 'on_leave', 'suspended') AND bank_account IS NULL");
     add('bank', 'حسابات بنكية معتمدة (مراجَعة من حساب آخر)', noBank === 0, noBank ? `${noBank} بلا حساب معتمد — لا يدخلون ملف البنك` : 'مكتملة', 'ملف الموظف ← الحساب البنكي');
-    const covered = n(`SELECT COUNT(DISTINCT employee_id) AS n FROM hr_salary_structures WHERE status = 'approved' AND social_protection = 1 AND (effective_to IS NULL OR effective_to >= date('now'))`);
+    const covered = n(`SELECT COUNT(DISTINCT employee_id) AS n FROM hr_salary_structures WHERE status = 'approved' AND social_protection = 1 AND effective_from <= date('now', '+4 hours') AND (effective_to IS NULL OR effective_to >= date('now', '+4 hours'))`);
     const spf = n("SELECT COUNT(DISTINCT component) AS n FROM hr_payroll_rules WHERE status = 'approved' AND component IN ('SPF_EMP', 'SPF_ER')");
     add('spf', 'قواعد الحماية الاجتماعية (النسب والمرجع الرسمي)', !covered || spf === 2, covered ? `${covered} مشمولاً — القواعد المعتمدة ${spf} من 2` : 'لا موظف مشمولاً حالياً', 'الرواتب ← قواعد الحماية الاجتماعية', covered ? 'todo' : 'info');
     const time = require('./hr-time');
