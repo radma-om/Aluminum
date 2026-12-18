@@ -224,3 +224,26 @@ test('Codex #274: sales and collection indicators read the real invoices and pay
     assert.ok(!JSON.stringify(r.rows).includes('OM610270368024675120017'));
     assert.deepEqual(Object.keys(r.rows[0]).sort(), r.columns.map((c) => c[0]).sort());
 });
+
+test('Codex #277: a past month keeps its department and cost centre after a transfer; the cost report preview has its own route', async (t) => {
+    const { db, emp, structure } = base();
+    structure(emp, { BASIC: '300' });
+    const run = pay.createRun(db, { period: '2026-11' }, BOSS);
+    pay.calculate(db, run, BOSS);
+    pay.action(db, run, 'approve', {}, OTHER);
+    hr.update(db, emp, { department: 'المبيعات', cost_center: 'CC-NEW', effective_date: '2026-12-01' }, BOSS);
+    const c = rep.cost(db, { month: '2026-11' }, MANAGER_USER);
+    assert.deepEqual(c.by_department.map((x) => x.name), ['التركيب'], 'November stays where it was');
+    assert.deepEqual(c.by_cost_center.map((x) => x.name), ['CC-INST']);
+    assert.equal(rep.report(db, 'cost', { from: '2026-11', to: '2026-11' }, MANAGER_USER).rows[0].cost_center, 'CC-INST');
+    // HTTP: the summary and the report are two routes
+    const http = require('node:http');
+    const server = http.createServer(createApp(db));
+    await new Promise((r) => server.listen(0, r));
+    t.after(() => server.close());
+    const get = async (u) => (await fetch(`http://127.0.0.1:${server.address().port}${u}`, { headers: { Authorization: 'Bearer ' + OWNER } })).json();
+    const preview = await get('/api/admin/hr/reports/cost?from=2026-11&to=2026-11');
+    assert.ok(Array.isArray(preview.rows) && preview.columns.length, 'the report preview');
+    const summary = await get('/api/admin/hr/reports/cost-summary?month=2026-11');
+    assert.equal(summary.total, 300);
+});
