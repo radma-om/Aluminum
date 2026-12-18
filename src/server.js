@@ -2459,6 +2459,11 @@ function createApp(db, { agentClient } = {}) {
     // The dashboard's cost summary (the «cost» report itself is /hr/reports/cost)
     admin.get('/hr/reports/cost-summary', (req, res) => res.json(hrReports.cost(db, { month: String(req.query.month || '') || undefined }, req.user)));
     admin.get('/hr/reports', (req, res) => res.json({ reports: hrReports.reportList(req.user) }));
+    // Phase 8: what the management still has to decide before the payroll is used (managers and the payroll section)
+    admin.get('/hr/reports/readiness', (req, res) => {
+        if (!hrReports.access(req.user).money) throw httpError(403, 'للإدارة وقسم «الرواتب»');
+        res.json(hrReports.readiness(db));
+    });
     admin.get('/hr/reports/:key([a-z_]+).csv', (req, res) => {
         const r = hrReports.report(db, req.params.key, { from: req.query.from, to: req.query.to }, req.user);
         audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: `تصدير تقرير: ${r.title}`, method: 'GET', path: req.path, details: { report: r.key, ...r.filters, rows: r.rows.length } });
