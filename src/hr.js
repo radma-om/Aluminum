@@ -312,6 +312,11 @@ function update(db, id, input, actor) {
         if (Object.prototype.hasOwnProperty.call(input, 'manager_employee_id')) set.manager_employee_id = checkManager(db, input.manager_employee_id, before.id);
         const cols = Object.keys(set).filter((k) => String(set[k] ?? '') !== String(before[k] ?? ''));
         if (!cols.length) return before.id;
+        // The days of service changed: a calculated (not yet approved) payroll run is calculated again before approval (phase 5)
+        if (cols.some((c) => ['hire_date', 'start_date', 'service_end_date', 'status'].includes(c))
+            && db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'hr_payroll_runs'").get()) {
+            db.prepare("UPDATE hr_payroll_runs SET status = 'draft' WHERE kind = 'regular' AND status IN ('calculated', 'review')").run();
+        }
         db.prepare(`UPDATE hr_employees SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = datetime('now') WHERE id = ?`)
             .run(...cols.map((c) => set[c]), before.id);
         const hist = db.prepare('INSERT INTO hr_employee_history (employee_id, field, old_value, new_value, effective_date, by_name) VALUES (?, ?, ?, ?, ?, ?)');
