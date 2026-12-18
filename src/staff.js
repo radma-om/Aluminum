@@ -323,6 +323,7 @@ function sectionsFor(method, path) {
         [/^\/hr\/me$/, 'any'],
         // Each account's own payslips (approved runs only)
         [/^\/hr\/me\/payslips(\/|$)/, 'any'],
+        [/^\/hr\/me\/(leave|time)(\/|$)/, 'any'],
         [/^\/hr\/payroll(\/|$)/, ['payroll']],
         // Violations and investigations: their own, stricter section (the «hr» section alone does not open them)
         [/^\/hr\/(violations|violation-meta|deduction-rules)(\/|$)/, ['hr_violations']],
