@@ -6,6 +6,15 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.82.0', date: '2026-12-18',
+        ar: ['«الموارد البشرية» المرحلة الثامنة: «جاهزية التشغيل» في «لوحة وتقارير» — قائمة بما بقي على الإدارة قبل أول مسير (الهياكل، الحسابات البنكية، الحماية الاجتماعية، أيام الراحة، الأرصدة، القواعد، المدير الثاني، قالب WPS) دون تفعيل أي قاعدة',
+            'تصحيح: الإجازة بدون راتب تخفض تكلفة الأجر الفعلية في تقرير التكلفة (بخلاف قسط السلفة)، وفهارس لتسريع المسير والتقارير',
+            'اختبارات أمن (لا قسيمة أو ملف زميل بتغيير الرقم، الحساب البنكي مقنّع لغير المدير، لا اعتماد ذاتي، اعتمادان متزامنان يعطيان واحداً، لا أسرار في السجل والإشعارات) واختبار قبول لشهر كامل تتطابق فيه الدفاتر، ودليل التشغيل والتقرير النهائي'],
+        en: ['«Human resources» phase eight: «Operating readiness» in «Dashboard and reports» — what the management still has to decide before the first payroll (structures, bank accounts, social protection, rest days, balances, rules, a second manager, the WPS template), without turning any rule on',
+            'Fix: an unpaid leave lowers the actual wage cost in the cost report (unlike an advance instalment); indexes to speed up the payroll and the reports',
+            'Security tests (no colleague\'s payslip or file by changing an id, bank details masked for non-managers, no self-approval, two simultaneous approvals give one, no secrets in the log or notifications) and an acceptance test of a whole month where the books agree; the operations guide and the final report']
+    },
+    {
         version: '3.81.0', date: '2026-12-18',
         ar: ['«الموارد البشرية» المرحلة السابعة: «لوحة وتقارير» — الموظفون والوثائق، والرواتب المعتمدة والمدفوعة والمتأخرة، والعمولات، والسلف والمطالبات والعهد، والمخالفات، والإجازات. كلٌّ بحسب صلاحية الحساب',
             'تكلفة الموظفين على أساس الاستحقاق (الأجور وحصة صاحب العمل والمصروفات المنسوبة)، حسب القسم ومركز التكلفة، مع المدفوع نقداً منفصلاً. والشهر بلا مسير معتمد «غير مكتمل». و13 تقريراً CSV بنفس صلاحيات الشاشة، ويُسجَّل التصدير',

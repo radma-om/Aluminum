@@ -1467,6 +1467,14 @@ async function loadHrReports() {
                 <p class="status-text">تكلفة آخر 6 أشهر: ${d.cost_trend.map((x) => `${esc(x.month)}: ${hrMoney(x.total)}${x.incomplete ? ' (غير مكتمل)' : ''}`).join(' — ')}</p>
                 <button class="btn btn-outline btn-sm" onclick="hrRepCost()"><i class="fas fa-coins"></i> تكلفة الموظفين لهذا الشهر</button><div id="hrRepCost"></div>`;
         }
+        if (d.payroll) {
+            try {
+                const rd = await api('GET', '/api/admin/hr/reports/readiness');
+                const icon = { ok: '✅', todo: '⛔', info: 'ℹ️' };
+                html += `<details${rd.ready ? '' : ' open'}><summary><b>جاهزية التشغيل ${rd.ready ? '✅' : '— قرارات مطلوبة قبل أول مسير'}</b></summary>
+                    <ul class="status-text">${rd.items.map((i) => `<li>${icon[i.status]} <b>${esc(i.label)}</b> — ${esc(i.detail)}${i.status !== 'ok' && i.where !== '—' ? ` <small>(${esc(i.where)})</small>` : ''}</li>`).join('')}</ul></details>`;
+            } catch { /* readiness is optional on this screen */ }
+        }
         if (d.incentives) html += `<h4>العمولات — ${esc(month)}</h4><div class="money-grid">${hrCard('محسوبة بانتظار الاعتماد', hrMoney(d.incentives.calculated))}${hrCard('معتمدة', hrMoney(d.incentives.approved))}${hrCard('مدفوعة', hrMoney(d.incentives.paid))}${hrCard('غير مسددة (كل الفترات)', hrMoney(d.incentives.unpaid_all))}</div>`;
         if (d.violations) html += `<h4>المخالفات</h4><div class="money-grid">${hrCard('مفتوحة', d.violations.open)}${hrCard('بانتظار الاعتماد', d.violations.awaiting_approval)}${hrCard('اعتراضات', d.violations.appealed)}${hrCard('المبالغ المعتمدة', hrMoney(d.violations.approved_amount))}${hrCard('المسوّى', hrMoney(d.violations.settled_amount))}</div>`;
         if (canSee('hr')) html += `<h4>مؤشرات الأداء</h4><button class="btn btn-outline btn-sm" onclick="hrKpis()"><i class="fas fa-bullseye"></i> مؤشرات ${esc(month)}</button><div id="hrKpiBox"></div>`;
