@@ -349,8 +349,8 @@ function lockedFor(db, employeeId, from, to) {
 
 /* A calculated (not yet approved) run of these months no longer matches the approved leaves: back to draft,
    so it is calculated again before anyone can approve it */
-function invalidateRuns(db, from, to) {
-    db.prepare("UPDATE hr_payroll_runs SET status = 'draft' WHERE kind = 'regular' AND status IN ('calculated', 'review') AND period >= ? AND period <= ?").run(from.slice(0, 7), to.slice(0, 7));
+function invalidateRuns(db, from, to, reason = 'تغيّرت إجازة بأجر ناقص في هذه الفترة — أعد الاحتساب', by = null) {
+    require('./hr-payroll').invalidate(db, { fromPeriod: from, toPeriod: to, reason, by });
 }
 
 /* Returns { id, notify } — notify: the employee's account to tell (the caller sends the app notification) */
@@ -730,7 +730,7 @@ function settlementAction(db, id, what, input, actor) {
             if (e.status !== 'terminated') db.prepare('INSERT INTO hr_employee_history (employee_id, field, old_value, new_value, effective_date, by_name) VALUES (?, ?, ?, ?, ?, ?)')
                 .run(e.id, 'status', e.status, 'terminated', s.end_date, actor.name);
             // A calculated run from that month on still pays the full month: calculated again before anyone approves it
-            invalidateRuns(db, s.end_date, '9999-12-31');
+            invalidateRuns(db, s.end_date, '9999-12-31', 'اعتُمدت تسوية نهائية لموظف — أعد الاحتساب', actor.name);
             if (s.disable_login && e.user_id) {
                 db.prepare('UPDATE staff_users SET active = 0 WHERE id = ?').run(e.user_id);
                 db.prepare('DELETE FROM staff_sessions WHERE user_id = ?').run(e.user_id);

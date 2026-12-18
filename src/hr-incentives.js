@@ -106,7 +106,26 @@ function ensureTables(db) {
         );
         -- One transaction per policy, event and beneficiary (and one reversal of it): never counted twice
         CREATE UNIQUE INDEX IF NOT EXISTS hr_incentive_once ON hr_incentive_txns(policy_id, event_key, IFNULL(user_id, 0), is_reversal);
+        -- 3.82.1: settings (the cutover from «المكافآت والعمولات»), and conflicts left for the management (HR-F07/F08)
+        CREATE TABLE IF NOT EXISTS hr_incentive_settings (
+            key   TEXT PRIMARY KEY,
+            value TEXT
+        );
+        CREATE TABLE IF NOT EXISTS hr_incentive_conflicts (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            period      TEXT NOT NULL,
+            event_key   TEXT NOT NULL,
+            user_id     INTEGER,
+            group_key   TEXT NOT NULL,
+            policies    TEXT NOT NULL,
+            created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS hr_incentive_conflicts_period ON hr_incentive_conflicts(period);
     `);
+    // Conflict group and «may be added on top» of a version (approved with it, HR-F08)
+    const vcols = db.prepare('PRAGMA table_info(hr_incentive_versions)').all().map((c) => c.name);
+    if (!vcols.includes('conflict_group')) db.exec('ALTER TABLE hr_incentive_versions ADD COLUMN conflict_group TEXT');
+    if (!vcols.includes('stackable')) db.exec('ALTER TABLE hr_incentive_versions ADD COLUMN stackable INTEGER NOT NULL DEFAULT 0');
 }
 
 /* ------------------------------ Policies and versions ------------------------------ */
@@ -144,7 +163,9 @@ function cleanVersion(db, input) {
         basis: input.basis, rate_percent: rate, fixed_bz: fixed, threshold_bz: input.threshold ? toBz(input.threshold, 'الهدف / الحد الأدنى', { allowZero: true }) : 0,
         tiers_json: tiers ? JSON.stringify(tiers) : null, tier_mode: input.tier_mode || 'marginal',
         cap_bz: input.cap ? toBz(input.cap, 'السقف') : null, scope_json: JSON.stringify(scope), split_json: split ? JSON.stringify(split) : null,
-        effective_from: from, effective_to: to
+        effective_from: from, effective_to: to,
+        // HR-F08: policies of one group are exclusive on an event (the most specific wins) unless a version allows stacking
+        conflict_group: optText(input.conflict_group, 40), stackable: input.stackable ? 1 : 0
     };
 }
 
@@ -216,30 +237,111 @@ function policies(db) {
         versions: db.prepare('SELECT * FROM hr_incentive_versions WHERE policy_id = ? ORDER BY version DESC').all(p.id).map((v) => {
             const scope = parse(v.scope_json, {});
             return { ...v, basis_label: BASES[v.basis], fixed: v.fixed_bz == null ? null : omr(v.fixed_bz), threshold: omr(v.threshold_bz), cap: v.cap_bz == null ? null : omr(v.cap_bz),
-                tiers: parse(v.tiers_json, null), scope, scope_names: (scope.user_ids || []).map((id) => users.get(id) || `#${id}`), split: parse(v.split_json, null) };
+                tiers: parse(v.tiers_json, null), scope, scope_names: (scope.user_ids || []).map((id) => users.get(id) || `#${id}`), split: parse(v.split_json, null),
+                conflict_group: v.conflict_group || `${p.kind}:${v.basis}`, stackable: Boolean(v.stackable), priority: (scope.user_ids || []).length ? 'موظف محدد (أعلى)' : 'دور (عامة)',
+                overlaps: v.status === 'retired' ? [] : overlapsOf(db, v) };
         })
     }));
 }
 
-/* The plans already set in «المكافآت والعمولات» (target and % per account) become draft policies — never active by themselves */
+/* ------------------------------ One source of commissions (HR-F07) ------------------------------ */
+/* Before the cutover month the legacy «المكافآت والعمولات» statement is the source (it is approved and paid
+   there); from it on, only these policies. The month is proposed by a manager and approved by another; until then
+   the policies are not calculated (no two parallel sources). */
+const setting = (db, key) => { const r = db.prepare('SELECT value FROM hr_incentive_settings WHERE key = ?').get(key); return r ? parse(r.value, null) : null; };
+const putSetting = (db, key, value) => db.prepare('INSERT INTO hr_incentive_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, JSON.stringify(value));
+
+function cutover(db) { ensureTables(db); return setting(db, 'cutover'); }
+
+function proposeCutover(db, month, actor) {
+    ensureTables(db);
+    if (!actor.manager) throw err(403, 'شهر الانتقال للإدارة');
+    if (!isMonth(month)) throw err(400, 'شهر الانتقال بصيغة YYYY-MM');
+    const cur = cutover(db);
+    if (cur && cur.status === 'approved') throw err(400, `شهر الانتقال معتمد (${cur.month}) — لا يُغيَّر بعد الاعتماد`);
+    // Not a month already approved in the legacy statement (it is paid there)
+    const closed = db.prepare("SELECT month FROM bonus_months WHERE month >= ? ORDER BY month LIMIT 1").get(month);
+    if (closed) throw err(400, `كشف ${closed.month} معتمد في «المكافآت والعمولات» — اختر شهراً بعده`);
+    putSetting(db, 'cutover', { month, status: 'proposed', proposed_by: actor.name, proposed_by_id: actor.id ?? null, at: new Date().toISOString() });
+    return cutover(db);
+}
+
+function approveCutover(db, actor) {
+    ensureTables(db);
+    if (!actor.manager) throw err(403, 'شهر الانتقال للإدارة');
+    const cur = cutover(db);
+    if (!cur || cur.status !== 'proposed') throw err(400, 'لا يوجد شهر انتقال مقترح');
+    if (accountKey(cur.proposed_by_id) === accountKey(actor.id)) throw err(403, 'يعتمد شهر الانتقال مدير غير الذي اقترحه');
+    putSetting(db, 'cutover', { ...cur, status: 'approved', approved_by: actor.name, approved_at: new Date().toISOString() });
+    return cutover(db);
+}
+
+/* The plans of «المكافآت والعمولات» (target and % per account) as draft policies — safe to run again: one policy
+   per account (its source); a plan changed since becomes a NEW draft version (never an edit of an approved one);
+   an unchanged one adds nothing. Returns the comparison. */
 function importPlans(db, actor, month) {
     ensureTables(db);
     if (!actor.manager) throw err(403, 'سياسات العمولات للإدارة');
     if (!isMonth(month)) throw err(400, 'شهر بداية السريان بصيغة YYYY-MM');
+    const report = [];
     let made = 0;
+    let drafted = 0;
     for (const u of db.prepare('SELECT id, display_name, role, bonus_target, bonus_percent FROM staff_users WHERE bonus_percent > 0').all()) {
         const source = `bonuses:user:${u.id}`;
-        if (db.prepare('SELECT 1 FROM hr_incentive_policies WHERE source = ?').get(source)) continue;
         const tech = u.role === 'technician';
-        createPolicy(db, {
-            name: `${tech ? 'مكافأة التركيب' : 'عمولة المبيعات'} الشهرية — ${u.display_name} (منقولة من «المكافآت والعمولات»)`, kind: tech ? 'installation' : 'sales',
-            basis: tech ? 'monthly_installation' : 'monthly_sales', rate_percent: u.bonus_percent, threshold: tech ? 0 : String(Number(u.bonus_target || 0).toFixed(3)),
-            user_ids: [u.id], effective_from: month, notes: 'نُقلت كما هي: تحتاج اعتماد مدير قبل أن تُحتسب'
-        }, actor, { source });
-        made++;
+        const plan = { rate_percent: Number(u.bonus_percent), threshold_bz: tech ? 0 : Math.round(Number(u.bonus_target || 0) * 1000) };
+        const p = db.prepare('SELECT * FROM hr_incentive_policies WHERE source = ?').get(source);
+        if (!p) {
+            createPolicy(db, {
+                name: `${tech ? 'مكافأة التركيب' : 'عمولة المبيعات'} الشهرية — ${u.display_name} (منقولة من «المكافآت والعمولات»)`, kind: tech ? 'installation' : 'sales',
+                basis: tech ? 'monthly_installation' : 'monthly_sales', rate_percent: u.bonus_percent, threshold: tech ? 0 : String(Number(u.bonus_target || 0).toFixed(3)),
+                user_ids: [u.id], effective_from: month, notes: 'نُقلت كما هي: تحتاج اعتماد مدير قبل أن تُحتسب'
+            }, actor, { source });
+            made++;
+            report.push({ user: u.display_name, change: 'new', legacy: plan });
+            continue;
+        }
+        const latest = db.prepare("SELECT * FROM hr_incentive_versions WHERE policy_id = ? AND status != 'retired' ORDER BY version DESC LIMIT 1").get(p.id);
+        const same = latest && latest.rate_percent === plan.rate_percent && latest.threshold_bz === plan.threshold_bz;
+        if (same) { report.push({ user: u.display_name, change: 'none', legacy: plan }); continue; }
+        // Changed in the legacy screen: a new version to approve, dated — what was counted keeps its version
+        addVersion(db, p.id, { basis: latest ? latest.basis : (tech ? 'monthly_installation' : 'monthly_sales'), rate_percent: plan.rate_percent,
+            threshold: (plan.threshold_bz / 1000).toFixed(3), user_ids: [u.id], effective_from: month }, actor);
+        drafted++;
+        report.push({ user: u.display_name, change: 'new_version', legacy: plan, current: latest ? { rate_percent: latest.rate_percent, threshold_bz: latest.threshold_bz, status: latest.status } : null });
     }
-    return made;
+    return { made, drafted, report };
 }
+
+/* After the cutover a change made in the legacy screen is a draft version of the policy — not an edit of a rate */
+function draftFromLegacy(db, userId, { target, percent, effective_from }, actor) {
+    ensureTables(db);
+    const cut = cutover(db);
+    const u = db.prepare('SELECT id, display_name, role FROM staff_users WHERE id = ?').get(Number(userId));
+    if (!u) throw err(404, 'الموظف غير موجود');
+    const p = db.prepare('SELECT * FROM hr_incentive_policies WHERE source = ?').get(`bonuses:user:${u.id}`);
+    const from = isMonth(effective_from) ? effective_from : cut.month;
+    if (from < cut.month) throw err(400, 'السريان لا يسبق شهر الانتقال');
+    const tech = u.role === 'technician';
+    const input = { basis: tech ? 'monthly_installation' : 'monthly_sales', rate_percent: percent, threshold: tech ? 0 : String(Number(target || 0).toFixed(3)), user_ids: [u.id], effective_from: from };
+    if (!p) return { policy_id: createPolicy(db, { ...input, name: `${tech ? 'مكافأة التركيب' : 'عمولة المبيعات'} الشهرية — ${u.display_name}`, kind: tech ? 'installation' : 'sales', notes: 'من «المكافآت والعمولات» بعد الانتقال' }, actor, { source: `bonuses:user:${u.id}` }), draft: true };
+    addVersion(db, p.id, input, actor);
+    return { policy_id: p.id, draft: true };
+}
+
+/* Approved versions of the same group whose scope and months overlap this one (shown before approving it) */
+function overlapsOf(db, v) {
+    const scope = parse(v.scope_json, {});
+    const kind = (db.prepare('SELECT kind FROM hr_incentive_policies WHERE id = ?').get(v.policy_id) || {}).kind;
+    return db.prepare(`SELECT o.*, p.name, p.kind FROM hr_incentive_versions o JOIN hr_incentive_policies p ON p.id = o.policy_id
+        WHERE o.status = 'approved' AND o.policy_id != ? AND o.effective_from <= ? AND (o.effective_to IS NULL OR o.effective_to >= ?)`).all(v.policy_id, v.effective_to || '9999-12', v.effective_from)
+        .filter((o) => (o.conflict_group || `${o.kind}:${o.basis}`) === (v.conflict_group || `${kind}:${v.basis}`))
+        .filter((o) => { const s = parse(o.scope_json, {}); return (s.user_ids || []).some((x) => (scope.user_ids || []).includes(x)) || (s.roles || []).some((x) => (scope.roles || []).includes(x))
+            || (scope.user_ids || []).length > 0 || (s.user_ids || []).length > 0; })
+        .map((o) => ({ policy_id: o.policy_id, name: o.name, version: o.version, stackable: Boolean(o.stackable) }));
+}
+
+function conflicts(db, period) { ensureTables(db); return db.prepare('SELECT * FROM hr_incentive_conflicts WHERE period = ? ORDER BY id').all(String(period)).map((c) => ({ ...c, policies: parse(c.policies, []) })); }
 
 /* ------------------------------ Calculation ------------------------------ */
 
@@ -354,7 +456,11 @@ function calculate(db, month, actor, { settings = require('./db').getSettings(db
     ensureTables(db);
     if (!actor.manager) throw err(403, 'احتساب العمولات للإدارة');
     if (!isMonth(month)) throw err(400, 'الشهر بصيغة YYYY-MM');
-    const out = { added: 0, updated: 0, pending_cost: 0, reversals: 0, voided: 0 };
+    // HR-F07: one source of commissions per month — the cutover approved by the management
+    const cut = cutover(db);
+    if (!cut || cut.status !== 'approved') throw err(400, 'لم يُعتمد شهر الانتقال من «المكافآت والعمولات» — قرار الإدارة قبل احتساب السياسات (منع الازدواج)');
+    if (month < cut.month) throw err(400, `${month} قبل شهر الانتقال (${cut.month}) — عمولته في «المكافآت والعمولات»`);
+    const out = { added: 0, updated: 0, pending_cost: 0, reversals: 0, voided: 0, conflicts: 0 };
     const cache = {};
     const by = [actor.name, actor.id ?? null];
     const versionOf = (id) => db.prepare('SELECT v.*, p.name FROM hr_incentive_versions v JOIN hr_incentive_policies p ON p.id = v.policy_id WHERE v.id = ?').get(id);
@@ -392,11 +498,49 @@ function calculate(db, month, actor, { settings = require('./db').getSettings(db
         const versions = db.prepare(`SELECT v.*, p.name FROM hr_incentive_versions v JOIN hr_incentive_policies p ON p.id = v.policy_id
             WHERE v.status = 'approved' AND v.effective_from <= ? AND (v.effective_to IS NULL OR v.effective_to >= ?)`).all(month, month);
         const seen = new Set();
+        // HR-F08: gather every (version, event, beneficiary), then keep per conflict group only the most specific
+        // policy (a policy naming the person before one for their role); stacking only where a version allows it;
+        // a tie at the top is a conflict left to the management (no transaction, approval of the month blocked)
+        db.prepare('DELETE FROM hr_incentive_conflicts WHERE period = ?').run(month);
+        const candidates = [];
         for (const v of versions) {
             const split = parse(v.split_json, null);
             for (const ev of eventsFor(db, v.basis, month, settings, cache)) {
                 if (!inScope(db, v, ev.user_id)) continue;
-                for (const share of distribute(amountFor(v, ev), split, ev.user_id)) {
+                for (const share of distribute(amountFor(v, ev), split, ev.user_id)) candidates.push({ v, ev, share });
+            }
+        }
+        const kinds = new Map(db.prepare('SELECT id, kind FROM hr_incentive_policies').all().map((p) => [p.id, p.kind]));
+        const priority = (v, userId) => ((parse(v.scope_json, {}).user_ids || []).includes(userId) ? 2 : 1);
+        const groups = new Map();
+        for (const c of candidates) {
+            // Default group: same kind and basis (a sales commission and a profit commission are distinct, both kept)
+            const g = `${c.ev.key}|${c.share.user_id}|${c.v.conflict_group || `${kinds.get(c.v.policy_id)}:${c.v.basis}`}`;
+            if (!groups.has(g)) groups.set(g, []);
+            groups.get(g).push(c);
+        }
+        const chosen = [];
+        const excluded = new Set();
+        for (const [g, list] of groups) {
+            const exclusive = list.filter((c) => !c.v.stackable);
+            chosen.push(...list.filter((c) => c.v.stackable));
+            if (!exclusive.length) continue;
+            const top = Math.max(...exclusive.map((c) => priority(c.v, c.share.user_id)));
+            const best = exclusive.filter((c) => priority(c.v, c.share.user_id) === top);
+            const policies = [...new Set(best.map((c) => c.v.policy_id))];
+            if (policies.length > 1) {
+                db.prepare('INSERT INTO hr_incentive_conflicts (period, event_key, user_id, group_key, policies) VALUES (?, ?, ?, ?, ?)')
+                    .run(month, best[0].ev.key, best[0].share.user_id || null, g.split('|')[2], JSON.stringify(best.map((c) => ({ policy_id: c.v.policy_id, name: c.v.name }))));
+                out.conflicts++;
+                for (const c of exclusive) excluded.add(`${c.v.policy_id}|${c.ev.key}|${c.share.user_id}`);
+                continue;
+            }
+            chosen.push(best[0]);
+            for (const c of exclusive) if (c !== best[0]) excluded.add(`${c.v.policy_id}|${c.ev.key}|${c.share.user_id}`);
+        }
+        for (const { v, ev, share } of chosen) {
+            {
+                {
                     const k = `${v.policy_id}|${ev.key}|${share.user_id}`;
                     if (seen.has(k)) continue;
                     seen.add(k);
@@ -436,6 +580,15 @@ function calculate(db, month, actor, { settings = require('./db').getSettings(db
         };
         for (const t of db.prepare("SELECT * FROM hr_incentive_txns WHERE period = ? AND is_reversal = 0 AND status != 'void'").all(month)) {
             if (seen.has(`${t.policy_id}|${t.event_key}|${t.user_id}`)) continue;
+            if (excluded.has(`${t.policy_id}|${t.event_key}|${t.user_id}`)) {
+                // Lost to a more specific policy of its group (or a conflict): an unapproved one is void; an approved one
+                // stays as history and is listed in the integrity report — never reversed by itself
+                if (['calculated', 'pending_cost'].includes(t.status)) {
+                    db.prepare("UPDATE hr_incentive_txns SET status = 'void', note = 'استُبعدت: سياسة أعلى أولوية (أو تعارض) في مجموعة التعارض', calculated_by = ?, calculated_by_id = ?, updated_at = datetime('now') WHERE id = ?").run(...by, t.id);
+                    out.voided++;
+                }
+                continue;
+            }
             const v = db.prepare('SELECT basis FROM hr_incentive_versions WHERE id = ?').get(t.version_id);
             if (!v || eventsOf(v.basis).has(t.event_key)) continue;
             if (['calculated', 'pending_cost'].includes(t.status)) {
@@ -478,6 +631,8 @@ function approveTxns(db, ids, actor) {
             if (t.status === 'pending_cost') throw err(400, 'معاملة بانتظار التكلفة — سجّل التكلفة ثم أعد الاحتساب');
             if (t.status !== 'calculated') continue;
             if (accountKey(t.calculated_by_id) === accountKey(actor.id)) throw err(403, 'يعتمد العمولة مدير غير الذي احتسبها');
+            // HR-F08: a month with a conflict between policies of equal priority waits for the management's choice
+            if (db.prepare('SELECT 1 FROM hr_incentive_conflicts WHERE period = ?').get(t.period)) throw err(409, `تعارض سياسات غير محسوم في ${t.period} — تُحسم السياسة (أو يُسمح بالجمع صراحة) ثم يُعاد الاحتساب`);
             db.prepare("UPDATE hr_incentive_txns SET status = 'approved', approved_by = ?, approved_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(actor.name, t.id);
             n++;
         }
@@ -497,4 +652,5 @@ function summary(db, period) {
     };
 }
 
-module.exports = { KINDS, BASES, STATES, ensureTables, createPolicy, addVersion, versionAction, policies, importPlans, distribute, tiered, calculate, transactions, approveTxns, summary };
+module.exports = { KINDS, BASES, STATES, ensureTables, createPolicy, addVersion, versionAction, policies, importPlans, distribute, tiered, calculate, transactions, approveTxns, summary,
+    cutover, proposeCutover, approveCutover, draftFromLegacy, overlapsOf, conflicts };

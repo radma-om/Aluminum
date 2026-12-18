@@ -78,6 +78,7 @@ function ensureTables(db) {
    turns a rule on: it only says what is missing and where it is set. */
 function readiness(db) {
     ensureTables(db);
+    require('./hr-payroll').ensureTables(db);
     const n = (sql, ...a) => db.prepare(sql).get(...a).n;
     const items = [];
     const add = (key, label, ok, detail, where, level = 'todo') => items.push({ key, label, status: ok ? 'ok' : level, detail, where });
@@ -104,8 +105,77 @@ function readiness(db) {
     add('deductions', 'قواعد الاستقطاع بمرجعها القانوني', n("SELECT COUNT(*) AS n FROM hr_deduction_rules WHERE status = 'approved'") > 0, 'بلا قاعدة لا يُستقطع شيء من الراتب للمخالفات', 'المخالفات ← قواعد الاستقطاع', 'info');
     const managers = n("SELECT COUNT(*) AS n FROM staff_users WHERE role = 'manager' AND active = 1");
     add('approvers', 'مدير ثانٍ للاعتماد المستقل', managers >= 1, `${managers} حساب مدير فعّال إضافة إلى المدير العام — الاعتماد لا يكون من نفس الحساب`, 'المستخدمون والصلاحيات');
+    const cut = require('./hr-incentives').cutover(db);
+    add('cutover', 'شهر الانتقال من «المكافآت والعمولات» إلى سياسات العمولات (بمديرين)', Boolean(cut && cut.approved_at), cut && cut.approved_at ? `من ${cut.month}` : cut ? `مقترح ${cut.month} — بانتظار مدير آخر` : 'غير محدد — السياسات لا تحتسب حتى يُعتمد', 'الموارد البشرية ← سياسات العمولات', 'info');
+    const conflicts = n('SELECT COUNT(*) AS n FROM hr_incentive_conflicts');
+    add('conflicts', 'تعارض سياسات العمولات', conflicts === 0, conflicts ? `${conflicts} تعارضاً يمنع اعتماد عمولات الفترة` : 'لا تعارض', 'الموارد البشرية ← سياسات العمولات');
+    const openB = n("SELECT COUNT(*) AS n FROM hr_payroll_export_batches WHERE status = 'open'");
+    add('batches', 'دفعات البنك بانتظار المطابقة', openB === 0, openB ? `${openB} دفعة مفتوحة` : 'لا دفعات مفتوحة', 'الرواتب ← المسير ← دفعات البنك', 'info');
+    const pendingBank = n('SELECT COUNT(*) AS n FROM hr_employees WHERE bank_pending_json IS NOT NULL');
+    add('bank_pending', 'تغييرات حسابات بنكية بانتظار المراجعة', pendingBank === 0, pendingBank ? `${pendingBank} بانتظار مراجعة من حساب آخر` : 'لا شيء', 'ملف الموظف ← الحساب البنكي', 'info');
     add('wps', 'قالب WPS الرسمي من البنك', false, 'ملف البنك الحالي CSV عادي وليس WPS — يُضاف القالب عند وصوله', '—');
     return { items, ready: items.every((i) => i.status !== 'todo') };
+}
+
+/* Financial integrity (3.82.1, HR-F01…F08): read-only — finds what needs a decision; changes,
+   reverses and deletes nothing. Each finding: { key, finding, level: 'blocker'|'review'|'info', count, rows } */
+function integrity(db) {
+    ensureTables(db);
+    const pay = require('./hr-payroll');
+    const inc = require('./hr-incentives');
+    pay.ensureTables(db);
+    const all = (sql, ...a) => db.prepare(sql).all(...a);
+    const out = [];
+    const add = (key, finding, level, rows) => out.push({ key, finding, level: rows.length ? level : 'ok', count: rows.length, rows: rows.slice(0, 50) });
+    const live = "p.reversed_at IS NULL";
+    add('overpaid', 'مدفوع أكثر من الصافي المعتمد (F02/F03)', 'blocker', all(`SELECT r.id AS run_id, r.period, e.emp_no, e.name_ar, pe.net_bz, SUM(p.amount_bz) AS paid_bz
+        FROM hr_payroll_payments p JOIN hr_payroll_runs r ON r.id = p.run_id JOIN hr_payroll_employees pe ON pe.run_id = p.run_id AND pe.employee_id = p.employee_id
+        JOIN hr_employees e ON e.id = p.employee_id WHERE ${live} GROUP BY p.run_id, p.employee_id HAVING SUM(p.amount_bz) > pe.net_bz`));
+    add('duplicate_refs', 'دفعتان بنفس المرجع لنفس الموظف في نفس المسير (F03)', 'review', all(`SELECT p.run_id, e.emp_no, e.name_ar, lower(trim(p.reference)) AS reference, COUNT(*) AS n, SUM(p.amount_bz) AS total_bz
+        FROM hr_payroll_payments p JOIN hr_employees e ON e.id = p.employee_id WHERE ${live} AND p.reference IS NOT NULL AND trim(p.reference) != ''
+        GROUP BY p.run_id, p.employee_id, lower(trim(p.reference)) HAVING COUNT(*) > 1`));
+    add('open_batches', 'دفعات بنكية بانتظار مطابقة كشف البنك', 'review', all(`SELECT b.id AS batch_id, b.run_id, r.period, b.total_bz, b.created_at,
+        (SELECT COUNT(*) FROM hr_payroll_export_items i WHERE i.batch_id = b.id AND i.status = 'pending') AS pending
+        FROM hr_payroll_export_batches b JOIN hr_payroll_runs r ON r.id = b.run_id WHERE b.status = 'open'`));
+    // An approved, unpaid net whose account changed after the approval: needs a payment-instruction change (F05)
+    const changed = [];
+    for (const pe of all(`SELECT pe.*, r.period, e.emp_no, e.name_ar FROM hr_payroll_employees pe JOIN hr_payroll_runs r ON r.id = pe.run_id JOIN hr_employees e ON e.id = pe.employee_id
+        WHERE r.status IN ('approved', 'exported', 'partially_paid') AND pe.net_bz > pe.paid_bz`)) {
+        const t = pay.payTarget(db, pe);
+        if (t.error) changed.push({ run_id: pe.run_id, period: pe.period, emp_no: pe.emp_no, name_ar: pe.name_ar, reason: t.error });
+    }
+    add('pay_target', 'صافٍ معتمد غير مدفوع بلا حساب معتمد مطابق (F05)', 'blocker', changed);
+    add('bank_pending', 'حسابات بنكية بانتظار المراجعة', 'info', all("SELECT emp_no, name_ar FROM hr_employees WHERE bank_pending_json IS NOT NULL"));
+    add('stale_runs', 'مسيرات أُعيدت للمسودة لتغيّر بيانات مؤثرة (F01)', 'review', all("SELECT id AS run_id, period, kind, stale_reason, stale_at FROM hr_payroll_runs WHERE status = 'draft' AND stale_reason IS NOT NULL"));
+    add('manual_deductions', 'استقطاعات يدوية بلا قاعدة أو مرجع في مسيرات معتمدة سابقاً (F04 — للمراجعة، لا تُعكس تلقائياً)', 'review', all(`SELECT l.run_id, r.period, r.status, e.emp_no, e.name_ar, l.name, -l.amount_bz AS amount_bz, l.note
+        FROM hr_payroll_lines l JOIN hr_payroll_runs r ON r.id = l.run_id JOIN hr_employees e ON e.id = l.employee_id
+        WHERE l.manual = 1 AND l.category = 'deduction' AND (l.rule_id IS NULL OR l.document_ref IS NULL) AND r.status NOT IN ('draft', 'calculated', 'review', 'cancelled')`));
+    // The cumulative cap per rule in a closed period (HR-F06), whatever the split between regular and supplementary runs
+    const over = [];
+    for (const x of all(`SELECT r.period, l.employee_id, MIN(r.id) AS run_id, e.emp_no, e.name_ar FROM hr_payroll_lines l JOIN hr_payroll_runs r ON r.id = l.run_id JOIN hr_employees e ON e.id = l.employee_id
+        WHERE l.category = 'deduction' AND r.status IN ('approved', 'exported', 'partially_paid', 'paid', 'closed') GROUP BY r.period, l.employee_id`)) {
+        const run = db.prepare('SELECT * FROM hr_payroll_runs WHERE id = ?').get(x.run_id);
+        for (const k of pay.capsOf(db, run, x.employee_id)) if (k.used_bz > k.limit_bz) over.push({ period: x.period, emp_no: x.emp_no, name_ar: x.name_ar, rule: k.title, limit_bz: k.limit_bz, used_bz: k.used_bz });
+    }
+    add('cap_exceeded', 'استقطاع تجاوز حد قاعدته في فترة مقفلة (F06 — للمراجعة والتسوية باعتماد مستقل)', 'review', over);
+    const overlaps = [];
+    for (const p of inc.policies(db)) for (const v of p.versions) if (v.status === 'approved' && !v.stackable && (v.overlaps || []).some((o) => !o.stackable)) overlaps.push({ policy: p.name, version: v.version, with: v.overlaps.map((o) => o.name) });
+    add('policy_overlaps', 'سياسات عمولات معتمدة متداخلة وحصرية (F08 — يُحتسب الأخص، والتساوي تعارض)', 'info', overlaps);
+    // The legacy plan and its policy differ (HR-F07): the rate a person is paid must come from one place
+    const legacy = [];
+    for (const u of all("SELECT id, display_name, bonus_percent FROM staff_users WHERE bonus_percent IS NOT NULL AND bonus_percent > 0")) {
+        const p = db.prepare('SELECT id FROM hr_incentive_policies WHERE source = ?').get(`bonuses:user:${u.id}`);
+        const v = p && db.prepare("SELECT rate_percent FROM hr_incentive_versions WHERE policy_id = ? AND status = 'approved' ORDER BY version DESC LIMIT 1").get(p.id);
+        if (!p) legacy.push({ user: u.display_name, legacy_percent: u.bonus_percent, policy: 'غير مستوردة' });
+        else if (v && Number(v.rate_percent) !== Number(u.bonus_percent)) legacy.push({ user: u.display_name, legacy_percent: u.bonus_percent, policy_percent: v.rate_percent });
+    }
+    add('legacy_rates', 'خطة «المكافآت والعمولات» تختلف عن السياسة المعتمدة أو لم تُستورد (F07)', 'info', legacy);
+    const c = inc.cutover(db);
+    add('cutover', 'شهر الانتقال من «المكافآت والعمولات» إلى السياسات (F07)', 'review', c && c.approved_at ? [] : [{ status: c ? 'مقترح بانتظار مدير آخر' : 'غير محدد', month: c ? c.month : null }]);
+    add('double_source', 'شهر معتمد في المصدرين معاً (F07)', 'blocker', c && c.approved_at ? all(`SELECT DISTINCT t.period FROM hr_incentive_txns t WHERE t.status != 'void'
+        AND EXISTS (SELECT 1 FROM bonus_months b WHERE b.month = t.period)`) : []);
+    add('conflicts', 'تعارض سياسات عمولات بنفس الأولوية (F08)', 'blocker', all("SELECT period, event_key, user_id, policies FROM hr_incentive_conflicts ORDER BY period DESC").map((r) => ({ ...r, policies: JSON.parse(r.policies) })));
+    return { findings: out, blockers: out.filter((f) => f.level === 'blocker').length, generated_at: new Date().toISOString(), read_only: true };
 }
 
 /* Who may see what — one rule for the screen and the export */
@@ -487,4 +557,4 @@ function portal(db, employee) {
     return { advances, claims: expenses, assets, commissions, kpis: results };
 }
 
-module.exports = { readiness, KPI_SOURCES, KPI_STATES, REPORTS, ensureTables, access, dashboard, costOf, cost, kpis, saveKpi, kpiResults, setResult, reviewResult, reportList, report, portal, toCsv };
+module.exports = { readiness, integrity, KPI_SOURCES, KPI_STATES, REPORTS, ensureTables, access, dashboard, costOf, cost, kpis, saveKpi, kpiResults, setResult, reviewResult, reportList, report, portal, toCsv };

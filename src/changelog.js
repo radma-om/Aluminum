@@ -6,6 +6,27 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.82.1', date: '2026-12-18',
+        ar: ['إصلاح السلامة المالية للرواتب والعمولات (HR-F01…F08): لا يُعتمد مسير محسوب على بيانات تغيّرت (هيكل، حساب بنكي، عمل إضافي، إجازة…) — يعود للمسودة مع السبب ويُطلب إعادة الاحتساب',
+            'ملف البنك صار «دفعات» بالمتبقي لكل موظف (لا يتكرر المدفوع)، تُحفظ نسختها وتُطابق مع كشف البنك قبل تسجيل الدفع؛ ومن بلا حساب معتمد يظهر استثناءً',
+            'لا تُسجَّل الدفعة مرتين بنفس المرجع أو بإعادة الإرسال، ولا يتجاوز المدفوع الصافي؛ وعكس الدفعة المسجلة خطأً بسبب ظاهر',
+            'الاستقطاع اليدوي يحتاج قاعدة استقطاع معتمدة بمرجعها القانوني ومستنداً — السبب النصي وحده لا يكفي؛ وعمولة سالبة بلا أصلها لا تُخصم من الأجر تلقائياً',
+            'الحساب البنكي الجديد المعتمد يُستخدم وحده؛ وتغيير حساب صافٍ معتمد يمر بـ«تعديل تعليمات الدفع» باعتماد حساب آخر',
+            'حد الاستقطاع تراكمي لكل قاعدة في الفترة مهما تجزأت التسويات، مع عرض الحد والمستخدم والمتبقي',
+            'العمولات: شهر انتقال واحد من «المكافآت والعمولات» إلى السياسات (يقترحه مدير ويعتمده آخر)، واستيراد لا يكرر، وتعديل الخطة بعد الانتقال يُنشئ مسودة إصدار',
+            'سياسات العمولات المتداخلة لا تُجمع إلا إذا اعتُمدت «قابلة للجمع»: يُحتسب الأخص، والتساوي تعارض يمنع الاعتماد حتى يُحسم',
+            'تقرير «السلامة المالية» للقراءة فقط للإدارة، وبنود جديدة في «جاهزية التشغيل»، والنسخ الاحتياطي يشمل الجداول الجديدة'],
+        en: ['Payroll and commission financial integrity (HR-F01…F08): a run calculated on data that has since changed (structure, bank account, overtime, leave…) can no longer be approved — it goes back to draft with the reason and needs a new calculation',
+            'The bank file is now «batches» of each employee\'s remaining amount (nothing paid twice), kept and reconciled with the bank statement before a payment is recorded; employees without an approved account are listed as exceptions',
+            'A payment is never recorded twice for the same reference or a resend, and payments never exceed the net; a payment recorded by mistake is reversed with a visible reason',
+            'A manual deduction needs an approved deduction rule with its legal reference and a document — a text reason alone is not enough; a negative commission without its original is not deducted from pay automatically',
+            'Only the newly approved bank account is used; changing the account of an approved net goes through «payment-instruction change» approved by another account',
+            'The deduction cap is cumulative per rule in the period however the settlements are split, with the cap, used and remaining shown',
+            'Commissions: one cutover month from «Bonuses and commissions» to the policies (proposed by one manager, approved by another), an import that does not duplicate, and a plan edit after the cutover creates a draft version',
+            'Overlapping commission policies are not added up unless approved as «stackable»: the more specific one counts, and a tie is a conflict that blocks approval until decided',
+            'A read-only «financial integrity» report for managers, new «operating readiness» items, and the backup covers the new tables']
+    },
+    {
         version: '3.82.0', date: '2026-12-18',
         ar: ['«الموارد البشرية» المرحلة الثامنة: «جاهزية التشغيل» في «لوحة وتقارير» — قائمة بما بقي على الإدارة قبل أول مسير (الهياكل، الحسابات البنكية، الحماية الاجتماعية، أيام الراحة، الأرصدة، القواعد، المدير الثاني، قالب WPS) دون تفعيل أي قاعدة',
             'تصحيح: الإجازة بدون راتب تخفض تكلفة الأجر الفعلية في تقرير التكلفة (بخلاف قسط السلفة)، وفهارس لتسريع المسير والتقارير',

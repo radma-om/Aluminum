@@ -2309,10 +2309,13 @@ function createApp(db, { agentClient } = {}) {
        calculation (once per event), approval by a manager other than the one who calculated. Managers only. ---- */
     admin.get('/hr/incentives/meta', (req, res) => {
         const month = String(req.query.month || bonuses.thisMonth());
-        res.json({ kinds: hrInc.KINDS, bases: hrInc.BASES, states: hrInc.STATES, summary: hrInc.summary(db, month),
+        res.json({ kinds: hrInc.KINDS, bases: hrInc.BASES, states: hrInc.STATES, summary: hrInc.summary(db, month), cutover: hrInc.cutover(db), conflicts: hrInc.conflicts(db, month),
             users: db.prepare('SELECT id, display_name, role FROM staff_users WHERE active = 1 ORDER BY display_name').all() });
     });
     admin.get('/hr/incentives/policies', (req, res) => res.json({ policies: hrInc.policies(db) }));
+    // HR-F07: the cutover month from «المكافآت والعمولات» — proposed by a manager, approved by another
+    admin.post('/hr/incentives/cutover', (req, res) => res.json({ cutover: hrInc.proposeCutover(db, String((req.body || {}).month || ''), hrActor(req)) }));
+    admin.post('/hr/incentives/cutover/approve', (req, res) => res.json({ cutover: hrInc.approveCutover(db, hrActor(req)) }));
     admin.post('/hr/incentives/policies', (req, res) => res.status(201).json({ id: hrInc.createPolicy(db, req.body || {}, hrActor(req)), policies: hrInc.policies(db) }));
     admin.post('/hr/incentives/policies/:id(\\d+)/versions', (req, res) => {
         hrInc.addVersion(db, req.params.id, req.body || {}, hrActor(req));
@@ -2323,8 +2326,8 @@ function createApp(db, { agentClient } = {}) {
         res.json({ policies: hrInc.policies(db) });
     });
     admin.post('/hr/incentives/import', (req, res) => {
-        const made = hrInc.importPlans(db, hrActor(req), String((req.body || {}).effective_from || bonuses.thisMonth()));
-        res.json({ made, policies: hrInc.policies(db) });
+        const result = hrInc.importPlans(db, hrActor(req), String((req.body || {}).effective_from || bonuses.thisMonth()));
+        res.json({ made: result.made, drafted: result.drafted, report: result.report, policies: hrInc.policies(db) });
     });
     admin.post('/hr/incentives/calculate', (req, res) => {
         const month = String((req.body || {}).month || '');
@@ -2340,6 +2343,8 @@ function createApp(db, { agentClient } = {}) {
        The «payroll» section; approving and paying: managers, never the one who calculated / wrote it ---- */
     admin.get('/hr/payroll/meta', (req, res) => res.json({
         components: hrPay.components(db), categories: hrPay.CATEGORIES, states: hrPay.RUN_STATES, manual: hrPay.MANUAL, rules: hrPay.rules(db), manager: isManager(req),
+        // A manual deduction needs one of these (HR-F04)
+        deduction_rules: db.prepare("SELECT id, title, nature, max_percent, legal_reference, effective_from, effective_to FROM hr_deduction_rules WHERE status = 'approved' ORDER BY title").all(),
         employees: db.prepare("SELECT id, name_ar, emp_no, status FROM hr_employees WHERE status != 'archived' ORDER BY name_ar").all()
     }));
     admin.get('/hr/payroll/structures/:employeeId(\\d+)', (req, res) => res.json({ structures: hrPay.structures(db, req.params.employeeId) }));
@@ -2370,11 +2375,28 @@ function createApp(db, { agentClient } = {}) {
     });
     admin.post('/hr/payroll/runs/:id(\\d+)/pay', (req, res) => { hrPay.pay(db, req.params.id, req.body || {}, hrActor(req)); res.json({ run: hrPay.getRun(db, req.params.id, { fullBank: isManager(req) }) }); });
     // The bank file: a plain CSV (not WPS — see docs/hr); managers only; the download is in the activity log
-    admin.get('/hr/payroll/runs/:id(\\d+)/bank.csv', (req, res) => {
-        const csv = hrPay.exportCsv(db, req.params.id, hrActor(req));
-        audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: 'تصدير ملف رواتب البنك', method: 'GET', path: req.path, details: { run: Number(req.params.id) } });
-        res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="payroll-${Number(req.params.id)}.csv"`, 'Cache-Control': 'no-store' }).send(csv);
+    // 3.82.1 (HR-F02): a bank transfer batch is created with POST — what is still owed, once; GET only downloads a kept
+    // copy (historical, creates nothing). A batch waits for the bank's result: reconciled per employee or cancelled.
+    const runOut = (req) => ({ run: hrPay.getRun(db, req.params.id, { fullBank: isManager(req) }) });
+    admin.post('/hr/payroll/runs/:id(\\d+)/bank-batches', (req, res) => {
+        const b = hrPay.createBatch(db, req.params.id, hrActor(req));
+        audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: 'إنشاء دفعة تحويل رواتب للبنك', method: 'POST', path: req.path, details: { run: Number(req.params.id), batch: b.id } });
+        res.status(201).json({ batch_id: b.id, exceptions: b.exceptions, ...runOut(req) });
     });
+    const sendBatch = (req, res, batchId) => {
+        const f = hrPay.batchFile(db, req.params.id, batchId, hrActor(req));
+        audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: 'تنزيل نسخة دفعة رواتب للبنك (للتدقيق)', method: 'GET', path: req.path, details: { run: Number(req.params.id), batch: f.batch.id } });
+        res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="payroll-${Number(req.params.id)}-batch-${f.batch.id}${f.batch.status === 'open' ? '' : '-history'}.csv"`, 'Cache-Control': 'no-store' }).send(f.csv);
+    };
+    admin.get('/hr/payroll/runs/:id(\\d+)/bank-batches/:batchId(\\d+).csv', (req, res) => sendBatch(req, res, req.params.batchId));
+    // The latest batch's kept copy (the former «bank.csv»: it no longer creates anything)
+    admin.get('/hr/payroll/runs/:id(\\d+)/bank.csv', (req, res) => sendBatch(req, res, null));
+    admin.post('/hr/payroll/runs/:id(\\d+)/bank-batches/:batchId(\\d+)/reconcile', (req, res) => { hrPay.reconcileBatch(db, req.params.id, req.params.batchId, (req.body || {}).results, hrActor(req)); res.json(runOut(req)); });
+    admin.post('/hr/payroll/runs/:id(\\d+)/bank-batches/:batchId(\\d+)/cancel', (req, res) => { hrPay.cancelBatch(db, req.params.id, req.params.batchId, (req.body || {}).reason, hrActor(req)); res.json(runOut(req)); });
+    admin.post('/hr/payroll/runs/:id(\\d+)/payments/:paymentId(\\d+)/reverse', (req, res) => { hrPay.reversePayment(db, req.params.id, req.params.paymentId, (req.body || {}).reason, hrActor(req)); res.json(runOut(req)); });
+    // HR-F05: the destination of an approved net changes only through a request approved by another account
+    admin.post('/hr/payroll/runs/:id(\\d+)/instructions', (req, res) => { hrPay.requestInstruction(db, req.params.id, (req.body || {}).employee_id, (req.body || {}).reason, hrActor(req)); res.status(201).json(runOut(req)); });
+    admin.post('/hr/payroll/runs/:id(\\d+)/instructions/:changeId(\\d+)/:action(approve|reject)', (req, res) => { hrPay.decideInstruction(db, req.params.changeId, req.params.action === 'approve', hrActor(req)); res.json(runOut(req)); });
     admin.get('/hr/payroll/runs/:id(\\d+)/payslips/:employeeId(\\d+).pdf', (req, res) => {
         res.set({ 'Content-Type': 'application/pdf', 'Cache-Control': 'private, no-store' });
         hrPay.payslip(db, req.params.id, req.params.employeeId, getSettings(db), res);
@@ -2464,6 +2486,11 @@ function createApp(db, { agentClient } = {}) {
         if (!hrReports.access(req.user).money) throw httpError(403, 'للإدارة وقسم «الرواتب»');
         res.json(hrReports.readiness(db));
     });
+    // 3.82.1: financial integrity — read-only diagnosis of payments, batches, accounts, deductions and commissions (managers)
+    admin.get('/hr/reports/integrity', (req, res) => {
+        if (!hrReports.access(req.user).manager) throw httpError(403, 'تقرير السلامة المالية للإدارة');
+        res.json(hrReports.integrity(db));
+    });
     admin.get('/hr/reports/:key([a-z_]+).csv', (req, res) => {
         const r = hrReports.report(db, req.params.key, { from: req.query.from, to: req.query.to }, req.user);
         audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: `تصدير تقرير: ${r.title}`, method: 'GET', path: req.path, details: { report: r.key, ...r.filters, rows: r.rows.length } });
@@ -2515,7 +2542,7 @@ function createApp(db, { agentClient } = {}) {
         const s = bonuses.statement(db, bonuses.thisMonth());
         res.json({ period: s.period, stats: s.stats, totals: s.totals, set_up: s.people.some((p) => p.percent > 0) });
     });
-    admin.put('/bonuses/plan/:userId', (req, res) => res.json(bonuses.setPlan(db, req.params.userId, req.body || {})));
+    admin.put('/bonuses/plan/:userId', (req, res) => res.json(bonuses.setPlan(db, req.params.userId, req.body || {}, hrActor(req))));
     admin.post('/bonuses/:month/approve', (req, res) => res.json(bonuses.approve(db, req.params.month, staffName(req))));
     admin.delete('/bonuses/:month/approve', (req, res) => res.json(bonuses.unapprove(db, req.params.month)));
     admin.get('/me/bonus', (req, res) => res.json({ bonus: bonuses.mine(db, req.user, String(req.query.month || bonuses.thisMonth())) }));
