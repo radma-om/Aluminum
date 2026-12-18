@@ -198,3 +198,29 @@ test('backup: the indicators go out and come back', async () => {
     assert.equal(counts.hr_kpi_results, 1);
     assert.equal(rep.kpiResults(dst, { period: '2026-11' })[0].actual, 4);
 });
+
+test('Codex #274: sales and collection indicators read the real invoices and payments; report rows carry only their columns', () => {
+    const { db, emp, structure } = base();
+    const acc = staff.create(db, { username: 'seller', display_name: 'بائع', password: 'pass-12345', permissions: ['quotes'] });
+    hr.update(db, emp, { user_id: acc.id }, BOSS);
+    // An invoice of 110 (100 before VAT) issued in November by the seller, 55 paid in November
+    db.exec(`INSERT INTO invoices (number, access_key, customer_name, customer_phone, items_json, quote_subtotal, subtotal, vat_percent, vat, total, issue_date, status, created_by)
+             VALUES ('INV-1', 'k1', 'عميل', '96891111111', '[]', 100, 100, 10, 10, 110, '2026-11-03', 'issued', 'بائع')`);
+    db.exec("INSERT INTO payments (invoice_id, amount, method, paid_on) VALUES ((SELECT id FROM invoices WHERE number = 'INV-1'), 55, 'cash', '2026-11-10')");
+    const sales = rep.saveKpi(db, { name: 'المبيعات', source: 'sales_net' }, CLERK);
+    const coll = rep.saveKpi(db, { name: 'التحصيل', source: 'collection' }, CLERK);
+    rep.setResult(db, { kpi_id: sales, employee_id: emp, period: '2026-11', target: 1000 }, CLERK);
+    rep.setResult(db, { kpi_id: coll, employee_id: emp, period: '2026-11', target: 1000 }, CLERK);
+    const res = rep.kpiResults(db, { period: '2026-11' });
+    assert.equal(res.find((r) => r.kpi_id === sales).actual, 100);
+    assert.equal(res.find((r) => r.kpi_id === coll).actual, 50, '55 paid × 100/110');
+    // The full account never travels in a report row
+    structure(emp, { BASIC: '300' });
+    hr.requestBank(db, emp, { bank_name: 'بنك', bank_holder: 'S', bank_account: 'OM610270368024675120017' }, CLERK);
+    hr.reviewBank(db, emp, true, BOSS);
+    const run = pay.createRun(db, { period: '2026-11' }, BOSS);
+    pay.calculate(db, run, BOSS);
+    const r = rep.report(db, 'payroll_summary', { from: '2026-11', to: '2026-11' }, PAY_USER);
+    assert.ok(!JSON.stringify(r.rows).includes('OM610270368024675120017'));
+    assert.deepEqual(Object.keys(r.rows[0]).sort(), r.columns.map((c) => c[0]).sort());
+});

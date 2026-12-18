@@ -226,12 +226,14 @@ function actualOf(db, kpi, e, period) {
     if (kpi.source === 'installations') return { actual: bonuses.installationsOf(db, period).filter((w) => w.technician_id === u.id).length, note: null };
     const done = new Map();
     const invs = bonuses.invoicesWithPayments(db).map((i) => bonuses.withBase(db, i, done)).filter((i) => i.owner === u.display_name);
-    if (kpi.source === 'sales_net') return { actual: Number(invs.filter((i) => String(i.issue_date || '').slice(0, 7) === period).reduce((s, i) => s + i.base, 0).toFixed(3)), note: null };
+    // invoicesWithPayments gives the issue date as `date`
+    if (kpi.source === 'sales_net') return { actual: Number(invs.filter((i) => String(i.date || '').slice(0, 7) === period).reduce((s, i) => s + i.base, 0).toFixed(3)), note: null };
     if (kpi.source === 'collection') {
         let total = 0;
+        const paid = db.prepare("SELECT IFNULL(SUM(amount), 0) AS s FROM payments WHERE invoice_id = ? AND substr(paid_on, 1, 7) = ?");
         for (const i of invs) {
             const ratio = i.total ? i.base / i.total : 0;
-            for (const p of i.payments || []) if (String(p.paid_on).slice(0, 7) === period) total += p.amount * ratio;
+            total += paid.get(i.id, period).s * ratio;
         }
         return { actual: Number(total.toFixed(3)), note: 'الدفعات منسوبة بنسبة الأساس إلى إجمالي الفاتورة' };
     }
@@ -398,8 +400,10 @@ function report(db, key, filters, user) {
     if (!allowed(r, access(user))) throw err(403, 'لا صلاحية على هذا التقرير');
     const f = monthRange(filters || {});
     const map = labels()[key] || {};
+    // Only the report's own columns leave here (no raw field such as a bank record), in words, not codes
     const rows = r.rows(db, f).map((row) => {
-        const out = { ...row };
+        const out = {};
+        for (const [col] of r.columns) out[col] = row[col] ?? null;
         for (const [col, words] of Object.entries(map)) if (out[col] != null && words && words[out[col]]) out[col] = words[out[col]];
         return out;
     });
