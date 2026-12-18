@@ -11,38 +11,58 @@ const custMoney = (n) => Number(n || 0).toFixed(3);
 const CUST_LEAD_STATUS = { new: 'جديد', needs_staff: 'يطلب موظفاً', following: 'قيد المتابعة', waiting: 'بانتظار العميل', won: 'تم البيع', lost: 'لم يتم' };
 const custWhen = (s) => (s ? new Date(String(s).replace(' ', 'T') + 'Z').toLocaleDateString(APP_LOCALE, { dateStyle: 'medium' }) : '—');
 
-let custTimer = null;
-function debouncedCustomers() { clearTimeout(custTimer); custTimer = setTimeout(loadCustomers, 250); }
-
-async function loadCustomers() {
-    if (!online) return;
-    const p = new URLSearchParams();
-    if ($id('custSearch').value.trim()) p.set('q', $id('custSearch').value.trim());
-    if ($id('custOwes').checked) p.set('owes', '1');
-    try {
-        const r = await api('GET', '/api/admin/customers?' + p);
+/* The list (3.83.0: the list template — public/admin-list.js): search, governorate, source and «owes»
+   filters as chips, sortable columns, server pages, and the totals of everything filtered */
+const CUST_GOVS = ['مسقط', 'ظفار', 'مسندم', 'البريمي', 'الداخلية', 'شمال الباطنة', 'جنوب الباطنة', 'جنوب الشرقية', 'شمال الشرقية', 'الظاهرة', 'الوسطى'];
+const custList = listView({
+    key: 'custList',
+    url: '/api/admin/customers',
+    defaults: { sort: 'last_activity', dir: 'desc' },
+    filters: () => ({ q: $id('custSearch').value.trim(), governorate: $id('custGov').value, source: $id('custSource').value, owes: $id('custOwes').checked }),
+    chips: () => [
+        $id('custSearch').value.trim() && { label: `بحث: ${$id('custSearch').value.trim()}`, remove: () => { $id('custSearch').value = ''; } },
+        $id('custGov').value && { label: $id('custGov').value === '-' ? 'بلا محافظة' : $id('custGov').value, remove: () => { $id('custGov').value = ''; } },
+        $id('custSource').value && { label: $id('custSource').selectedOptions[0].textContent, remove: () => { $id('custSource').value = ''; } },
+        $id('custOwes').checked && { label: 'عليهم مبالغ', remove: () => { $id('custOwes').checked = false; } }
+    ].filter(Boolean),
+    onClear: () => { $id('custSearch').value = ''; $id('custGov').value = ''; $id('custSource').value = ''; $id('custOwes').checked = false; },
+    render: (r) => {
         $id('custBody').innerHTML = r.customers.map((c) => `
             <tr>
-                <td data-label="التسلسل" dir="ltr"><small>${esc(c.number)}</small></td>
+                <td data-label="التسلسل" dir="ltr"><small>${esc(c.number)}</small>${c.source ? '<br><span class="pill info">مستورد</span>' : ''}</td>
                 <td data-label="العميل"><strong class="no-i18n">${esc(c.name || '—')}</strong></td>
                 <td data-label="الجوال" dir="ltr">+${esc(c.phone)}${c.phone2 ? `<br><small>+${esc(c.phone2)}</small>` : ''}</td>
-                <td data-label="المنطقة">${esc(c.city || '—')}</td>
-                <td data-label="البريد" dir="ltr"><small>${esc(c.email || '—')}</small></td>
+                <td data-label="المنطقة">${esc(c.city || '—')}${c.governorate ? `<br><small>${esc(c.governorate)}</small>` : ''}</td>
                 <td data-label="الموظف المتابع" class="no-i18n">${esc(c.assigned_to || '—')}</td>
                 <td data-label="العروض">${esc(c.quote_count)}</td>
-                <td data-label="الفواتير">${c.invoiced ? custMoney(c.invoiced) : '—'}</td>
-                <td data-label="المدفوع">${c.paid ? custMoney(c.paid) : '—'}</td>
-                <td data-label="المتبقي">${c.balance > 0.0005 ? `<strong style="color:#a93226">${custMoney(c.balance)}</strong>` : '—'}</td>
+                <td data-label="المتبقي" class="money">${c.balance > 0.0005 ? `<strong style="color:#a93226">${custMoney(c.balance)}</strong>` : '—'}</td>
                 <td data-label="أعمال مفتوحة">${c.open_jobs || '—'}</td>
-                <td data-label="تاريخ التسجيل"><small>${esc(custWhen(c.created_at))}</small></td>
                 <td data-label="آخر نشاط"><small>${esc(custWhen(c.last_activity))}</small></td>
                 <td data-label=""><button class="btn btn-outline btn-sm" onclick="openCustomer(${c.id})">الملف</button></td>
-            </tr>`).join('') || '<tr><td colspan="14">لا يوجد عملاء بهذا البحث.</td></tr>';
-        setStatus('custStatus', r.customers.length >= 300 ? 'تظهر أحدث 300 — استخدم البحث للوصول لغيرهم' : '');
-    } catch (err) {
-        setStatus('custStatus', err.message, 'err');
+            </tr>`).join('') || '<tr><td colspan="10">لا يوجد عملاء بهذا البحث.</td></tr>';
+        const t = r.totals || {};
+        $id('custTotals').innerHTML = t.invoiced ? `<span>لكل النتائج (${esc(r.total)}) بالريال العماني:</span><span>الفواتير <b>${custMoney(t.invoiced)}</b></span><span>المدفوع <b>${custMoney(t.paid)}</b></span><span>المتبقي <b>${custMoney(t.balance)}</b></span>` : '';
     }
+});
+$id('custGov').insertAdjacentHTML('beforeend', CUST_GOVS.map((g) => `<option value="${esc(g)}">${esc(g)}</option>`).join('') + '<option value="-">بلا محافظة</option>');
+let custRestored = false;
+
+function loadCustomers() {
+    if (!online) return Promise.resolve();
+    // The first time: this user's filters, sort and page from last time on this device
+    if (!custRestored) {
+        custRestored = true;
+        const f = custList.restore();
+        if (f.q) $id('custSearch').value = f.q;
+        if (f.governorate) $id('custGov').value = f.governorate;
+        if (f.source) $id('custSource').value = f.source;
+        if (f.owes) $id('custOwes').checked = true;
+    }
+    $id('custMore').hidden = !(typeof ME !== 'undefined' && ME && (ME.owner || ME.role === 'manager'));
+    return custList.load();
 }
+// Kept for the other screens that call it after a change
+function debouncedCustomers() { custList.search(); }
 
 async function openCustomer(id) {
     try {
@@ -69,6 +89,9 @@ function renderCustomer({ customer: c, leads, quotes, invoices, work_orders: ord
         <div class="wo-line"><i class="fas fa-location-dot"></i> ${esc([c.city, c.address].filter(Boolean).join(' — ') || '—')}
             ${c.map_url ? ` — <a href="${esc(c.map_url)}" target="_blank" rel="noopener">فتح الخريطة</a>` : ''}</div>
         ${c.notes ? `<div class="wo-desc">${esc(c.notes)}</div>` : ''}
+        ${c.governorate ? `<div class="wo-line"><i class="fas fa-map"></i> ${esc(c.governorate)}</div>` : ''}
+        ${(custCurrent.external_refs || []).length ? `<div class="wo-line"><i class="fas fa-link"></i> ${custCurrent.external_refs.map((x) => `<span class="pill info">${esc(String(x.system).split(':')[0] === 'daftra' ? 'دفترة' : x.system)}: <bdi dir="ltr">${esc(x.ref)}</bdi></span>`).join(' ')}</div>` : ''}
+        ${(custCurrent.contacts || []).length ? `<div class="wo-line"><i class="fas fa-users"></i> جهات الاتصال: ${custCurrent.contacts.map((k) => `${esc(k.name || '—')}${k.phone ? ` <bdi dir="ltr">+${esc(k.phone)}</bdi>` : ''}${k.email ? ` <bdi dir="ltr">${esc(k.email)}</bdi>` : ''}`).join(' — ')}</div>` : ''}
         <div class="money-grid">
             <div><small>عروض الأسعار</small><strong>${esc(c.quote_count)}</strong></div>
             <div><small>إجمالي الفواتير</small><strong>${custMoney(c.invoiced)}</strong></div>

@@ -758,6 +758,9 @@ function migrate(db) {
     };
     // notify_status: result of the WhatsApp (MazBot) message to the sales numbers
     addColumns('quotes', { access_key: 'TEXT', details_json: 'TEXT', notify_status: 'TEXT' });
+    // 3.83.0: the customer's governorate and where the record came from (an import: «daftra:<account>»)
+    addColumns('customers', { governorate: 'TEXT', source: 'TEXT' });
+    addColumns('customer_external_refs', { import_batch_id: 'INTEGER' });
     // Thickness/grade: its own description and the size allowance used for the slat area
     addColumns('shutter_variants', { description: 'TEXT', width_add_cm: 'REAL NOT NULL DEFAULT 0', height_add_cm: 'REAL NOT NULL DEFAULT 0' });
     // Colors can belong to one thickness (NULL = all), replace the price per m² and add a fixed fee
@@ -1053,4 +1056,4 @@ function saveSettings(db, patch) {
     return getSettings(db);
 }
 
-module.exports = { openDatabase, getSettings, saveSettings, resolveDbPath, DEFAULT_SETTINGS };
+module.exports = { openDatabase, getSettings, saveSettings, resolveDbPath, DEFAULT_SETTINGS, WILAYAT };

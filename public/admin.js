@@ -56,13 +56,15 @@ const canSee = (section) => !ME || ME.role === 'manager' || ME.permissions.inclu
 const currentMe = () => (ME ? ME.display_name : 'المدير العام');
 const storedToken = () => { try { return localStorage.getItem('adminToken') || ''; } catch { return ''; } };
 
-async function api(method, url, body) {
+async function api(method, url, body, opts = {}) {
     let token = '';
     try { token = localStorage.getItem('adminToken') || ''; } catch { /* storage blocked */ }
+    // opts.signal: a list cancels its previous search (admin-list.js); opts.raw: a file sent as it is
     const res = await fetch(url, {
         method,
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-        body: body === undefined ? undefined : JSON.stringify(body)
+        signal: opts.signal,
+        headers: opts.raw ? { 'Content-Type': opts.type || 'application/octet-stream', Authorization: 'Bearer ' + token, ...(opts.headers || {}) } : { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: opts.raw ? body : body === undefined ? undefined : JSON.stringify(body)
     });
     if (res.status === 401 || res.status === 503) {
         $id('loginBar').hidden = false;

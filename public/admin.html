@@ -2066,18 +2066,35 @@
         <!-- ==================== TAB: Customers ==================== -->
         <div id="tab-customers" class="tab-content">
             <div class="card">
-                <div class="card-title"><span class="icon"><i class="fas fa-address-book"></i></span> العملاء</div>
-                <p class="status-text" style="margin:0 0 10px">سجل واحد لكل عميل: بياناته، ومحادثاته ومتابعته، وعروضه، وفواتيره (المدفوع والمتبقي)، وأوامر العمل. يُضاف العميل تلقائياً عند أول تواصل (واتساب، الحاسبة، أمر عمل)، ويمكنك إضافته يدوياً.</p>
-                <div class="filter-row">
-                    <input type="search" id="custSearch" placeholder="بحث: الاسم، الجوال، التسلسل، المنطقة، البريد" style="flex:1; min-width:180px; padding:8px 12px; border:2px solid var(--border); border-radius:8px; font-family:inherit" oninput="debouncedCustomers()">
-                    <label class="status-text" style="display:flex; gap:6px; align-items:center"><input type="checkbox" id="custOwes" onchange="loadCustomers()"> عليهم مبالغ فقط</label>
-                    <button class="btn btn-primary btn-sm" onclick="editCustomer(null)">عميل جديد</button>
+                <div class="list-bar">
+                    <div class="card-title"><span class="icon"><i class="fas fa-address-book"></i></span> العملاء <span class="list-total" id="custListCount" aria-live="polite"></span></div>
+                    <button class="btn btn-primary btn-sm" onclick="editCustomer(null)"><i class="fas fa-plus"></i> عميل جديد</button>
+                    <details class="list-more" id="custMore">
+                        <summary class="btn btn-outline btn-sm">المزيد <i class="fas fa-chevron-down"></i></summary>
+                        <div class="menu">
+                            <button type="button" class="mgr-only" onclick="$id('custMore').open = false; openImport()"><i class="fas fa-file-import"></i> استيراد عملاء من دفترة</button>
+                        </div>
+                    </details>
                 </div>
-                <div class="table-wrapper"><table class="stack-table">
-                    <thead><tr><th>التسلسل</th><th>العميل</th><th>الجوال</th><th>المنطقة</th><th>البريد</th><th>الموظف المتابع</th><th>العروض</th><th>الفواتير</th><th>المدفوع</th><th>المتبقي</th><th>أعمال مفتوحة</th><th>تاريخ التسجيل</th><th>آخر نشاط</th><th></th></tr></thead>
+                <p class="status-text" style="margin:0 0 10px">سجل واحد لكل عميل: بياناته، ومحادثاته ومتابعته، وعروضه، وفواتيره (المدفوع والمتبقي)، وأوامر العمل. يُضاف العميل تلقائياً عند أول تواصل (واتساب، الحاسبة، أمر عمل)، ويمكنك إضافته يدوياً.</p>
+                <div class="list-filters">
+                    <input type="search" id="custSearch" placeholder="بحث: الاسم، الجوال، التسلسل، المنطقة، البريد" aria-label="بحث في العملاء" oninput="custList.search()">
+                    <select id="custGov" aria-label="المحافظة" onchange="custList.refilter()"><option value="">كل المحافظات</option></select>
+                    <select id="custSource" aria-label="مصدر السجل" onchange="custList.refilter()">
+                        <option value="">كل المصادر</option>
+                        <option value="manual">من ردما</option>
+                        <option value="imported">مستورد</option>
+                    </select>
+                    <label class="status-text" style="display:flex; gap:6px; align-items:center"><input type="checkbox" id="custOwes" onchange="custList.refilter()"> عليهم مبالغ فقط</label>
+                </div>
+                <div class="chips list-chips" id="custListChips"></div>
+                <div class="list-totals" id="custTotals"></div>
+                <div class="table-wrapper"><table class="stack-table" data-list="custList">
+                    <thead><tr><th data-sort="number">التسلسل</th><th data-sort="name">العميل</th><th>الجوال</th><th data-sort="city">المنطقة</th><th>الموظف المتابع</th><th>العروض</th><th class="money" data-sort="balance">المتبقي</th><th>أعمال مفتوحة</th><th data-sort="last_activity">آخر نشاط</th><th></th></tr></thead>
                     <tbody id="custBody"></tbody>
                 </table></div>
-                <span id="custStatus" class="status-text"></span>
+                <div class="list-pager" id="custListPager"></div>
+                <span id="custListStatus" class="status-text"></span>
             </div>
         </div>
 
@@ -2120,6 +2137,8 @@
                     <button class="chip" data-view="violations" onclick="hrView('violations')">المخالفات</button>
                     <button class="chip manager-only" data-view="incentives" onclick="hrView('incentives')">سياسات العمولات</button>
                     <button class="chip" data-view="payroll" onclick="hrView('payroll')">الرواتب</button>
+                    <button class="chip" data-view="time" onclick="hrView('time')">الدوام والإجازات</button>
+                    <button class="chip" data-view="reports" onclick="hrView('reports')">لوحة وتقارير</button>
                 </div>
                 <div id="hrEmployeesView">
                     <div class="filter-row">
@@ -2176,7 +2195,7 @@
                     <div id="hrIncentives"></div>
                 </div>
                 <div id="hrPayrollView" hidden>
-                    <p class="status-text">هيكل راتب معتمد لكل موظف، ثم مسير شهري يجمع الثابت والعمولات المعتمدة والأقساط والاستقطاعات المأذونة. يعتمد المسير مدير غير الذي احتسبه ويُقفل بعدها؛ والسلف والاستقطاعات لا تُسدَّد إلا عند دفع الصافي. ملف البنك CSV عادي وليس صيغة WPS الرسمية.</p>
+                    <p class="status-text">هيكل راتب معتمد لكل موظف، ثم مسير شهري يجمع الثابت والعمولات المعتمدة والأقساط والاستقطاعات المأذونة. يعتمد المسير مدير غير الذي احتسبه ويُقفل بعدها؛ والسلف والاستقطاعات لا تُسدَّد إلا عند دفع الصافي. ملف البنك دفعات CSV بالمتبقي لكل موظف تُطابق مع كشف البنك قبل تسجيل الدفع، وليس صيغة WPS الرسمية.</p>
                     <div class="filter-row">
                         <button class="btn btn-accent btn-sm" onclick="hrPayNewRun()"><i class="fas fa-plus"></i> مسير جديد</button>
                         <button class="btn btn-outline btn-sm" onclick="hrPayStructures()"><i class="fas fa-sitemap"></i> هياكل الرواتب</button>
@@ -2184,6 +2203,23 @@
                     </div>
                     <div id="hrPayroll"></div>
                     <div id="hrPayrollRun"></div>
+                </div>
+                <div id="hrTimeView" hidden>
+                    <p class="status-text">لا أرقام قانونية افتراضية: أيام الراحة والعطلات وأرصدة الإجازات ومعاملات العمل الإضافي ومكافأة نهاية الخدمة تكتبها الإدارة بمرجعها ويعتمدها مدير آخر. الحضور وحده لا يخصم شيئاً؛ الخصم من إجازة بدون راتب معتمدة أو بند يدوي بسببه.</p>
+                    <div class="chips" id="hrTimeTabs">
+                        <button class="chip on" data-t="leaves" onclick="hrTimeTab('leaves')">الإجازات</button>
+                        <button class="chip" data-t="attendance" onclick="hrTimeTab('attendance')">الحضور</button>
+                        <button class="chip" data-t="overtime" onclick="hrTimeTab('overtime')">العمل الإضافي</button>
+                        <button class="chip" data-t="eos" onclick="hrTimeTab('eos')">نهاية الخدمة</button>
+                        <button class="chip" data-t="setup" onclick="hrTimeTab('setup')">الإعدادات والقواعد</button>
+                    </div>
+                    <div class="filter-row"><input type="month" id="hrTimeMonth" onchange="loadHrTime()"></div>
+                    <div id="hrTime"></div>
+                </div>
+                <div id="hrReportsView" hidden>
+                    <p class="status-text">كل رقم هنا من السجلات المعتمدة، وبحسب صلاحيتك: ما لا تراه في الشاشة لا يصل في التصدير. التكلفة على أساس الاستحقاق، والشهر بلا مسير معتمد يظهر «غير مكتمل».</p>
+                    <div class="filter-row"><input type="month" id="hrRepMonth" onchange="loadHrReports()"></div>
+                    <div id="hrReports"></div>
                 </div>
                 <div id="hrTypesView" hidden>
                     <p class="status-text">أيام التنبيه قبل الانتهاء لكل نوع (افتراضياً 90، 60، 30، 7، ويوم الانتهاء 0). يصل التنبيه إشعاراً للمديرين ومن له صلاحية «الموارد البشرية» والمسؤول عن متابعة الوثيقة، مرة واحدة لكل مرحلة، دون رقم الوثيقة.</p>
@@ -2199,6 +2235,14 @@
         </div>
 
         <div id="tab-wallet" class="tab-content">
+            <div class="card" id="myPortalCard" hidden>
+                <div class="card-title"><span class="icon"><i class="fas fa-id-badge"></i></span> ملفي الوظيفي</div>
+                <div id="myPortal"></div>
+            </div>
+            <div class="card" id="myLeaveCard" hidden>
+                <div class="card-title"><span class="icon"><i class="fas fa-umbrella-beach"></i></span> إجازاتي</div>
+                <div id="myLeave"></div>
+            </div>
             <div class="card" id="myPayslipsCard" hidden>
                 <div class="card-title"><span class="icon"><i class="fas fa-file-invoice-dollar"></i></span> قسائم راتبي</div>
                 <div id="myPayslips"></div>
@@ -2727,6 +2771,23 @@ X-Aluminum-Signature: sha256=HMAC_SHA256(secret, body)
     </div>
 
     <!-- Add / edit a customer -->
+    <!-- 3.83.0: customer import (Daftra ZIP / CSV) — preview, review, apply, rollback -->
+    <div id="impSheet" class="sheet" hidden>
+        <div class="sheet-card" style="max-width:1100px">
+            <button type="button" class="sheet-close" onclick="closeSheet('impSheet')" aria-label="إغلاق">×</button>
+            <h3><i class="fas fa-file-import"></i> استيراد العملاء من دفترة</h3>
+            <p class="status-text">ارفع نسخة دفترة الاحتياطية (ZIP فيه «العملاء» و«جهات اتصال العملاء» بصيغة CSV) أو ملف CSV. تظهر المعاينة أولاً ولا يتغير أي سجل قبل «اعتماد الاستيراد». لا تُرسل رسائل ولا إشعارات، ولا يُستبدل اسم أو بريد أو رقم موجود.</p>
+            <div class="form-grid">
+                <div class="form-group"><label>الملف (ZIP أو CSV)</label><input type="file" id="impFile" accept=".zip,.csv,text/csv,application/zip" onchange="impFileChosen()"></div>
+                <div class="form-group"><label>رقم حساب دفترة <span class="unit">(من اسم الملف عادةً)</span></label><input type="text" id="impAccount" dir="ltr" maxlength="40"></div>
+            </div>
+            <div class="form-buttons" style="margin-top:0"><button type="button" class="btn btn-primary btn-sm" onclick="impPreview()"><i class="fas fa-eye"></i> معاينة</button></div>
+            <span id="impStatus" class="status-text"></span>
+            <div id="impBody"></div>
+            <div id="impHistory"></div>
+        </div>
+    </div>
+
     <div id="custEditSheet" class="sheet" hidden>
         <form class="sheet-card" onsubmit="event.preventDefault(); submitCustomer();">
             <button type="button" class="sheet-close" onclick="closeSheet('custEditSheet')" aria-label="إغلاق">×</button>
@@ -3442,6 +3503,8 @@ X-Aluminum-Signature: sha256=HMAC_SHA256(secret, body)
     <script src="admin-team.js"></script>
     <script src="admin-bonuses.js"></script>
     <script src="admin-pwa.js"></script>
+    <script src="admin-list.js"></script>
+    <script src="admin-import.js"></script>
     <script src="admin-customers.js"></script>
     <script src="admin-quotebuilder.js"></script>
     <script src="admin-sheets.js"></script>

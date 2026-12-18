@@ -312,6 +312,10 @@ function update(db, id, input, actor) {
         if (Object.prototype.hasOwnProperty.call(input, 'manager_employee_id')) set.manager_employee_id = checkManager(db, input.manager_employee_id, before.id);
         const cols = Object.keys(set).filter((k) => String(set[k] ?? '') !== String(before[k] ?? ''));
         if (!cols.length) return before.id;
+        // The days of service changed: a calculated (not yet approved) payroll run is calculated again before approval (phase 5)
+        if (cols.some((c) => ['hire_date', 'start_date', 'service_end_date', 'status', 'user_id'].includes(c))) {
+            require('./hr-payroll').invalidate(db, { reason: `تغيّرت بيانات خدمة موظف (${cols.filter((c) => ['hire_date', 'start_date', 'service_end_date', 'status', 'user_id'].includes(c)).join('، ')}) — أعد الاحتساب`, by: actor.name });
+        }
         db.prepare(`UPDATE hr_employees SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = datetime('now') WHERE id = ?`)
             .run(...cols.map((c) => set[c]), before.id);
         const hist = db.prepare('INSERT INTO hr_employee_history (employee_id, field, old_value, new_value, effective_date, by_name) VALUES (?, ?, ?, ?, ?, ?)');
@@ -352,6 +356,8 @@ function reviewBank(db, id, approve, actor) {
                 bank_pending_json = NULL, updated_at = datetime('now') WHERE id = ?`).run(p.bank_name, p.bank_holder, p.bank_account, p.bank_code, actor.name, e.id);
             db.prepare('INSERT INTO hr_employee_history (employee_id, field, old_value, new_value, effective_date, by_name) VALUES (?, ?, ?, ?, ?, ?)')
                 .run(e.id, 'bank_account', mask(e.bank_account), mask(p.bank_account), today(), `${actor.name} (طلب ${p.requested_by})`);
+            // HR-F05: an unapproved run holds the old account — reviewed again before approval
+            require('./hr-payroll').invalidate(db, { employeeIds: [e.id], reason: 'اعتُمد حساب بنكي جديد للموظف — أعد الاحتساب لاستخدام الحساب المعتمد', by: actor.name });
         } else {
             db.prepare("UPDATE hr_employees SET bank_pending_json = NULL, updated_at = datetime('now') WHERE id = ?").run(e.id);
         }

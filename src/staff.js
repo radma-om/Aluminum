@@ -323,6 +323,9 @@ function sectionsFor(method, path) {
         [/^\/hr\/me$/, 'any'],
         // Each account's own payslips (approved runs only)
         [/^\/hr\/me\/payslips(\/|$)/, 'any'],
+        [/^\/hr\/me\/(leave|time|portal|advance|claim|violations)(\/|$)/, 'any'],
+        // Phase 7: each report is checked per section in src/hr-reports.js
+        [/^\/hr\/reports(\/|$)/, ['hr', 'payroll', 'hr_violations']],
         [/^\/hr\/payroll(\/|$)/, ['payroll']],
         // Violations and investigations: their own, stricter section (the «hr» section alone does not open them)
         [/^\/hr\/(violations|violation-meta|deduction-rules)(\/|$)/, ['hr_violations']],
@@ -349,6 +352,8 @@ function sectionsFor(method, path) {
         [/^\/invoices(\/|$)/, ['invoices']],
         [/^\/work-orders(\/|$)/, ['work_orders']],
         [/^\/service-requests(\/|$)/, ['work_orders']],
+        // Importing customers (Daftra): managers only — it touches many records at once
+        [/^\/customers\/import(\/|$)/, 'manager'],
         [/^\/customers\/\d+$/, method === 'DELETE' ? 'manager' : ['customers']],
         [/^\/customers(\/|$)/, ['customers']],
         [/^\/quotes(\/|$)/, ['quotes']],

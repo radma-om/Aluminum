@@ -6,6 +6,65 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.83.0', date: '2026-12-18',
+        ar: ['قائمة «العملاء» بقالب جديد: بحث فوري، فلاتر المحافظة والمصدر و«عليهم مبالغ» كرقائق قابلة للإزالة، فرز بالضغط على العنوان، صفحات 20/50/100، وإجماليات كل النتائج — ويتذكر الجهاز اختيارك',
+            'استيراد عملاء دفترة (للمديرين): ارفع نسخة ZIP أو CSV، فتظهر معاينة بسبعة قرارات (جديد، ربط، تحديث، مطابق، تعارض، ناقص، مستبعد) قبل أي تغيير، وتراجع التعارض والناقص سطراً سطراً، ثم «اعتماد الاستيراد» — دون أي رسالة أو إشعار، ومع إمكانية التراجع عن الدفعة',
+            'تنقية الأرقام: الأرقام العربية و+968 و00968 والعلامات المخفية؛ ولا يُستكمل رقم ناقص ولا يُخترع رقم',
+            'ملف العميل يعرض المحافظة ورقمه في دفترة وجهات الاتصال'],
+        en: ['The «Customers» list on a new template: instant search, governorate / source / «owing» filters as removable chips, sort by clicking a heading, pages of 20/50/100, and the totals of all results — remembered on your device',
+            'Import Daftra customers (managers): upload a ZIP or CSV backup and a preview with seven decisions (new, link, update, same, conflict, incomplete, excluded) appears before anything changes; conflicts and incomplete rows are reviewed one by one, then «Approve the import» — with no message or notification, and the batch can be rolled back',
+            'Phone cleaning: Arabic digits, +968, 00968 and hidden marks; a short number is never completed and no number is invented',
+            'The customer file shows the governorate, the Daftra number and the contacts']
+    },
+    {
+        version: '3.82.1', date: '2026-12-18',
+        ar: ['إصلاح السلامة المالية للرواتب والعمولات (HR-F01…F08): لا يُعتمد مسير محسوب على بيانات تغيّرت (هيكل، حساب بنكي، عمل إضافي، إجازة…) — يعود للمسودة مع السبب ويُطلب إعادة الاحتساب',
+            'ملف البنك صار «دفعات» بالمتبقي لكل موظف (لا يتكرر المدفوع)، تُحفظ نسختها وتُطابق مع كشف البنك قبل تسجيل الدفع؛ ومن بلا حساب معتمد يظهر استثناءً',
+            'لا تُسجَّل الدفعة مرتين بنفس المرجع أو بإعادة الإرسال، ولا يتجاوز المدفوع الصافي؛ وعكس الدفعة المسجلة خطأً بسبب ظاهر',
+            'الاستقطاع اليدوي يحتاج قاعدة استقطاع معتمدة بمرجعها القانوني ومستنداً — السبب النصي وحده لا يكفي؛ وعمولة سالبة بلا أصلها لا تُخصم من الأجر تلقائياً',
+            'الحساب البنكي الجديد المعتمد يُستخدم وحده؛ وتغيير حساب صافٍ معتمد يمر بـ«تعديل تعليمات الدفع» باعتماد حساب آخر',
+            'حد الاستقطاع تراكمي لكل قاعدة في الفترة مهما تجزأت التسويات، مع عرض الحد والمستخدم والمتبقي',
+            'العمولات: شهر انتقال واحد من «المكافآت والعمولات» إلى السياسات (يقترحه مدير ويعتمده آخر)، واستيراد لا يكرر، وتعديل الخطة بعد الانتقال يُنشئ مسودة إصدار',
+            'سياسات العمولات المتداخلة لا تُجمع إلا إذا اعتُمدت «قابلة للجمع»: يُحتسب الأخص، والتساوي تعارض يمنع الاعتماد حتى يُحسم',
+            'تقرير «السلامة المالية» للقراءة فقط للإدارة، وبنود جديدة في «جاهزية التشغيل»، والنسخ الاحتياطي يشمل الجداول الجديدة'],
+        en: ['Payroll and commission financial integrity (HR-F01…F08): a run calculated on data that has since changed (structure, bank account, overtime, leave…) can no longer be approved — it goes back to draft with the reason and needs a new calculation',
+            'The bank file is now «batches» of each employee\'s remaining amount (nothing paid twice), kept and reconciled with the bank statement before a payment is recorded; employees without an approved account are listed as exceptions',
+            'A payment is never recorded twice for the same reference or a resend, and payments never exceed the net; a payment recorded by mistake is reversed with a visible reason',
+            'A manual deduction needs an approved deduction rule with its legal reference and a document — a text reason alone is not enough; a negative commission without its original is not deducted from pay automatically',
+            'Only the newly approved bank account is used; changing the account of an approved net goes through «payment-instruction change» approved by another account',
+            'The deduction cap is cumulative per rule in the period however the settlements are split, with the cap, used and remaining shown',
+            'Commissions: one cutover month from «Bonuses and commissions» to the policies (proposed by one manager, approved by another), an import that does not duplicate, and a plan edit after the cutover creates a draft version',
+            'Overlapping commission policies are not added up unless approved as «stackable»: the more specific one counts, and a tie is a conflict that blocks approval until decided',
+            'A read-only «financial integrity» report for managers, new «operating readiness» items, and the backup covers the new tables']
+    },
+    {
+        version: '3.82.0', date: '2026-12-18',
+        ar: ['«الموارد البشرية» المرحلة الثامنة: «جاهزية التشغيل» في «لوحة وتقارير» — قائمة بما بقي على الإدارة قبل أول مسير (الهياكل، الحسابات البنكية، الحماية الاجتماعية، أيام الراحة، الأرصدة، القواعد، المدير الثاني، قالب WPS) دون تفعيل أي قاعدة',
+            'تصحيح: الإجازة بدون راتب تخفض تكلفة الأجر الفعلية في تقرير التكلفة (بخلاف قسط السلفة)، وفهارس لتسريع المسير والتقارير',
+            'اختبارات أمن (لا قسيمة أو ملف زميل بتغيير الرقم، الحساب البنكي مقنّع لغير المدير، لا اعتماد ذاتي، اعتمادان متزامنان يعطيان واحداً، لا أسرار في السجل والإشعارات) واختبار قبول لشهر كامل تتطابق فيه الدفاتر، ودليل التشغيل والتقرير النهائي'],
+        en: ['«Human resources» phase eight: «Operating readiness» in «Dashboard and reports» — what the management still has to decide before the first payroll (structures, bank accounts, social protection, rest days, balances, rules, a second manager, the WPS template), without turning any rule on',
+            'Fix: an unpaid leave lowers the actual wage cost in the cost report (unlike an advance instalment); indexes to speed up the payroll and the reports',
+            'Security tests (no colleague\'s payslip or file by changing an id, bank details masked for non-managers, no self-approval, two simultaneous approvals give one, no secrets in the log or notifications) and an acceptance test of a whole month where the books agree; the operations guide and the final report']
+    },
+    {
+        version: '3.81.0', date: '2026-12-18',
+        ar: ['«الموارد البشرية» المرحلة السابعة: «لوحة وتقارير» — الموظفون والوثائق، والرواتب المعتمدة والمدفوعة والمتأخرة، والعمولات، والسلف والمطالبات والعهد، والمخالفات، والإجازات. كلٌّ بحسب صلاحية الحساب',
+            'تكلفة الموظفين على أساس الاستحقاق (الأجور وحصة صاحب العمل والمصروفات المنسوبة)، حسب القسم ومركز التكلفة، مع المدفوع نقداً منفصلاً. والشهر بلا مسير معتمد «غير مكتمل». و13 تقريراً CSV بنفس صلاحيات الشاشة، ويُسجَّل التصدير',
+            'مؤشرات الأداء من مصدرها أو يدوياً بمرجعها، يعتمدها حساب آخر، والبيانات الناقصة «غير كافية». وبوابة الموظف «ملفي الوظيفي»: سلفي وتعويضاتي وعهدي وعمولاتي، وطلب سلفة أو تعويض، وإفادتي أو اعتراضي على مخالفة. وإشعار «كشف راتبك جاهز للاطلاع» بلا مبالغ'],
+        en: ['«Human resources» phase seven: «Dashboard and reports» — people and documents, approved / paid / late payroll, commissions, advances, claims and custody, violations, and leave, each within the account\'s access',
+            'Employee cost on the accrual basis (wages, the employer\'s share and attributed expenses), by department and cost centre, with cash paid shown apart; a month without an approved payroll is «incomplete». Thirteen CSV reports with the same access as the screens; each export is logged',
+            'Performance indicators from their source or typed with a reference, approved by another account; missing data is «insufficient». The employee portal «My employment file»: my advances, claims, custody and commissions, asking for an advance or a claim, and my statement or objection on a violation. A «your payslip is ready» notice with no amounts']
+    },
+    {
+        version: '3.80.0', date: '2026-12-17',
+        ar: ['«الموارد البشرية» المرحلة السادسة: «الدوام والإجازات» — أيام الراحة والعطلات، وأنواع الإجازات وأرصدتها، وطلب الإجازة ومراجعته بحساب غير الذي سجّله (ولا يعتمد الموظف إجازته)، وإشعار الموظف. ويطلب الموظف إجازته من «العهدة» ← «إجازاتي»',
+            'الحضور يدوياً أو باستيراد CSV مع تقرير الأخطاء ومنع التكرار، والتصحيح يحفظ القيم القديمة وسببه. الحضور وحده لا يخصم شيئاً. الإجازة بدون راتب المعتمدة تُخصم في المسير بأيامها، والعمل الإضافي المعتمد يُحسب بقاعدة معتمدة بمرجعها',
+            'تسوية نهاية الخدمة: قائمة تحقق من السجلات (السلف، العهد، المخالفات، العمولات، المطالبات، رصيد الإجازات)، ومكافأة بقاعدة معتمدة فقط، واعتماد مستقل، وكشف تسوية وشهادة خدمة PDF، وتعطيل الدخول عند الطلب. لا أرقام قانونية افتراضية'],
+        en: ['«Human resources» phase six: «Time and leave» — rest days and holidays, leave types and balances, a leave request reviewed by an account other than the one that recorded it (never by the employee), and the employee notified. Employees request their own leave from «Custody» → «My leave»',
+            'Attendance by hand or by CSV import with an error report and no duplicates; a correction keeps the old values and its reason. Attendance alone deducts nothing. An approved unpaid leave is deducted in the payroll by its days, and approved overtime is valued by an approved rule with its reference',
+            'End-of-service settlement: a checklist from the books (advances, assets, violations, commissions, claims, leave balance), a gratuity only under an approved rule, independent approval, a settlement statement and a service certificate as PDF, and login disabled on request. No default legal numbers']
+    },
+    {
         version: '3.79.0', date: '2026-12-17',
         ar: ['«الموارد البشرية» المرحلة الخامسة: «الرواتب» — هيكل راتب مؤرخ لكل موظف يعتمده مدير غير الذي كتبه، ومسير شهري يجمع الثابت (بالأيام عند التعيين أو التغيير منتصف الشهر) والعمولات المعتمدة وأقساط السلف والاستقطاعات المأذونة والبنود اليدوية بسببها',
             'المسير يعتمده مدير غير الذي احتسبه، ويُقفل بعدها — التصحيح بمسير تكميلي. يمنع الاعتماد صافٍ سالب، أو موظف مشمول بالحماية الاجتماعية بلا قاعدة معتمدة بمرجعها الرسمي (لا نسب افتراضية)',
