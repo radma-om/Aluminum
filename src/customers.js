@@ -20,6 +20,32 @@ function normalizePhone(phone) {
     return d;
 }
 
+/* A phone from a file or a form, checked rather than guessed (imports): Arabic/Persian digits and hidden
+   direction marks cleaned; +968 / 00968 / 968 and an 8-digit Omani number → 968XXXXXXXX (2x landline,
+   7x/9x mobile); a number written with + or 00 and another country code stays as it is (foreign);
+   anything else is reported, never completed: 7 digits «short», a repeated or 12345678 number
+   «placeholder», 9–10 digits without a country code «bad» (968 is not added by length alone).
+   → { value, issue: null|'short'|'bad'|'placeholder', foreign } */
+const DIGITS = { '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4', '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9', '۰': '0', '۱': '1', '۲': '2', '۳': '3', '۴': '4', '۵': '5', '۶': '6', '۷': '7', '۸': '8', '۹': '9' };
+function cleanPhone(raw, country = 'OM') {
+    const s = String(raw ?? '').replace(/[٠-٩۰-۹]/g, (c) => DIGITS[c]).replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').trim();
+    if (!s) return { value: null, issue: null, foreign: false };
+    if (/\d[eE][+-]?\d/.test(s) && /[.,]/.test(s)) return { value: null, issue: 'bad', foreign: false }; // 9.6E+10 from a spreadsheet: the digits are lost
+    const intl = /^(\+|00)/.test(s);
+    let d = s.replace(/\D/g, '');
+    if (d.startsWith('00')) d = d.slice(2);
+    let local = null;
+    if (d.length === 11 && d.startsWith('968')) local = d.slice(3);
+    else if (d.length === 8 && !intl) local = d;
+    else if (intl || (String(country).toUpperCase() !== 'OM' && d.length >= 9)) {
+        return d.length >= 9 && d.length <= 15 ? { value: d, issue: null, foreign: true } : { value: null, issue: 'bad', foreign: true };
+    }
+    if (!local) return { value: null, issue: d.length < 8 ? 'short' : 'bad', foreign: false };
+    if (/^(\d)\1{7}$/.test(local) || ['12345678', '87654321', '98765432', '23456789'].includes(local)) return { value: null, issue: 'placeholder', foreign: false };
+    if (!/^[279]/.test(local)) return { value: null, issue: 'bad', foreign: false };
+    return { value: '968' + local, issue: null, foreign: false };
+}
+
 /* Called whenever a customer shows up with a phone: creates the record, or fills what is missing */
 function ensure(db, { phone, name = null, city = null } = {}) {
     const p = normalizePhone(phone);
@@ -78,7 +104,18 @@ function withFigures(db, c) {
 /* The list is one aggregate query, regardless of the number of customers. Earlier versions loaded
    up to 2,000 rows and ran two extra queries for every row, blocking the Node.js event loop as the
    customer base grew. mineOf applies the same fail-closed ownership rule before LIMIT is applied. */
-function list(db, { q = '', owes = false, limit = 300, mineOf = null } = {}) {
+const SORTS = { last_activity: 'last_activity', name: "IFNULL(name, '')", number: 'id', created_at: 'created_at', balance: 'balance', city: "IFNULL(city, '')" };
+
+/* The list page: filters, a stable sort (ties broken by the number), server-side pages, and the totals of
+   everything filtered (not of the page) — { customers, total, page, size, totals } */
+function listPage(db, { page = 1, size = 20, sort = 'last_activity', dir = 'desc', ...filters } = {}) {
+    const n = [20, 50, 100].includes(Number(size)) ? Number(size) : 20;
+    const p = Math.max(Math.floor(Number(page)) || 1, 1);
+    const all = list(db, { ...filters, sort, dir, limit: n, offset: (p - 1) * n, withTotals: true });
+    return { customers: all.rows, total: all.total, page: p, size: n, sort: SORTS[sort] ? sort : 'last_activity', dir: dir === 'asc' ? 'asc' : 'desc', totals: all.totals };
+}
+
+function list(db, { q = '', owes = false, limit = 300, offset = 0, mineOf = null, governorate = '', source = '', sort = 'last_activity', dir = 'desc', withTotals = false } = {}) {
     const where = [];
     const args = [];
     if (q) {
@@ -89,6 +126,10 @@ function list(db, { q = '', owes = false, limit = 300, mineOf = null } = {}) {
         where.push(`(IFNULL(name, '') LIKE ? OR IFNULL(city, '') LIKE ? OR IFNULL(email, '') LIKE ?${digits ? ' OR phone LIKE ? OR IFNULL(phone2, \'\') LIKE ?' : ''}${serial ? ' OR id = ?' : ''})`);
         args.push(like, like, like, ...(digits ? [`%${digits}%`, `%${digits}%`] : []), ...(serial ? [Number(serial[1])] : []));
     }
+    if (governorate) { where.push(governorate === '-' ? "IFNULL(governorate, '') = ''" : 'governorate = ?'); if (governorate !== '-') args.push(clip(governorate, 60)); }
+    // Where the record came from: «manual» = typed or added by the system, or one source system (daftra:…)
+    if (source === 'manual') where.push("IFNULL(source, '') = ''");
+    else if (source === 'imported') where.push("IFNULL(source, '') != ''");
     if (mineOf) {
         where.push(`NOT EXISTS (
             SELECT 1 FROM leads ownership
@@ -165,15 +206,33 @@ function list(db, { q = '', owes = false, limit = 300, mineOf = null } = {}) {
         )
         SELECT * FROM figures
         ${owes ? 'WHERE balance > 0.0005' : ''}
-        ORDER BY last_activity DESC, id DESC
-        LIMIT ?
-    `).all(...args, safeLimit);
-    return rows.map((c) => ({
+        ORDER BY ${SORTS[sort] || 'last_activity'} ${dir === 'asc' ? 'ASC' : 'DESC'}, id ${dir === 'asc' ? 'ASC' : 'DESC'}
+        LIMIT ? OFFSET ?
+    `).all(...args, safeLimit, Math.max(Number(offset) || 0, 0));
+    const out = rows.map((c) => ({
         ...c,
         number: serialOf(c.id),
         quote_count: Number(c.quote_count), invoiced: round2(c.invoiced), paid: round2(c.paid),
         balance: round2(c.balance), open_jobs: Number(c.open_jobs)
     }));
+    if (!withTotals) return out;
+    // The count and the money of everything filtered: the same filters, without the figures when not needed
+    const t = owes
+        ? totalsOf(db, where, args, true)
+        : { ...db.prepare(`SELECT COUNT(*) AS n FROM customers ${where.length ? 'WHERE ' + where.join(' AND ') : ''}`).get(...args), ...totalsOf(db, where, args, false) };
+    return { rows: out, total: t.n, totals: { invoiced: round2(t.invoiced || 0), paid: round2(t.paid || 0), balance: round2(t.balance || 0), currency: 'OMR' } };
+}
+
+/* Invoiced, paid and owed over the filtered customers (each invoice counted once, whatever number it is on) */
+function totalsOf(db, where, args, owesOnly) {
+    const r = db.prepare(`
+        WITH sel AS (SELECT * FROM customers ${where.length ? 'WHERE ' + where.join(' AND ') : ''}),
+        ph AS (SELECT id AS cid, phone FROM sel UNION SELECT id, phone2 FROM sel WHERE IFNULL(phone2, '') != ''),
+        inv AS (SELECT DISTINCT ph.cid, i.id, i.total FROM ph JOIN invoices i ON i.customer_phone = ph.phone AND i.status = 'issued'),
+        per AS (SELECT cid, SUM(total) AS invoiced, SUM((SELECT IFNULL(SUM(p.amount), 0) FROM payments p WHERE p.invoice_id = inv.id)) AS paid FROM inv GROUP BY cid),
+        cust AS (SELECT sel.id, IFNULL(per.invoiced, 0) AS invoiced, IFNULL(per.paid, 0) AS paid, IFNULL(per.invoiced, 0) - IFNULL(per.paid, 0) AS balance FROM sel LEFT JOIN per ON per.cid = sel.id)
+        SELECT COUNT(*) AS n, SUM(invoiced) AS invoiced, SUM(paid) AS paid, SUM(balance) AS balance FROM cust ${owesOnly ? 'WHERE balance > 0.0005' : ''}`).get(...args);
+    return r;
 }
 
 /* The customer's number: fixed for life (it follows the record's id), shown as C-0012 */
@@ -203,6 +262,10 @@ function profile(db, id, { invoicesLib, workordersLib }) {
                 const inv = invoicesLib.get(db, r.id);
                 return { id: inv.id, number: inv.number, issue_date: inv.issue_date, due_date: inv.due_date, total: inv.total, paid: inv.paid, balance: inv.balance, state: inv.state, state_label: inv.state_label };
             }),
+        // Where the record also lives (an import's source number) and the people at the customer
+        external_refs: db.prepare('SELECT system, ref, created_at FROM customer_external_refs WHERE customer_id = ? ORDER BY id').all(c.id),
+        contacts: db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'customer_contacts'").get()
+            ? db.prepare('SELECT id, name, phone, email, role FROM customer_contacts WHERE customer_id = ? ORDER BY id').all(c.id) : [],
         work_orders: db.prepare(`SELECT id FROM work_orders WHERE customer_phone IN (${inList(c)}) ORDER BY id DESC LIMIT 100`).all(...ph)
             .map((r) => {
                 const o = workordersLib.get(db, r.id);
@@ -307,4 +370,4 @@ const byPhone = (db, phone) => {
     return p ? db.prepare('SELECT * FROM customers WHERE phone = ? OR phone2 = ?').get(p, p) || null : null;
 };
 
-module.exports = { ensure, backfill, list, profile, create, update, remove, merge, byPhone, normalizePhone };
+module.exports = { ensure, backfill, list, listPage, SORTS, profile, create, update, remove, merge, byPhone, normalizePhone, cleanPhone };

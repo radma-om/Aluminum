@@ -1,3 +1,6 @@
 node_modules/
 data/
 .env
+# Customer / accounting exports (Daftra backups and the like) are personal data: never in Git
+*.zip
+imports/
