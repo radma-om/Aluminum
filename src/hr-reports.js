@@ -58,7 +58,51 @@ function ensureTables(db) {
             created_at    TEXT NOT NULL DEFAULT (datetime('now')),
             UNIQUE (kpi_id, employee_id, period)
         );
+        -- Phase 8 (3.82.0): indexes for the frequent reads of the dashboard, the payroll and the reports
+        CREATE INDEX IF NOT EXISTS hr_payroll_employees_emp ON hr_payroll_employees(employee_id);
+        CREATE INDEX IF NOT EXISTS hr_payroll_runs_period ON hr_payroll_runs(period, status);
+        CREATE INDEX IF NOT EXISTS hr_payroll_payments_run ON hr_payroll_payments(run_id, employee_id);
+        CREATE INDEX IF NOT EXISTS hr_attendance_date ON hr_attendance(work_date);
+        CREATE INDEX IF NOT EXISTS hr_overtime_emp ON hr_overtime(employee_id, status);
+        CREATE INDEX IF NOT EXISTS hr_incentive_txns_user ON hr_incentive_txns(user_id, status);
+        CREATE INDEX IF NOT EXISTS hr_incentive_txns_period ON hr_incentive_txns(period, status);
+        CREATE INDEX IF NOT EXISTS hr_advances_emp ON hr_advances(employee_id, status);
+        CREATE INDEX IF NOT EXISTS hr_violation_employees_emp ON hr_violation_employees(employee_id);
+        CREATE INDEX IF NOT EXISTS hr_kpi_results_period ON hr_kpi_results(period, employee_id);
     `);
+}
+
+/* ------------------------------ Readiness (section 22 of the task): what the management still has to decide ------------------------------ */
+
+/* Each item: ok (set and approved), todo (needed before the related money effect), info (to know). Nothing here
+   turns a rule on: it only says what is missing and where it is set. */
+function readiness(db) {
+    ensureTables(db);
+    const n = (sql, ...a) => db.prepare(sql).get(...a).n;
+    const items = [];
+    const add = (key, label, ok, detail, where, level = 'todo') => items.push({ key, label, status: ok ? 'ok' : level, detail, where });
+    const active = n("SELECT COUNT(*) AS n FROM hr_employees WHERE status IN ('active', 'on_leave', 'suspended')");
+    const noStructure = n(`SELECT COUNT(*) AS n FROM hr_employees e WHERE e.status IN ('active', 'on_leave', 'suspended')
+        AND NOT EXISTS (SELECT 1 FROM hr_salary_structures s WHERE s.employee_id = e.id AND s.status = 'approved' AND (s.effective_to IS NULL OR s.effective_to >= date('now')))`);
+    add('employees', 'ملفات الموظفين', active > 0, `${active} موظفاً في الخدمة`, 'الموارد البشرية ← الموظفون');
+    add('structures', 'هياكل رواتب معتمدة لكل موظف في الخدمة', active > 0 && noStructure === 0, noStructure ? `${noStructure} بلا هيكل معتمد ساري` : 'كلهم لهم هيكل معتمد', 'الرواتب ← هياكل الرواتب');
+    const noBank = n("SELECT COUNT(*) AS n FROM hr_employees WHERE status IN ('active', 'on_leave', 'suspended') AND bank_account IS NULL");
+    add('bank', 'حسابات بنكية معتمدة (مراجَعة من حساب آخر)', noBank === 0, noBank ? `${noBank} بلا حساب معتمد — لا يدخلون ملف البنك` : 'مكتملة', 'ملف الموظف ← الحساب البنكي');
+    const covered = n(`SELECT COUNT(DISTINCT employee_id) AS n FROM hr_salary_structures WHERE status = 'approved' AND social_protection = 1 AND (effective_to IS NULL OR effective_to >= date('now'))`);
+    const spf = n("SELECT COUNT(DISTINCT component) AS n FROM hr_payroll_rules WHERE status = 'approved' AND component IN ('SPF_EMP', 'SPF_ER')");
+    add('spf', 'قواعد الحماية الاجتماعية (النسب والمرجع الرسمي)', !covered || spf === 2, covered ? `${covered} مشمولاً — القواعد المعتمدة ${spf} من 2` : 'لا موظف مشمولاً حالياً', 'الرواتب ← قواعد الحماية الاجتماعية', covered ? 'todo' : 'info');
+    const time = require('./hr-time');
+    add('rest_days', 'أيام الراحة الأسبوعية والعطلات', time.settings(db).rest_days.length > 0, time.settings(db).rest_days.length ? 'محددة' : 'غير محددة — أيام الإجازة تُعد بكل أيام الأسبوع', 'الدوام والإجازات ← الإعدادات والقواعد');
+    const alloc = n('SELECT COUNT(DISTINCT employee_id) AS n FROM hr_leave_allocations');
+    add('leave', 'أرصدة الإجازات (من العقد أو القانون)', alloc > 0, alloc ? `${alloc} موظفاً لهم رصيد` : 'لا أرصدة — لا تُعتمد إجازة سنوية', 'الدوام والإجازات ← رصيد إجازات');
+    add('overtime', 'قواعد العمل الإضافي', n("SELECT COUNT(*) AS n FROM hr_overtime_rules WHERE status = 'approved'") > 0, 'بلا قاعدة معتمدة يمنع العمل الإضافي المعتمد اعتماد المسير', 'الدوام والإجازات ← الإعدادات والقواعد', 'info');
+    add('eos', 'قاعدة مكافأة نهاية الخدمة حسب الفئة', n("SELECT COUNT(*) AS n FROM hr_eos_rules WHERE status = 'approved'") > 0, 'بلا قاعدة تظهر المكافأة «تحتاج مراجعة قانونية»', 'الدوام والإجازات ← الإعدادات والقواعد', 'info');
+    add('incentives', 'سياسات العمولات المعتمدة', n("SELECT COUNT(*) AS n FROM hr_incentive_versions WHERE status = 'approved'") > 0, '«المكافآت والعمولات» الحالية تعمل حتى تُعتمد السياسات', 'الموارد البشرية ← سياسات العمولات', 'info');
+    add('deductions', 'قواعد الاستقطاع بمرجعها القانوني', n("SELECT COUNT(*) AS n FROM hr_deduction_rules WHERE status = 'approved'") > 0, 'بلا قاعدة لا يُستقطع شيء من الراتب للمخالفات', 'المخالفات ← قواعد الاستقطاع', 'info');
+    const managers = n("SELECT COUNT(*) AS n FROM staff_users WHERE role = 'manager' AND active = 1");
+    add('approvers', 'مدير ثانٍ للاعتماد المستقل', managers >= 1, `${managers} حساب مدير فعّال إضافة إلى المدير العام — الاعتماد لا يكون من نفس الحساب`, 'المستخدمون والصلاحيات');
+    add('wps', 'قالب WPS الرسمي من البنك', false, 'ملف البنك الحالي CSV عادي وليس WPS — يُضاف القالب عند وصوله', '—');
+    return { items, ready: items.every((i) => i.status !== 'todo') };
 }
 
 /* Who may see what — one rule for the screen and the export */
@@ -143,8 +187,11 @@ function costOf(db, month) {
     };
     const emp = (id) => db.prepare('SELECT id, name_ar, emp_no, department, cost_center, status, hire_date, start_date, service_end_date FROM hr_employees WHERE id = ?').get(id);
     const center = (r, c, bz) => { const k = c || r.cost_center || '—'; r.by_center[k] = (r.by_center[k] || 0) + bz; };
-    for (const pe of db.prepare(`SELECT pe.employee_id, SUM(pe.gross_bz) AS g, SUM(pe.employer_bz) AS er FROM hr_payroll_employees pe JOIN hr_payroll_runs r ON r.id = pe.run_id
-        WHERE r.period = ? AND r.status IN ${inLocked} GROUP BY pe.employee_id`).all(month)) {
+    // The wage owed: earnings less an unpaid leave (which lowers what is earned) — not less an instalment or a
+    // deduction (which the employee repays out of what was earned)
+    for (const pe of db.prepare(`SELECT pe.employee_id, SUM(pe.gross_bz) + IFNULL((SELECT SUM(l.amount_bz) FROM hr_payroll_lines l JOIN hr_payroll_runs r2 ON r2.id = l.run_id
+            WHERE l.employee_id = pe.employee_id AND l.component = 'UNPAID_LEAVE' AND r2.period = ? AND r2.status IN ${inLocked}), 0) AS g, SUM(pe.employer_bz) AS er
+        FROM hr_payroll_employees pe JOIN hr_payroll_runs r ON r.id = pe.run_id WHERE r.period = ? AND r.status IN ${inLocked} GROUP BY pe.employee_id`).all(month, month)) {
         const r = row(emp(pe.employee_id));
         r.wages_bz += pe.g; r.employer_bz += pe.er; r.payroll = true;
         center(r, null, pe.g + pe.er);
@@ -427,4 +474,4 @@ function portal(db, employee) {
     return { advances, claims: expenses, assets, commissions, kpis: results };
 }
 
-module.exports = { KPI_SOURCES, KPI_STATES, REPORTS, ensureTables, access, dashboard, costOf, cost, kpis, saveKpi, kpiResults, setResult, reviewResult, reportList, report, portal, toCsv };
+module.exports = { readiness, KPI_SOURCES, KPI_STATES, REPORTS, ensureTables, access, dashboard, costOf, cost, kpis, saveKpi, kpiResults, setResult, reviewResult, reportList, report, portal, toCsv };
