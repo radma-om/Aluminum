@@ -430,7 +430,7 @@ function mine(db, employeeId) {
     return db.prepare(`SELECT v.* FROM hr_violations v JOIN hr_violation_employees ve ON ve.violation_id = v.id
         WHERE ve.employee_id = ? AND v.notified_on IS NOT NULL AND v.status != 'cancelled' ORDER BY v.id DESC`).all(Number(employeeId))
         .map((v) => { const x = view(db, v); return { id: x.id, internal_no: x.internal_no, type_name: x.type_name, nature_label: x.nature_label, occurred_on: x.occurred_on,
-            notified_on: x.notified_on, description: x.description, status_label: x.status_label, liability_label: x.liability_label, decision_reason: x.status === 'decided' ? null : x.decision_reason,
+            notified_on: x.notified_on, description: x.description, status: x.status, status_label: x.status_label, liability_label: x.liability_label, decision_reason: x.status === 'decided' ? null : x.decision_reason,
             my_share: (x.employees.find((p) => p.employee_id === Number(employeeId)) || {}).share || 0 }; });
 }
 

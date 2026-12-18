@@ -6,6 +6,15 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.81.0', date: '2026-12-18',
+        ar: ['«الموارد البشرية» المرحلة السابعة: «لوحة وتقارير» — الموظفون والوثائق، والرواتب المعتمدة والمدفوعة والمتأخرة، والعمولات، والسلف والمطالبات والعهد، والمخالفات، والإجازات. كلٌّ بحسب صلاحية الحساب',
+            'تكلفة الموظفين على أساس الاستحقاق (الأجور وحصة صاحب العمل والمصروفات المنسوبة)، حسب القسم ومركز التكلفة، مع المدفوع نقداً منفصلاً. والشهر بلا مسير معتمد «غير مكتمل». و13 تقريراً CSV بنفس صلاحيات الشاشة، ويُسجَّل التصدير',
+            'مؤشرات الأداء من مصدرها أو يدوياً بمرجعها، يعتمدها حساب آخر، والبيانات الناقصة «غير كافية». وبوابة الموظف «ملفي الوظيفي»: سلفي وتعويضاتي وعهدي وعمولاتي، وطلب سلفة أو تعويض، وإفادتي أو اعتراضي على مخالفة. وإشعار «كشف راتبك جاهز للاطلاع» بلا مبالغ'],
+        en: ['«Human resources» phase seven: «Dashboard and reports» — people and documents, approved / paid / late payroll, commissions, advances, claims and custody, violations, and leave, each within the account\'s access',
+            'Employee cost on the accrual basis (wages, the employer\'s share and attributed expenses), by department and cost centre, with cash paid shown apart; a month without an approved payroll is «incomplete». Thirteen CSV reports with the same access as the screens; each export is logged',
+            'Performance indicators from their source or typed with a reference, approved by another account; missing data is «insufficient». The employee portal «My employment file»: my advances, claims, custody and commissions, asking for an advance or a claim, and my statement or objection on a violation. A «your payslip is ready» notice with no amounts']
+    },
+    {
         version: '3.80.0', date: '2026-12-17',
         ar: ['«الموارد البشرية» المرحلة السادسة: «الدوام والإجازات» — أيام الراحة والعطلات، وأنواع الإجازات وأرصدتها، وطلب الإجازة ومراجعته بحساب غير الذي سجّله (ولا يعتمد الموظف إجازته)، وإشعار الموظف. ويطلب الموظف إجازته من «العهدة» ← «إجازاتي»',
             'الحضور يدوياً أو باستيراد CSV مع تقرير الأخطاء ومنع التكرار، والتصحيح يحفظ القيم القديمة وسببه. الحضور وحده لا يخصم شيئاً. الإجازة بدون راتب المعتمدة تُخصم في المسير بأيامها، والعمل الإضافي المعتمد يُحسب بقاعدة معتمدة بمرجعها',
