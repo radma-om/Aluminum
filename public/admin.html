@@ -2121,6 +2121,7 @@
                     <button class="chip manager-only" data-view="incentives" onclick="hrView('incentives')">سياسات العمولات</button>
                     <button class="chip" data-view="payroll" onclick="hrView('payroll')">الرواتب</button>
                     <button class="chip" data-view="time" onclick="hrView('time')">الدوام والإجازات</button>
+                    <button class="chip" data-view="reports" onclick="hrView('reports')">لوحة وتقارير</button>
                 </div>
                 <div id="hrEmployeesView">
                     <div class="filter-row">
@@ -2198,6 +2199,11 @@
                     <div class="filter-row"><input type="month" id="hrTimeMonth" onchange="loadHrTime()"></div>
                     <div id="hrTime"></div>
                 </div>
+                <div id="hrReportsView" hidden>
+                    <p class="status-text">كل رقم هنا من السجلات المعتمدة، وبحسب صلاحيتك: ما لا تراه في الشاشة لا يصل في التصدير. التكلفة على أساس الاستحقاق، والشهر بلا مسير معتمد يظهر «غير مكتمل».</p>
+                    <div class="filter-row"><input type="month" id="hrRepMonth" onchange="loadHrReports()"></div>
+                    <div id="hrReports"></div>
+                </div>
                 <div id="hrTypesView" hidden>
                     <p class="status-text">أيام التنبيه قبل الانتهاء لكل نوع (افتراضياً 90، 60، 30، 7، ويوم الانتهاء 0). يصل التنبيه إشعاراً للمديرين ومن له صلاحية «الموارد البشرية» والمسؤول عن متابعة الوثيقة، مرة واحدة لكل مرحلة، دون رقم الوثيقة.</p>
                     <div id="hrTypes"></div>
@@ -2212,6 +2218,10 @@
         </div>
 
         <div id="tab-wallet" class="tab-content">
+            <div class="card" id="myPortalCard" hidden>
+                <div class="card-title"><span class="icon"><i class="fas fa-id-badge"></i></span> ملفي الوظيفي</div>
+                <div id="myPortal"></div>
+            </div>
             <div class="card" id="myLeaveCard" hidden>
                 <div class="card-title"><span class="icon"><i class="fas fa-umbrella-beach"></i></span> إجازاتي</div>
                 <div id="myLeave"></div>

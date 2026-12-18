@@ -51,6 +51,7 @@ const hrVio = require('./hr-violations');
 const hrInc = require('./hr-incentives');
 const hrPay = require('./hr-payroll');
 const hrTime = require('./hr-time');
+const hrReports = require('./hr-reports');
 const push = require('./push');
 const appNotices = require('./appnotices');
 const changelog = require('./changelog');
@@ -502,6 +503,7 @@ function createApp(db, { agentClient } = {}) {
     hrInc.ensureTables(db);
     hrPay.ensureTables(db);
     hrTime.ensureTables(db);
+    hrReports.ensureTables(db);
     orderNotify.ensureTables(db);
     quotePage.ensureColumns(db);
     phoneVerify.ensureTable(db);
@@ -2359,6 +2361,11 @@ function createApp(db, { agentClient } = {}) {
     admin.delete('/hr/payroll/runs/:id(\\d+)/lines/:lineId(\\d+)', (req, res) => { hrPay.removeManualLine(db, req.params.id, req.params.lineId, hrActor(req)); res.json({ run: hrPay.getRun(db, req.params.id, { fullBank: isManager(req) }) }); });
     admin.post('/hr/payroll/runs/:id(\\d+)/:action(submit|approve|reopen|close)', (req, res) => {
         hrPay.action(db, req.params.id, req.params.action, req.body || {}, hrActor(req));
+        // Phase 7: «كشف راتبك جاهز للاطلاع» — no amount, no account number; the link needs signing in
+        if (req.params.action === 'approve') {
+            const keys = db.prepare('SELECT e.user_id FROM hr_payroll_employees pe JOIN hr_employees e ON e.id = pe.employee_id WHERE pe.run_id = ? AND e.user_id IS NOT NULL').all(Number(req.params.id)).map((r) => `u:${r.user_id}`);
+            if (keys.length) push.send(db, keys, { title: 'الرواتب', body: 'كشف راتبك جاهز للاطلاع', url: '/admin#tab=wallet', tag: 'hr-payslip' }).catch(() => {});
+        }
         res.json({ run: hrPay.getRun(db, req.params.id, { fullBank: isManager(req) }) });
     });
     admin.post('/hr/payroll/runs/:id(\\d+)/pay', (req, res) => { hrPay.pay(db, req.params.id, req.body || {}, hrActor(req)); res.json({ run: hrPay.getRun(db, req.params.id, { fullBank: isManager(req) }) }); });
@@ -2443,6 +2450,50 @@ function createApp(db, { agentClient } = {}) {
         if (!r) throw httpError(404, 'الطلب غير موجود');
         if (r.status !== 'requested') throw httpError(400, 'يُلغى الطلب قبل مراجعته فقط');
         hrTime.leaveAction(db, r.id, 'cancel', {}, { ...hrActor(req), manager: false, hr: false });
+        res.json({ ok: true });
+    });
+
+    /* ---- الموارد البشرية — المرحلة 7 (src/hr-reports.js): dashboard, actual cost, reports, performance indicators,
+       the employee's portal. Each report is checked per section here, the same rule for the screen and the file ---- */
+    admin.get('/hr/reports/dashboard', (req, res) => res.json(hrReports.dashboard(db, { month: String(req.query.month || new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 7)) }, req.user)));
+    admin.get('/hr/reports/cost', (req, res) => res.json(hrReports.cost(db, { month: String(req.query.month || '') || undefined }, req.user)));
+    admin.get('/hr/reports', (req, res) => res.json({ reports: hrReports.reportList(req.user) }));
+    admin.get('/hr/reports/:key([a-z_]+).csv', (req, res) => {
+        const r = hrReports.report(db, req.params.key, { from: req.query.from, to: req.query.to }, req.user);
+        audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: `تصدير تقرير: ${r.title}`, method: 'GET', path: req.path, details: { report: r.key, ...r.filters, rows: r.rows.length } });
+        res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="hr-${r.key}.csv"`, 'Cache-Control': 'no-store' }).send(r.csv);
+    });
+    admin.get('/hr/reports/:key([a-z_]+)', (req, res) => {
+        const r = hrReports.report(db, req.params.key, { from: req.query.from, to: req.query.to }, req.user);
+        res.json({ key: r.key, title: r.title, filters: r.filters, columns: r.columns, rows: r.rows.slice(0, 500), total_rows: r.rows.length });
+    });
+    admin.get('/hr/kpis', (req, res) => res.json({ kpis: hrReports.kpis(db), sources: hrReports.KPI_SOURCES, results: hrReports.kpiResults(db, { period: String(req.query.period || new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 7)) }),
+        employees: db.prepare("SELECT id, name_ar, emp_no FROM hr_employees WHERE status NOT IN ('archived', 'terminated') ORDER BY name_ar").all() }));
+    admin.post('/hr/kpis', (req, res) => { hrReports.saveKpi(db, req.body || {}, hrActor(req)); res.json({ kpis: hrReports.kpis(db) }); });
+    admin.post('/hr/kpis/results', (req, res) => res.json({ id: hrReports.setResult(db, req.body || {}, hrActor(req)) }));
+    admin.post('/hr/kpis/results/:id(\\d+)/approve', (req, res) => { hrReports.reviewResult(db, req.params.id, hrActor(req)); res.json({ ok: true }); });
+    // The employee's portal: their own money, custody and results; requests for themselves only
+    admin.get('/hr/me/portal', (req, res) => res.json(hrReports.portal(db, myFile(req))));
+    admin.post('/hr/me/advance', (req, res) => {
+        const b = req.body || {};
+        const reason = String(b.reason || '').trim();
+        if (!reason) throw httpError(400, 'اكتب سبب طلب السلفة');
+        const id = hrFin.addAdvance(db, myFile(req).id, { amount: b.amount, installments: b.installments, first_month: b.first_month,
+            agreement: `طلب الموظف عبر البوابة: ${reason} — يُوثَّق الاتفاق النهائي عند الاعتماد` }, hrActor(req));
+        res.status(201).json({ id });
+    });
+    admin.post('/hr/me/claim', (req, res) => {
+        const b = req.body || {};
+        const id = hrFin.addExpense(db, myFile(req).id, { kind: 'claim', category: b.category, reason: b.reason, expense_date: b.expense_date, amount: b.amount }, hrActor(req));
+        res.status(201).json({ id });
+    });
+    // The employee's own defence (while under investigation) or objection (after the decision) to a violation they were told of
+    admin.post('/hr/me/violations/:id(\\d+)/:action(defence|appeal)', (req, res) => {
+        const me = myFile(req);
+        if (!hrVio.mine(db, me.id).some((v) => v.id === Number(req.params.id))) throw httpError(404, 'المخالفة غير موجودة');
+        const text = String((req.body || {}).text || '').trim();
+        if (!text) throw httpError(400, 'اكتب نصك');
+        hrVio.act(db, req.params.id, req.params.action, { text: `قدّمه الموظف عبر البوابة: ${text}` }, { ...hrActor(req), manager: false });
         res.json({ ok: true });
     });
 
