@@ -151,3 +151,18 @@ test('Codex #276: a structure that starts in the future is not counted as ready 
     assert.equal(r.items.find((i) => i.key === 'structures').status, 'todo');
     assert.equal(r.items.find((i) => i.key === 'spf').status, 'ok', 'not covered today either');
 });
+
+test('Codex #279: an expired or future social-protection rule is not «ready» for this month', () => {
+    const db = openDatabase(':memory:');
+    rep.ensureTables(db);
+    const e = hr.create(db, { name_ar: 'مشمول', hire_date: '2025-01-01' }, BOSS);
+    const s = pay.addStructure(db, e, { effective_from: '2025-01-01', lines: { BASIC: '300' }, social_protection: true }, BOSS);
+    pay.approveStructure(db, s, OTHER);
+    for (const component of ['SPF_EMP', 'SPF_ER']) {
+        const old = pay.addRule(db, { component, percent: 5, base_components: ['BASIC'], legal_reference: 'مرجع', effective_from: '2020-01', effective_to: '2020-12' }, BOSS);
+        pay.ruleAction(db, old, 'approve', OTHER);
+        const future = pay.addRule(db, { component, percent: 5, base_components: ['BASIC'], legal_reference: 'مرجع', effective_from: '2099-01' }, BOSS);
+        pay.ruleAction(db, future, 'approve', OTHER);
+    }
+    assert.equal(rep.readiness(db).items.find((i) => i.key === 'spf').status, 'todo');
+});

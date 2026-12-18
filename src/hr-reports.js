@@ -89,7 +89,10 @@ function readiness(db) {
     const noBank = n("SELECT COUNT(*) AS n FROM hr_employees WHERE status IN ('active', 'on_leave', 'suspended') AND bank_account IS NULL");
     add('bank', 'حسابات بنكية معتمدة (مراجَعة من حساب آخر)', noBank === 0, noBank ? `${noBank} بلا حساب معتمد — لا يدخلون ملف البنك` : 'مكتملة', 'ملف الموظف ← الحساب البنكي');
     const covered = n(`SELECT COUNT(DISTINCT employee_id) AS n FROM hr_salary_structures WHERE status = 'approved' AND social_protection = 1 AND effective_from <= date('now', '+4 hours') AND (effective_to IS NULL OR effective_to >= date('now', '+4 hours'))`);
-    const spf = n("SELECT COUNT(DISTINCT component) AS n FROM hr_payroll_rules WHERE status = 'approved' AND component IN ('SPF_EMP', 'SPF_ER')");
+    // Rules in force this month, as the payroll reads them (ruleFor in src/hr-payroll.js)
+    const month = thisMonth();
+    const spf = n(`SELECT COUNT(DISTINCT component) AS n FROM hr_payroll_rules WHERE status = 'approved' AND component IN ('SPF_EMP', 'SPF_ER')
+        AND effective_from <= ? AND (effective_to IS NULL OR effective_to >= ?)`, month, month);
     add('spf', 'قواعد الحماية الاجتماعية (النسب والمرجع الرسمي)', !covered || spf === 2, covered ? `${covered} مشمولاً — القواعد المعتمدة ${spf} من 2` : 'لا موظف مشمولاً حالياً', 'الرواتب ← قواعد الحماية الاجتماعية', covered ? 'todo' : 'info');
     const time = require('./hr-time');
     add('rest_days', 'أيام الراحة الأسبوعية والعطلات', time.settings(db).rest_days.length > 0, time.settings(db).rest_days.length ? 'محددة' : 'غير محددة — أيام الإجازة تُعد بكل أيام الأسبوع', 'الدوام والإجازات ← الإعدادات والقواعد');
