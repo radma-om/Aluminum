@@ -62,6 +62,10 @@ const TABLES = [
     ['lead_messages', 'رسائل العملاء'],
     ['lead_notes', 'تقارير المتابعة'],
     ['customer_external_refs', 'أرقام العملاء في الأنظمة الأخرى'],
+    // 3.83.0: a customer's contacts, and the imports (each row's decision, for review and rollback)
+    ['customer_contacts', 'جهات اتصال العملاء'],
+    ['import_batches', 'دفعات استيراد العملاء'],
+    ['import_rows', 'سطور استيراد العملاء'],
     // الموارد البشرية (3.75.0) — the documents' files are not in the workbook (see docs/hr)
     ['hr_document_types', 'أنواع وثائق الموظفين'],
     ['hr_employees', 'الموظفون'],
@@ -129,10 +133,10 @@ const HR_PHASE2 = ['hr_expenses', 'hr_advances', 'hr_advance_installments', 'hr_
 /* Sheets added after the first backups: an older file without them keeps the current data */
 const OPTIONAL = new Set(['invoice_revisions', 'overhead_sizes', 'overhead_motors', 'overhead_types', 'bonus_months', 'knowledge_items', 'motor_sections', 'motor_items', 'motor_extra_fees',
     'staff_users', 'leads', 'lead_assignments', 'lead_messages', 'lead_notes', 'invoices', 'payments', 'work_orders', 'work_order_events', 'customers', 'service_requests',
-    'wallet_requests', 'wallet_entries', 'customer_external_refs', 'hr_document_types', 'hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents', ...HR_PHASE2, 'hr_violation_types', 'hr_deduction_rules', ...HR_PHASE3, ...HR_PHASE4, 'hr_salary_components', 'hr_payroll_rules', ...HR_PHASE5, ...HR_BANK_BATCHES, 'hr_incentive_settings', 'hr_incentive_conflicts', 'hr_time_settings', 'hr_holidays', 'hr_leave_types', 'hr_overtime_rules', 'hr_eos_rules', ...HR_PHASE6, 'hr_kpis', 'hr_kpi_results']);
+    'wallet_requests', 'wallet_entries', 'customer_external_refs', 'customer_contacts', 'import_batches', 'import_rows', 'hr_document_types', 'hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents', ...HR_PHASE2, 'hr_violation_types', 'hr_deduction_rules', ...HR_PHASE3, ...HR_PHASE4, 'hr_salary_components', 'hr_payroll_rules', ...HR_PHASE5, ...HR_BANK_BATCHES, 'hr_incentive_settings', 'hr_incentive_conflicts', 'hr_time_settings', 'hr_holidays', 'hr_leave_types', 'hr_overtime_rules', 'hr_eos_rules', ...HR_PHASE6, 'hr_kpis', 'hr_kpi_results']);
 /* Restored together or not at all (a customer without its messages, or messages of another
    backup's customers, would be inconsistent) */
-const GROUPS = [['leads', 'lead_messages', 'lead_notes'], ['invoices', 'payments'], ['work_orders', 'work_order_events'], ['wallet_requests', 'wallet_entries'], ['hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents'], HR_PHASE2, HR_PHASE3, HR_PHASE4, HR_PHASE5, HR_BANK_BATCHES, HR_PHASE6, ['hr_kpis', 'hr_kpi_results']];
+const GROUPS = [['leads', 'lead_messages', 'lead_notes'], ['import_batches', 'import_rows'], ['invoices', 'payments'], ['work_orders', 'work_order_events'], ['wallet_requests', 'wallet_entries'], ['hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents'], HR_PHASE2, HR_PHASE3, HR_PHASE4, HR_PHASE5, HR_BANK_BATCHES, HR_PHASE6, ['hr_kpis', 'hr_kpi_results']];
 const INFO_SHEET = 'معلومات';
 /* Receipt photos (wallet_receipts) are images: each one is written as Base64 text in pieces of
    at most 30,000 characters (an Excel cell holds 32,767), one piece per row, joined on restore. */
@@ -158,6 +162,7 @@ async function exportWorkbook(db, { receipts = true, passwords = true } = {}) {
     require('./wallets').ensureTables(db);
     require('./hr-violations').ensureTables(db);
     require('./hr-reports').ensureTables(db);
+    require('./customer-import').ensureTables(db);
     const wb = new (xl().Workbook)();
     wb.creator = 'Radma pricing';
     wb.created = new Date();
@@ -257,6 +262,7 @@ async function restoreWorkbook(db, buffer) {
     require('./wallets').ensureTables(db);
     require('./hr-violations').ensureTables(db);
     require('./hr-reports').ensureTables(db);
+    require('./customer-import').ensureTables(db);
     const data = await readWorkbook(buffer);
     if (!data.settings.rows.length) throw err400('ورقة الإعدادات فارغة — الملف غير صالح للاستعادة');
     for (const group of GROUPS) {
