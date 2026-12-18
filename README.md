@@ -533,7 +533,7 @@ npm start
 - **عند اعتماد المسير:** يصله إشعار التطبيق «كشف راتبك جاهز للاطلاع»، بلا مبالغ ولا حسابات.
 
 **المسارات (داخلية):**
-- `GET /api/admin/hr/reports/dashboard?month`، و`GET …/reports/cost?month`
+- `GET /api/admin/hr/reports/dashboard?month`، و`GET …/reports/cost-summary?month` (ملخص التكلفة في اللوحة)
 - `GET …/reports`، و`GET …/reports/:key?from&to`، و`GET …/reports/:key.csv`
 - `GET|POST /api/admin/hr/kpis`، و`POST …/kpis/results`، و`POST …/kpis/results/:id/approve`
 - **للموظف:** `GET /api/admin/hr/me/portal`، و`POST …/me/advance`، و`POST …/me/claim`، و`POST …/me/violations/:id/defence|appeal`
