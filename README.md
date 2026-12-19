@@ -406,6 +406,31 @@ npm start
 - **التذكّر:** الفرز والحجم والصفحة والفلاتر لكل مستخدم على جهازه، دون شيء في الرابط.
 - **الواجهة البرمجية:** `GET /api/admin/customers?page=&size=&sort=name|number|city|balance|created_at|last_activity&dir=asc|desc&governorate=&source=manual|imported&owes=1&q=` تعيد `{ customers, total, page, size, totals }`. **بدون `page` تبقى الاستجابة كما كانت** `{ customers }`.
 
+**الموردون والمشتريات (3.85.0، `src/purchasing.js`، قسم `purchases`):**
+- **الموردون** (`/api/admin/suppliers`، بقالب القوائم):
+  - البيانات: كود `S-0001`، والاتصال، والعملة، ومدة السداد، والرقم الضريبي؛
+  - المستحق وآخر توريد، وكشف الحساب `GET /api/admin/suppliers/:id/statement`.
+  - **ربط الأسماء النصية السابقة في `purchases`:** `GET /api/admin/suppliers/legacy-names`، ثم `POST …/legacy-names/link` (للمديرين).
+- **أمر الشراء** (`/api/admin/purchase-orders`، رقم `PO-…`):
+  - **دورته:** مسودة ← اعتماد (للمديرين) ← مستلم جزئياً ← مستلم.
+  - **الاستلام:** `POST /api/admin/goods-receipts` (رقم `GR-…`، بمفتاح طلب). لا يتجاوز المتبقي على البند، والخدمات بلا استلام. إلغاء الاستلام للمديرين.
+- **فاتورة المورد** (`/api/admin/supplier-bills`، رقم `PB-…`):
+  - **مصدرها:** من أمر شراء أو مباشرة، بعملة المورد وسعر الصرف يومها.
+  - **رقم فاتورة المورد:** فريد لكل مورد (فهرس فريد جزئي). الفاتورة الملغاة تحرره.
+  - **المصروفات (شحن، جمارك):** بالريال، وتوزَّع بالبيسة حسب `value` أو `quantity` أو `weight`، والبيسة الباقية للأكبر كسراً.
+  - **تكلفة الوحدة:** تكلفة البند ومصروفاته، **بلا الضريبة**.
+  - **الترحيل** (`POST …/:id/post`، للمديرين):
+    - يطابق كل بند بأمر الشراء (المطلوب، المستلم، المفوتر، السعر). إن لم يطابق يحتاج `exception_reason` يُحفظ.
+    - يكتب كل صنف في سجل `purchases` نفسه (مع `supplier_id` و`bill_id`)، مرة واحدة.
+    - يطبق قاعدة السعر القائمة: المنتج اليدوي يأخذ أحدث تكلفة، والفاتورة الأقدم تُسجَّل ولا تُطبَّق، والشرائح بـ LME لا تُمس.
+    - يرسل حدث `purchase.created` بالشكل نفسه `{ purchase, product }`.
+- **مدفوعات الموردين** (`POST /api/admin/supplier-payments`، رقم `SP-…`، للمديرين):
+  - **التوزيع:** على فاتورة مرحّلة أو أكثر، دون تجاوز المفتوح، والباقي دفعة مقدمة.
+  - **التكرار والعكس:** مفتاح الطلب يمنع التكرار، والعكس بسبب `POST …/:id/reverse`.
+- **المبالغ الجديدة:** بالبيسة (أعداد صحيحة).
+- **جداول جديدة:** `suppliers`، `purchase_orders` (+`_lines`)، `goods_receipts` (+`_lines`)، `supplier_bills` (+`_lines`)، `supplier_payments`، `supplier_payment_allocations`. وأعمدة `purchases.supplier_id` و`purchases.bill_id`. كلها في النسخة الاحتياطية.
+- **الدليل:** `docs/erp/purchasing-guide.md`.
+
 **المبيعات والتحصيل (3.84.0، `src/sales.js`):**
 - **قائمة الفواتير على قالب القوائم:**
   - `GET /api/admin/invoices?page=&size=&sort=number|issue_date|due_date|customer|total|balance&dir=&state=&overdue=1&q=` تعيد `{ invoices, total, page, size, totals }`؛

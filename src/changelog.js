@@ -6,6 +6,21 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.85.0', date: '2026-12-19',
+        ar: ['قسم جديد «الموردون والمشتريات»: سجل الموردين (الكود، الاتصال، العملة، مدة السداد) مع كشف حساب كل مورد والمستحق له',
+            'أمر الشراء ← الاستلام الجزئي أو الكامل ← فاتورة المورد ← الدفع، مع مطابقة كل بند (المطلوب، المستلم، المفوتر، فرق السعر)؛ الفاتورة التي تسبق الاستلام لا تُرحَّل إلا بسبب مكتوب',
+            'لا يتكرر رقم فاتورة المورد لنفس المورد، ولا يتكرر استلام أو فاتورة أو دفعة عند إعادة الإرسال',
+            'الشحن والجمارك توزَّع على الأصناف حسب القيمة أو الكمية أو الوزن بالبيسة، وتكلفة الوحدة بلا الضريبة — وترحيل الفاتورة يسجّلها في «أسعار الشراء» مرة واحدة دون المساس بتسعير الشرائح بـ LME',
+            'دفعة المورد توزَّع على فاتورة أو أكثر دون تجاوز المفتوح، والباقي دفعة مقدمة',
+            'ربط أسماء الموردين المكتوبة سابقاً في «أسعار الشراء» بسجلات موردين بضغطة (للمديرين)'],
+        en: ['A new section «Suppliers and purchasing»: supplier records (code, contact, currency, payment terms) with each supplier\'s statement and what is due to them',
+            'Purchase order → partial or full receipt → supplier bill → payment, with each line matched (ordered, received, billed, price difference); a bill ahead of the receipt is posted only with a written reason',
+            'A supplier bill number is never used twice for the same supplier, and a receipt, bill or payment is never doubled on a resend',
+            'Shipping and customs spread over the items by value, quantity or weight to the baisa, the unit cost without VAT — posting the bill records it in «Purchase prices» once, without touching the LME pricing of slats',
+            'A supplier payment is allocated to one bill or more without going beyond what is open; the rest is an advance',
+            'The supplier names typed earlier in «Purchase prices» linked to supplier records in one click (managers)']
+    },
+    {
         version: '3.84.1', date: '2026-12-19',
         ar: ['تحديث أمني: مكتبة إرسال البريد (nodemailer) من 10.1.7 إلى 10.6.8 — تعالج الثغرات الثماني التي نبّه إليها فحص Hostinger (واحدة عالية، خمس متوسطة، اثنتان غير مصنّفة) في تحليل العناوين والترويسات والمرفقات'],
         en: ['Security update: the e-mail library (nodemailer) from 10.1.7 to 10.6.8 — fixes the eight advisories in Hostinger\'s scan (one high, five moderate, two unrated) in address, header and attachment handling']
