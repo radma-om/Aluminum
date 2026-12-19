@@ -208,3 +208,44 @@ test('the statement PDF: 100 movements over several pages; the closing balance =
     assert.ok((pdf.match(/\/Type \/Page\b/g) || []).length >= 3, 'several pages');
 });
 const r3 = (n) => Math.round(n * 1000) / 1000;
+
+test('Codex #285: a past statement ages what was open on its last day, so ageing − credit = its closing balance', () => {
+    const db = openDatabase(':memory:');
+    const inv = invoiceOf(db, { date: '2026-01-10' });
+    invoices.addPayment(db, inv.id, { amount: 500, method: 'cash', paid_on: '2026-03-05' });
+    const st = sales.statement(db, customers.byPhone(db, '96891234567'), { to: '2026-02-28' });
+    assert.equal(st.closing, 500);
+    assert.equal(st.aging.total, 500, 'the March payment is after the statement');
+    assert.equal(st.open_invoices[0].balance, 500);
+    const now = sales.statement(db, customers.byPhone(db, '96891234567'), { to: '2026-03-31' });
+    assert.equal(now.aging.total, 0);
+});
+
+test('Codex #285: payments to the baisa — a 0.001 correction leaves 99.999, and exactly 99.999 settles it', () => {
+    const db = openDatabase(':memory:');
+    const items = [{ name: 'خدمة', quantity: 1, unit: 'job', unit_price: 100, line_total: 100 }];
+    const q = saveQuote(db, { customer_name: 'س', customer_phone: '96893333333', source: 'web', priced: { items, subtotal: 100, vat_percent: 0, vat: 0, total: 100 } });
+    const inv = invoices.createFromQuote(db, q, {});
+    const c = sales.createCreditNote(db, inv.id, { kind: 'adjustment', amount: 0.001, reason: 'تقريب' });
+    assert.equal(c.balance, 99.999);
+    const paid = invoices.addPayment(db, inv.id, { amount: 99.999, method: 'cash' });
+    assert.equal(paid.balance, 0);
+    assert.equal(paid.state, 'paid');
+});
+
+test('Codex #285: a return takes the invoice\'s recorded (rounded) VAT in proportion; a full return clears the invoice exactly', () => {
+    const db = openDatabase(':memory:');
+    const items = [{ name: 'قطعة', quantity: 2, unit: 'piece', unit_price: 50.45, line_total: 100.9 }];
+    // VAT 5% of 100.900 is 5.045, invoiced rounded to 5.000 → total 105.900
+    const q = saveQuote(db, { customer_name: 'ص', customer_phone: '96894444444', source: 'web', priced: { items, subtotal: 100.9, vat_percent: 5, vat: 5, total: 105.9 } });
+    const inv = invoices.createFromQuote(db, q, {});
+    assert.equal(inv.total, 105.9);
+    const half = sales.createCreditNote(db, inv.id, { kind: 'return', lines: [{ index: 0, quantity: 1 }], reason: 'إرجاع' });
+    assert.deepEqual([half.credit_note.subtotal, half.credit_note.vat], [50.45, 2.5], 'half of the invoiced VAT');
+    const rest = sales.createCreditNote(db, inv.id, { kind: 'return', lines: [{ index: 0, quantity: 1 }], reason: 'إرجاع' });
+    assert.equal(rest.credited, 105.9, 'the full return is exactly the invoice');
+    assert.equal(rest.balance, 0);
+    const adj = invoiceOf(db, { phone: '96895555555', vat: 5 });
+    const a = sales.createCreditNote(db, adj.id, { kind: 'adjustment', amount: 52.5, reason: 'خصم' });
+    assert.deepEqual([a.credit_note.subtotal, a.credit_note.vat], [50, 2.5]);
+});

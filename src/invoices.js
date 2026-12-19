@@ -45,7 +45,7 @@ function tx(db, fn) {
 function withPayments(db, row) {
     if (!row) return null;
     const payments = db.prepare('SELECT * FROM payments WHERE invoice_id = ? ORDER BY paid_on, id').all(row.id);
-    const paid = round2(payments.reduce((s, p) => s + p.amount, 0));
+    const paid = r3(payments.reduce((s, p) => s + p.amount, 0));
     // 3.84.0: credit notes (returns / price corrections) lower what is owed; a refund gives cash back
     const creditNotes = db.prepare('SELECT * FROM credit_notes WHERE invoice_id = ? ORDER BY id').all(row.id).map((c) => ({ ...c, lines: JSON.parse(c.lines_json || '[]'), lines_json: undefined }));
     const refunds = db.prepare('SELECT * FROM invoice_refunds WHERE invoice_id = ? ORDER BY paid_on, id').all(row.id);
@@ -99,7 +99,8 @@ function cleanDeposit(input, total) {
 }
 
 function cleanPayment(input) {
-    const amount = round2(input.amount);
+    // To the baisa (3 decimals), as the balances after a credit note (Codex #285)
+    const amount = r3(input.amount);
     if (!Number.isFinite(amount) || amount <= 0) throw err(400, 'اكتب مبلغ الدفعة (أكبر من صفر)');
     const method = METHODS[input.method] ? input.method : null;
     if (!method) throw err(400, 'اختر طريقة الدفع');

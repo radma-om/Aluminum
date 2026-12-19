@@ -62,7 +62,6 @@ function createCreditNote(db, invoiceId, input = {}, author = null) {
         if (!inv) throw err(404, 'الفاتورة غير موجودة');
         if (inv.status === 'cancelled') throw err(400, 'الفاتورة ملغاة — لا يصدر عليها إشعار دائن');
         if (issueDate < inv.issue_date) throw err(400, `تاريخ الإشعار لا يسبق تاريخ الفاتورة (${inv.issue_date})`);
-        const vatP = Number(inv.vat_percent) || 0;
         let lines = [];
         let subtotal;
         if (kind === 'return') {
@@ -89,9 +88,22 @@ function createCreditNote(db, invoiceId, input = {}, author = null) {
         } else {
             const total = r3(input.amount);
             if (!(total > 0)) throw err(400, 'اكتب مبلغ الإشعار (شامل الضريبة)');
-            subtotal = r3(total / (1 + vatP / 100));
+            // The share of the invoice's own (rounded) VAT, not the rate again (Codex #285)
+            subtotal = inv.total > EPS ? r3(total * inv.subtotal / inv.total) : total;
         }
-        const vat = kind === 'adjustment' ? r3(r3(input.amount) - subtotal) : r3(subtotal * vatP / 100);
+        // VAT: the invoice's recorded VAT in proportion (it was rounded when issued); the rate is never applied again
+        let vat = kind === 'adjustment' ? r3(r3(input.amount) - subtotal) : (inv.subtotal > EPS ? r3(subtotal * inv.vat / inv.subtotal) : 0);
+        // The last return of every line: exactly what is left of the invoice, so a full return clears it
+        if (kind === 'return') {
+            const after = returnedByLine(inv);
+            for (const l of lines) after.set(l.index, r3((after.get(l.index) || 0) + l.quantity));
+            const all = inv.items.every((it, i) => (after.get(i) || 0) >= (Number(it.quantity) || 1) - EPS);
+            if (all) {
+                const issued = inv.credit_notes.filter((c) => c.status === 'issued');
+                subtotal = r3(inv.subtotal - issued.reduce((s, c) => s + c.subtotal, 0));
+                vat = r3(inv.vat - issued.reduce((s, c) => s + c.vat, 0));
+            }
+        }
         const total = r3(subtotal + vat);
         if (!(total > 0)) throw err(400, 'مبلغ الإشعار صفر');
         if (inv.credited + total > inv.total + EPS) throw err(400, `الإشعارات الدائنة لا تتجاوز إجمالي الفاتورة — المتاح ${r3(inv.total - inv.credited).toFixed(3)} ر.ع`);
@@ -179,15 +191,21 @@ function statement(db, customer, { from = '', to = '', today = leads.localToday(
     }
     const closing = entries.length ? run : opening;
     // Ageing of what is open at the end of the period (by due date, or the issue date when none)
+    // Each invoice as it stood on the period's last day (only what is dated up to then — Codex #285),
+    // so a past statement's ageing and credit meet its closing balance
     const aging = emptyAging();
     const open = [];
-    for (const i of invs.filter((x) => x.issue_date <= end && x.balance > EPS)) {
+    let credit = 0;
+    const upTo = (list, date, amount) => list.filter((x) => x[date] <= end).reduce((s, x) => s + x[amount], 0);
+    for (const i of invs.filter((x) => x.issue_date <= end)) {
+        const owed = r3(i.total - upTo(i.credit_notes.filter((c) => c.status === 'issued'), 'issue_date', 'total') - upTo(i.payments, 'paid_on', 'amount') + upTo(i.refunds, 'paid_on', 'amount'));
+        if (owed < -EPS) { credit = r3(credit - owed); continue; }
+        if (owed <= EPS) continue;
         const b = bucketOf(i.due_date || i.issue_date, end);
-        aging[b] = r3(aging[b] + i.balance);
-        aging.total = r3(aging.total + i.balance);
-        open.push({ id: i.id, number: i.number, issue_date: i.issue_date, due_date: i.due_date, balance: i.balance, bucket: b });
+        aging[b] = r3(aging[b] + owed);
+        aging.total = r3(aging.total + owed);
+        open.push({ id: i.id, number: i.number, issue_date: i.issue_date, due_date: i.due_date, balance: owed, bucket: b });
     }
-    const credit = r3(invs.reduce((s, i) => s + i.customer_credit, 0));
     return {
         customer: { id: customer.id, number: `C-${String(customer.id).padStart(4, '0')}`, name: customer.name, phone: customer.phone, phone2: customer.phone2, city: customer.city },
         from: start, to: end, currency: 'OMR', opening, entries: entries.map(({ order, ...e }) => e), closing,
