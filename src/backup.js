@@ -54,6 +54,9 @@ const TABLES = [
     ['stock_reservations', 'حجوزات المخزون'],
     ['stocktakes', 'الجرد'],
     ['stocktake_lines', 'بنود الجرد'],
+    // Materials lists (3.87.0)
+    ['materials_settings', 'إعدادات قائمة المواد'],
+    ['work_order_materials', 'قوائم مواد أوامر العمل'],
     ['invoice_revisions', 'تعديلات الفواتير'],
     ['work_orders', 'أوامر العمل'],
     ['work_order_events', 'سجل أوامر العمل'],
@@ -156,7 +159,7 @@ const HR_PHASE2 = ['hr_expenses', 'hr_advances', 'hr_advance_installments', 'hr_
 /* Sheets added after the first backups: an older file without them keeps the current data */
 const OPTIONAL = new Set(['invoice_revisions', 'overhead_sizes', 'overhead_motors', 'overhead_types', 'bonus_months', 'knowledge_items', 'motor_sections', 'motor_items', 'motor_extra_fees',
     'staff_users', 'leads', 'lead_assignments', 'lead_messages', 'lead_notes', 'invoices', 'payments', 'work_orders', 'work_order_events', 'customers', 'service_requests',
-    'wallet_requests', 'wallet_entries', 'credit_notes', 'invoice_refunds', ...PURCHASING, ...INVENTORY, 'customer_external_refs', 'customer_contacts', 'import_batches', 'import_rows', 'hr_document_types', 'hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents', ...HR_PHASE2, 'hr_violation_types', 'hr_deduction_rules', ...HR_PHASE3, ...HR_PHASE4, 'hr_salary_components', 'hr_payroll_rules', ...HR_PHASE5, ...HR_BANK_BATCHES, 'hr_incentive_settings', 'hr_incentive_conflicts', 'hr_time_settings', 'hr_holidays', 'hr_leave_types', 'hr_overtime_rules', 'hr_eos_rules', ...HR_PHASE6, 'hr_kpis', 'hr_kpi_results']);
+    'wallet_requests', 'wallet_entries', 'credit_notes', 'invoice_refunds', ...PURCHASING, ...INVENTORY, 'materials_settings', 'work_order_materials', 'customer_external_refs', 'customer_contacts', 'import_batches', 'import_rows', 'hr_document_types', 'hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents', ...HR_PHASE2, 'hr_violation_types', 'hr_deduction_rules', ...HR_PHASE3, ...HR_PHASE4, 'hr_salary_components', 'hr_payroll_rules', ...HR_PHASE5, ...HR_BANK_BATCHES, 'hr_incentive_settings', 'hr_incentive_conflicts', 'hr_time_settings', 'hr_holidays', 'hr_leave_types', 'hr_overtime_rules', 'hr_eos_rules', ...HR_PHASE6, 'hr_kpis', 'hr_kpi_results']);
 /* Restored together or not at all (a customer without its messages, or messages of another
    backup's customers, would be inconsistent) */
 const GROUPS = [['leads', 'lead_messages', 'lead_notes'], PURCHASING, INVENTORY, ['import_batches', 'import_rows'], ['invoices', 'payments'], ['work_orders', 'work_order_events'], ['wallet_requests', 'wallet_entries'], ['hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents'], HR_PHASE2, HR_PHASE3, HR_PHASE4, HR_PHASE5, HR_BANK_BATCHES, HR_PHASE6, ['hr_kpis', 'hr_kpi_results']];
@@ -188,6 +191,7 @@ async function exportWorkbook(db, { receipts = true, passwords = true } = {}) {
     require('./customer-import').ensureTables(db);
     require('./purchasing').ensureTables(db);
     require('./inventory').ensureTables(db);
+    require('./materials').ensureTables(db);
     const wb = new (xl().Workbook)();
     wb.creator = 'Radma pricing';
     wb.created = new Date();
@@ -290,6 +294,7 @@ async function restoreWorkbook(db, buffer) {
     require('./customer-import').ensureTables(db);
     require('./purchasing').ensureTables(db);
     require('./inventory').ensureTables(db);
+    require('./materials').ensureTables(db);
     const data = await readWorkbook(buffer);
     if (!data.settings.rows.length) throw err400('ورقة الإعدادات فارغة — الملف غير صالح للاستعادة');
     for (const group of GROUPS) {
@@ -325,6 +330,12 @@ async function restoreWorkbook(db, buffer) {
             if (data.leads && !data.lead_assignments) db.prepare('DELETE FROM lead_assignments').run();
             // An older file with invoices but no credit notes: the current notes and refunds would point at other invoices
             if (data.invoices && !data.credit_notes) for (const t of ['invoice_refunds', 'credit_notes']) db.prepare(`DELETE FROM ${t}`).run();
+            // An older file without the inventory: the current moves would point at its products and work orders (the places stay)
+            if (data.products && !data.stock_moves) for (const t of [...INVENTORY].reverse()) if (t !== 'warehouses') db.prepare(`DELETE FROM ${t}`).run();
+            // Its work orders without their materials lists: the current lists would belong to other orders
+            if (data.work_orders && !data.work_order_materials) db.prepare('DELETE FROM work_order_materials').run();
+            // Its products without the materials rule: the items «with every gate» name products by id — another product now (Codex #293)
+            if (data.products && !data.materials_settings) db.prepare("DELETE FROM materials_settings WHERE key = 'per_gate'").run();
             // A 3.75.0 file: its employees, without the money and assets that pointed at the current ones
             if (data.hr_employees && !data.hr_expenses) for (const t of [...HR_PHASE2].reverse()) db.prepare(`DELETE FROM ${t}`).run();
             if (data.hr_employees && !data.hr_violations) for (const t of [...HR_PHASE3].reverse()) db.prepare(`DELETE FROM ${t}`).run();

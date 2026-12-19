@@ -151,6 +151,7 @@ async function woStockForm(orderId, number, mode = 'issue') {
                 : 'اختر الصنف والطول والعدد كما يستلمها الفني — مثال: شرائح 4.20 م العدد 39، مع Starter وEnd Slot. ينقص المخزون بالعدد نفسه.'}</p>
             <div class="form-group" style="max-width:280px"><label>المستودع</label><select id="ifWh" onchange="stkRefreshLines()">${stkWhOptions(stkOpts.warehouses)}</select></div>
             ${ret ? '<div class="form-group" style="max-width:280px"><label>طول قطعة البقايا <span class="unit">(سم، إن لم تكن في القائمة)</span></label><input type="number" id="ifCustomLen" min="1" step="1" placeholder="مثال: 160"></div>' : ''}
+            ${ret ? '' : `<button type="button" class="btn btn-outline btn-sm" onclick="woFillFromList(${orderId})"><i class="fas fa-list-check"></i> تعبئة من قائمة المواد</button> <span id="ifListNote" class="status-text"></span>`}
             <div id="ifLines">${stkLineRow(!ret)}</div>
             <button type="button" class="btn btn-outline btn-sm" onclick="$id('ifLines').insertAdjacentHTML('beforeend', stkLineRow(${!ret}))">+ بند</button>
             <div class="form-group"><label>ملاحظة</label><input id="ifNote" maxlength="500"></div>
@@ -177,11 +178,45 @@ async function woMaterials(orderId, btn, forceOpen = false) {
     if (!box) return;
     if (!box.hidden && !forceOpen) { box.hidden = true; return; }
     try {
-        const r = await api('GET', `/api/admin/work-orders/${orderId}/stock`);
-        box.innerHTML = r.net.length ? `<b><i class="fas fa-boxes-stacked"></i> المواد المصروفة:</b><ul class="stk-list">${r.net.map((n) => `<li><span class="no-i18n"><b>${esc(n.qty)}</b>${n.length_cm ? ` × ${stkM(n.length_cm)}` : ''} ${esc(stkName(n))}</span>${stkFinish(n)}</li>`).join('')}</ul>`
-            : '<span class="status-text">لم يُصرف شيء من المخزون لهذا الأمر.</span>';
+        const r = await api('GET', `/api/admin/work-orders/${orderId}/materials`);
+        const p = r.plan;
+        const office = typeof isTech !== 'function' || !isTech();
+        const qty = (n) => (n ? esc(n) : '—');
+        box.innerHTML = `<b><i class="fas fa-boxes-stacked"></i> قائمة المواد</b>
+            <small class="status-text"> — ${p.frozen ? `مثبّتة (${esc(p.source || '')}) بواسطة ${esc(p.frozen_by || '')}` : `مقترحة من ${esc(p.source || '—')}، غير مثبّتة`}</small>
+            ${(p.notes || []).map((n) => `<div class="status-text" style="color:#8a5a00">⚠ ${esc(n)}</div>`).join('')}
+            ${r.lines.length ? `<div class="table-wrapper"><table class="stack-table stk-compare"><thead><tr><th>الصنف</th><th>الطول</th><th>المخطط</th><th>المصروف</th><th>المُرجع</th><th>الفرق</th></tr></thead><tbody>
+                ${r.lines.map((l) => `<tr><td data-label="الصنف"><span class="no-i18n">${esc(stkName(l))}</span>${stkFinish(l)}</td><td data-label="الطول">${stkM(l.length_cm) || '—'}</td>
+                    <td data-label="المخطط">${qty(l.planned)}</td><td data-label="المصروف"><b>${qty(l.issued)}</b></td><td data-label="المُرجع">${qty(l.returned)}</td>
+                    <td data-label="الفرق" dir="ltr">${Math.abs(l.diff) < 0.00005 ? '✓' : `<b style="color:${l.diff > 0 ? '#a93226' : '#8a5a00'}">${l.diff > 0 ? '+' : ''}${esc(l.diff)}</b>`}</td></tr>`).join('')}
+            </tbody></table></div>` : '<div class="status-text">لا مواد مقترحة ولا مصروفة بعد.</div>'}
+            ${r.metres ? `<div class="status-text">الشرائح: تحتاجها البوابات ${esc(r.metres.needed)} م طولي، والمستخدم ${esc(r.metres.used)} م — المتبقي (بقايا لم تُرجع وهدر) <b>${esc(r.metres.left_over)}</b> م</div>` : ''}
+            ${office && p.lines.length ? `<button class="btn btn-outline btn-sm" onclick="woFreezeList(${orderId})">${p.frozen ? 'إعادة التثبيت من الفاتورة' : 'تثبيت القائمة'}</button>` : ''}`;
         box.hidden = false;
     } catch (e) { tell(e.message); }
+}
+async function woFreezeList(orderId) {
+    try { await api('POST', `/api/admin/work-orders/${orderId}/materials/freeze`, {}); woMaterials(orderId, null, true); } catch (e) { tell(e.message); }
+}
+
+/* The issue form filled from the list (what is left to issue); the sales officer changes it and confirms */
+async function woFillFromList(orderId) {
+    try {
+        const r = await api('GET', `/api/admin/work-orders/${orderId}/materials`);
+        const left = r.lines.map((l) => ({ ...l, qty: Math.max(0, Math.round((l.planned - l.used) * 10000) / 10000) })).filter((l) => l.qty > 0 && l.planned > 0);
+        if (!left.length) { setStatus('ifListNote', r.lines.length ? 'صُرف كل ما في القائمة' : 'لا قائمة لهذا الأمر — اكتب المواد يدوياً', 'err'); return; }
+        $id('ifLines').innerHTML = left.map(() => stkLineRow(true)).join('');
+        const rows = [...document.querySelectorAll('#ifLines .inv-line')];
+        left.forEach((l, i) => {
+            const sel = rows[i].querySelector('.ilItem');
+            sel.value = String(l.product_id);
+            stkLineItem(sel);
+            const len = rows[i].querySelector('.ilLen');
+            if (l.length_cm) { if (![...len.options].some((o) => Number(o.value) === l.length_cm)) len.insertAdjacentHTML('beforeend', `<option value="${l.length_cm}">${stkM(l.length_cm)}</option>`); len.value = String(l.length_cm); stkLineAvail(len); }
+            rows[i].querySelector('.ilQty').value = l.qty;
+        });
+        setStatus('ifListNote', `من ${r.plan.source || 'القائمة'} — راجع العدد ثم سجّل الصرف`, 'ok');
+    } catch (e) { setStatus('ifListNote', e.message, 'err'); }
 }
 
 /* ---- Transfer between the two places ---- */
@@ -256,9 +291,37 @@ async function stkStAction(id, action) {
 }
 
 /* ---- Items: which products are followed, by length or by unit, the usual lengths, the reorder level ---- */
+async function stkMatSettings(items) {
+    const box = $id('stkMatSettings');
+    if (!box) return;
+    try {
+        const st = await api('GET', '/api/admin/stock/materials-settings');
+        const tracked = items.filter((it) => it.tracked && !it.by_length);
+        const has = (id) => (st.per_gate.find((g) => g.product_id === id) || {}).qty || '';
+        const dis = stkManager() ? '' : 'disabled';
+        box.innerHTML = `<h4 style="margin:6px 0"><i class="fas fa-list-check"></i> قاعدة قائمة المواد لكل بوابة</h4>
+            <p class="status-text">عدد الشرائح = (الارتفاع + الإضافة) ÷ ارتفاع الشريحة، مقرّباً للأعلى؛ والقص = العرض + إضافة العرض، من أقصر طول قياسي يكفي.</p>
+            <div class="form-grid">
+                <div class="form-group"><label>ارتفاع الشريحة (سم)</label><input type="number" id="msPitch" step="any" value="${esc(st.slat_pitch_cm)}" ${dis}></div>
+                <div class="form-group"><label>إضافة الارتفاع (سم)</label><input type="number" id="msH" value="${esc(st.height_add_cm)}" ${dis}></div>
+                <div class="form-group"><label>إضافة العرض للقص (سم)</label><input type="number" id="msW" value="${esc(st.width_add_cm)}" ${dis}></div></div>
+            <p class="status-text">مع كل بوابة (مثل Starter وEnd Slot):</p>
+            <div class="chips">${tracked.map((it) => `<label class="status-text" style="display:inline-flex;gap:4px;align-items:center;margin:2px 8px 2px 0"><span class="no-i18n">${esc(stkName(it.product))}</span>
+                <input type="number" min="0" step="any" class="msPer" data-id="${it.product.id}" value="${has(it.product.id)}" style="width:60px" ${dis} aria-label="العدد لكل بوابة"></label>`).join('') || '<span class="status-text">فعّل Starter وEnd Slot في الجدول أدناه أولاً.</span>'}</div>
+            ${stkManager() ? '<div class="form-buttons" style="justify-content:flex-start"><button class="btn btn-outline btn-sm" onclick="stkSaveMat()">حفظ القاعدة</button></div>' : ''}`;
+    } catch (e) { box.innerHTML = ''; }
+}
+async function stkSaveMat() {
+    try {
+        await api('PUT', '/api/admin/stock/materials-settings', { slat_pitch_cm: Number($id('msPitch').value), height_add_cm: Number($id('msH').value), width_add_cm: Number($id('msW').value),
+            per_gate: [...document.querySelectorAll('.msPer')].map((x) => ({ product_id: Number(x.dataset.id), qty: Number(x.value) })).filter((x) => x.qty > 0) });
+        setStatus('stkStatus', 'حُفظت القاعدة', 'ok');
+    } catch (e) { setStatus('stkStatus', e.message, 'err'); }
+}
 async function stkItems() {
     try {
         const r = await api('GET', '/api/admin/stock/items');
+        stkMatSettings(r.items);
         const wh = r.warehouses;
         $id('stkItemsBody').innerHTML = r.items.map((it) => `<tr class="${it.tracked ? '' : 'muted-row'}">
             <td data-label="الصنف"><strong class="no-i18n">${esc(stkName(it.product))}</strong></td>
