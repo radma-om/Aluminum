@@ -363,6 +363,8 @@ function sectionsFor(method, path) {
         [/^\/products$/, method === 'GET' ? ['products', 'purchases'] : ['products']],
         [/^\/(products|price-list\.txt)(\/|$)/, ['products']],
         [/^\/purchases(\/|$)/, ['purchases']],
+        // Suppliers, orders, receipts, supplier bills and payments (3.85.0): the same section; posting and paying are for managers in src/purchasing.js
+        [/^\/(suppliers|purchase-orders|goods-receipts|supplier-bills|supplier-payments)(\/|$)/, ['purchases']],
         [/^\/regions\/\d+$/, method === 'PUT' ? 'regions' : ['doors']],
         [/^\/(configurator|shutter-types|accessory-groups|regions|governorates)(\/|$)/, ['doors']],
         [/^\/overhead(\/|$)/, ['overhead']],
