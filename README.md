@@ -431,6 +431,19 @@ npm start
 - **جداول جديدة:** `suppliers`، `purchase_orders` (+`_lines`)، `goods_receipts` (+`_lines`)، `supplier_bills` (+`_lines`)، `supplier_payments`، `supplier_payment_allocations`. وأعمدة `purchases.supplier_id` و`purchases.bill_id`. كلها في النسخة الاحتياطية.
 - **الدليل:** `docs/erp/purchasing-guide.md`.
 
+**المخزون والمستودعات (3.86.0، `src/inventory.js`، قسم `inventory`):**
+- **المستودعات:** «المستودع الرئيسي» و«الورشة» (`warehouses`).
+- **الأصناف** (`stock_items`): المنتج يُفعَّل للمخزون، «بالطول» (الشرائح: قطع لكل طول، والأطوال القياسية قابلة للتعديل) أو بالوحدة، مع حد إعادة الطلب لكل مستودع. `GET|PUT /api/admin/stock/items[/:id]` (التعديل للمديرين).
+- **الرصيد:** مجموع الحركات المرحّلة (`stock_moves`) لكل صنف ومكان وطول؛ المتاح = الرصيد − الحجوزات المفتوحة. لا يقل عن صفر (يُفحص داخل المعاملة). `GET /api/admin/stock/balances?warehouse_id=&q=&low=1`.
+- **الصرف من أمر العمل (يدوي):** `POST /api/admin/work-orders/:id/stock` `{ warehouse_id, lines: [{ product_id, length_cm?, qty }], idempotency_key }` — لمن له «أوامر العمل» (لا الفني)، ويُكتب سطر في سجل الأمر. الإرجاع (ما لم يُستخدم أو بقايا القص بطولها): `POST …/stock/return`. ما صُرف: `GET …/stock` (يراه الفني، بلا تكاليف، مع `finish`: `painted`/`unpainted`).
+- **نموذج الصرف:** `GET /api/admin/stock/options` (لأقسام `inventory` و`work_orders` و`purchases`).
+- **الاستلام من المشتريات:** `POST /api/admin/goods-receipts` يقبل `warehouse_id`، و`pieces: [{ length_cm, qty }]` لبند الشرائح، و`extras: [{ product_id, length_cm?, qty }]` لما يصل مع الطلب بلا سعر مستقل (Starter وEnd Slots من شركات الجملة). إلغاء الاستلام يعكس حركته ويُرفض إن صُرف منها شيء.
+- **المستندات:** `GET /api/admin/stock/docs[/:id]`، والعكس `POST …/:id/reverse` (للمديرين، بسبب). التحويل `POST /api/admin/stock/transfer`. الحجز `/api/admin/stock/reservations`.
+- **الجرد:** `/api/admin/stock/stocktakes` (فتح، `…/:id/count`، `…/:id/approve`، `…/:id/cancel` — للمديرين). يُثبَّت الدفتري لحظة البدء وتُرحَّل الفروق فقط؛ والجرد الأول هو الرصيد الافتتاحي.
+- **مرتجعات العملاء:** `GET|POST /api/admin/stock/returns` — بنود الإشعار الدائن «بانتظار الفحص» تدخل مرة واحدة بالكمية المقبولة.
+- لا حدث Webhook جديد ولا تغيير في شكل أي endpoint قائم (حقول مضافة فقط لاستلام المشتريات).
+- الدليل: `docs/erp/inventory-guide.md`.
+
 **المبيعات والتحصيل (3.84.0، `src/sales.js`):**
 - **قائمة الفواتير على قالب القوائم:**
   - `GET /api/admin/invoices?page=&size=&sort=number|issue_date|due_date|customer|total|balance&dir=&state=&overdue=1&q=` تعيد `{ invoices, total, page, size, totals }`؛

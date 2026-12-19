@@ -24,6 +24,7 @@ const clip = (v, n) => String(v ?? '').trim().slice(0, n);
 const bz = (omr) => Math.round(Number(omr) * 1000);
 const omr = (b) => Math.round(Number(b || 0)) / 1000;
 const r4 = (n) => Math.round(Number(n) * 10000) / 10000;
+const inventory = require('./inventory');
 const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && !Number.isNaN(Date.parse(d + 'T00:00:00Z'));
 const today = () => new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 10);
 const EPS = 0.00005;
@@ -429,14 +430,42 @@ function receive(db, input, actor) {
         const ins = db.prepare('INSERT INTO goods_receipt_lines (receipt_id, po_line_id, product_id, description, quantity) VALUES (?, ?, ?, ?, ?)');
         for (const l of lines) ins.run(id, l.po_line_id, l.product_id, l.description, l.quantity);
         if (o) refreshOrderStatus(db, o.id);
+        stockIn(db, id, number, want, lines, input, actor);
         return receipt(db, id);
     });
+}
+
+/* Into stock (3.86.0): the items followed in the inventory enter the chosen place — by count; a slat by
+   its pieces per length ({ length_cm, qty }) as delivered: from a factory by weight (377 × 4.20 m), from a
+   wholesaler by the square metre of the gate (415×330 → 39 × 4.15 m) — the count is typed by hand. `extras`:
+   what came with a line without a price of its own (the Starter and End slots of a wholesaler's gate) */
+function stockIn(db, receiptId, number, want, lines, input, actor) {
+    const tracked = lines.map((l, i) => ({ l, raw: want[i], it: l.product_id ? inventory.item(db, l.product_id) : null })).filter((x) => x.it && x.it.tracked);
+    const extras = (Array.isArray(input.extras) ? input.extras : []).filter((x) => Number(x.qty) > 0);
+    if (!tracked.length && !extras.length) return null;
+    if (!input.warehouse_id) throw err(400, 'اختر المستودع الذي تدخله البضاعة');
+    const stock = [];
+    const whole = (desc, q) => { if (!Number.isInteger(Number(q))) throw err(400, `«${desc}»: عدد الشرائح عدد صحيح`); return Number(q); };
+    for (const { l, raw, it } of tracked) {
+        if (!it.by_length) { stock.push({ product_id: l.product_id, qty: l.quantity }); continue; }
+        const pieces = (Array.isArray(raw.pieces) ? raw.pieces : []).filter((p) => Number(p.qty) > 0);
+        if (!pieces.length) throw err(400, `«${l.description}»: اكتب عدد الشرائح لكل طول`);
+        for (const p of pieces) stock.push({ product_id: l.product_id, length_cm: p.length_cm, qty: whole(l.description, p.qty) });
+    }
+    for (const x of extras) {
+        const it = inventory.item(db, x.product_id);
+        if (!it.tracked) throw err(400, `«${it.product.name}» غير مُفعَّل في المخزون`);
+        stock.push({ product_id: it.product.id, length_cm: it.by_length ? x.length_cm : null, qty: it.by_length ? whole(it.product.name, x.qty) : Number(x.qty) });
+    }
+    return inventory.receive(db, { warehouse_id: input.warehouse_id, lines: stock, ref_type: 'goods_receipt', ref_id: receiptId, ref_key: String(receiptId), note: `استلام ${number}` }, actor);
 }
 
 function receipt(db, id) {
     const r = db.prepare('SELECT r.*, s.name AS supplier_name FROM goods_receipts r JOIN suppliers s ON s.id = r.supplier_id WHERE r.id = ?').get(Number(id));
     if (!r) throw err(404, 'الاستلام غير موجود');
-    return { ...r, lines: db.prepare('SELECT * FROM goods_receipt_lines WHERE receipt_id = ? ORDER BY id').all(r.id) };
+    inventory.ensureTables(db);
+    const stock = db.prepare("SELECT id, number, status FROM stock_docs WHERE ref_type = 'goods_receipt' AND ref_key = ? ORDER BY id DESC").get(String(r.id)) || null;
+    return { ...r, lines: db.prepare('SELECT * FROM goods_receipt_lines WHERE receipt_id = ? ORDER BY id').all(r.id), stock_doc: stock };
 }
 
 function cancelReceipt(db, id, reason, actor) {
@@ -450,6 +479,8 @@ function cancelReceipt(db, id, reason, actor) {
         if (r.status !== 'posted') throw err(400, 'الاستلام ملغى');
         db.prepare("UPDATE goods_receipts SET status = 'cancelled', cancel_reason = ? WHERE id = ?").run(`${why} (${actor.name})`, r.id);
         if (r.po_id) refreshOrderStatus(db, r.po_id);
+        // What it brought into stock leaves again — refused if it was already issued
+        inventory.undoRef(db, 'goods_receipt', r.id, `إلغاء الاستلام ${r.number}: ${why}`, actor);
         return receipt(db, r.id);
     });
 }

@@ -227,13 +227,23 @@ async function purOrder(id) {
     try {
         const o = await api('GET', `/api/admin/purchase-orders/${id}`);
         const canReceive = ['approved', 'partial'].includes(o.status);
+        // 3.86.0: the items followed in the inventory enter a place; a slat by its pieces per length
+        const stock = canReceive ? await api('GET', '/api/admin/stock/options').catch(() => null) : null;
+        const tracked = (pid) => stock && stock.items.find((i) => i.product_id === pid);
+        const pieces = (l) => { const it = tracked(l.product_id); return it && it.by_length && !l.is_service && l.to_receive > 0
+            ? `<div class="rcvPieces" data-line="${l.id}">${it.lengths.map((L) => `<label class="status-text" style="display:inline-flex;gap:4px;align-items:center;margin:2px 6px 2px 0">${(L / 100).toFixed(2)} م <input type="number" min="0" step="1" data-len="${L}" style="width:70px" aria-label="عدد الشرائح"></label>`).join('')}
+                <label class="status-text" style="display:inline-flex;gap:4px;align-items:center;margin:2px 0">طول آخر (سم) <input type="number" min="1" step="1" class="rcvOtherLen" style="width:70px" aria-label="طول آخر"> × <input type="number" min="0" step="1" class="rcvOtherQty" style="width:60px" aria-label="عدد الشرائح"></label></div>` : ''; };
+        if (stock) stkOpts = stock;
         purOpen(`<h3><i class="fas fa-file-signature"></i> ${esc(o.number)} <span class="pill">${esc(o.status_label)}</span></h3>
             <p class="status-text"><span class="no-i18n">${esc(o.supplier_name)}</span> — ${esc(o.order_date)}${o.expected_date ? ` — متوقع ${esc(o.expected_date)}` : ''} — ${pm(o.total)} ${esc(o.currency)}${o.currency !== 'OMR' ? ` (≈ ${pm(o.total_omr)} ر.ع)` : ''}${o.approved_by ? ` — اعتمده ${esc(o.approved_by)}` : ''}</p>
             <div class="table-wrapper"><table class="stack-table"><thead><tr><th>البند</th><th>المطلوب</th><th>المستلم</th><th>المفوتر</th><th>السعر</th>${canReceive ? '<th>استلام الآن</th>' : ''}</tr></thead><tbody>
                 ${o.lines.map((l) => `<tr><td data-label="البند">${esc(l.description)}${l.is_service ? ' <span class="pill">خدمة</span>' : ''}</td><td data-label="المطلوب">${esc(l.quantity)}</td>
                     <td data-label="المستلم">${esc(l.received)}</td><td data-label="المفوتر">${esc(l.billed)}</td><td data-label="السعر">${esc(l.unit_price)}</td>
-                    ${canReceive ? `<td data-label="استلام الآن">${l.is_service || l.to_receive <= 0 ? '—' : `<input type="number" class="rcvQty" data-line="${l.id}" min="0" max="${l.to_receive}" step="any" value="${l.to_receive}" style="width:90px" aria-label="الكمية المستلمة">`}</td>` : ''}</tr>`).join('')}
+                    ${canReceive ? `<td data-label="استلام الآن">${l.is_service || l.to_receive <= 0 ? '—' : `<input type="number" class="rcvQty" data-line="${l.id}" min="0" max="${l.to_receive}" step="any" value="${l.to_receive}" style="width:90px" aria-label="الكمية المستلمة">${pieces(l) ? `<br><small>عدد الشرائح لكل طول:</small>${pieces(l)}` : ''}`}</td>` : ''}</tr>`).join('')}
             </tbody></table></div>
+            ${canReceive && stock && stock.items.length ? `<div class="form-group" style="max-width:280px"><label>يدخل المخزون في</label><select id="rcvWh">${stock.warehouses.map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join('')}</select></div>
+                <p class="status-text">وصل مع الطلب بلا سعر مستقل (مثل Starter وEnd Slots مع بوابة الجملة):</p>
+                <div id="rcvExtras"></div><button type="button" class="btn btn-outline btn-sm" onclick="$id('rcvExtras').insertAdjacentHTML('beforeend', stkLineRow(false))">+ صنف مرافق</button>` : ''}
             ${o.receipts.length ? `<p class="status-text">الاستلامات: ${o.receipts.map((r) => `${esc(r.number)} (${esc(r.receipt_date)}${r.status === 'cancelled' ? '، ملغى' : ''})`).join('، ')}</p>` : ''}
             ${o.bills.length ? `<p class="status-text">الفواتير: ${o.bills.map((b) => `<button class="link-btn" onclick="purBill(${b.id})">${esc(b.number)}</button>`).join('، ')}</p>` : ''}
             <div class="form-buttons">
@@ -251,9 +261,20 @@ async function purOrderAction(id, action) {
     try { await api('POST', `/api/admin/purchase-orders/${id}/${action}`, body); purOrder(id); if (purViewName === 'orders') purOrders(); } catch (e) { purErr(e); }
 }
 async function purReceive(poId) {
-    const lines = [...document.querySelectorAll('.rcvQty')].map((x) => ({ po_line_id: Number(x.dataset.line), quantity: Number(x.value) })).filter((l) => l.quantity > 0);
+    const piecesOf = (id) => {
+        const box = document.querySelector(`.rcvPieces[data-line="${id}"]`);
+        if (!box) return [];
+        const list = [...box.querySelectorAll('input[data-len]')].map((x) => ({ length_cm: Number(x.dataset.len), qty: Number(x.value) }));
+        list.push({ length_cm: Number(box.querySelector('.rcvOtherLen').value), qty: Number(box.querySelector('.rcvOtherQty').value) });
+        return list.filter((p) => p.qty > 0 && p.length_cm > 0);
+    };
+    const extras = [...document.querySelectorAll('#rcvExtras .inv-line')].map((r) => {
+        const it = stkItemOf(r.querySelector('.ilItem').value);
+        return it && { product_id: it.product_id, length_cm: it.by_length ? Number(r.querySelector('.ilLen').value) || null : null, qty: Number(r.querySelector('.ilQty').value) };
+    }).filter((x) => x && x.qty > 0);
+    const lines = [...document.querySelectorAll('.rcvQty')].map((x) => ({ po_line_id: Number(x.dataset.line), quantity: Number(x.value), pieces: piecesOf(x.dataset.line) })).filter((l) => l.quantity > 0);
     if (!lines.length) return setStatus('purSheetStatus', 'اكتب الكميات المستلمة', 'err');
-    try { const r = await api('POST', '/api/admin/goods-receipts', { po_id: poId, lines, idempotency_key: window.purReceiveKey }); tell(`سُجّل الاستلام ${r.number}.`); purOrder(poId); } catch (e) { purErr(e); }
+    try { const r = await api('POST', '/api/admin/goods-receipts', { po_id: poId, lines, extras, warehouse_id: $id('rcvWh') ? $id('rcvWh').value : null, idempotency_key: window.purReceiveKey }); tell(`سُجّل الاستلام ${r.number}.`); purOrder(poId); } catch (e) { purErr(e); }
 }
 
 /* ---- Supplier bills ---- */

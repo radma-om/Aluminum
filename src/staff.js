@@ -24,6 +24,7 @@ const SECTIONS = {
     weight: 'حاسبة الوزن',
     products: 'المنتجات والأسعار',
     purchases: 'أسعار الشراء',
+    inventory: 'المخزون والمستودعات',
     doors: 'بوابات الشتر',
     overhead: 'بوابات الأوفرهيد',
     motors: 'مكائن البوابات',
@@ -353,7 +354,11 @@ function sectionsFor(method, path) {
         [/^\/invoices\/\d+\/(credit-notes|refunds)$/, method === 'GET' ? ['invoices'] : 'manager'],
         [/^\/credit-notes(\/|$)/, 'manager'],
         [/^\/invoices(\/|$)/, ['invoices']],
+        // A work order's materials (3.86.0): the sales officer issues and takes back by hand; the technician sees them (orderFor)
         [/^\/work-orders(\/|$)/, ['work_orders']],
+        // The balances: whoever follows the inventory or the work orders (the sales officer issues from them)
+        [/^\/stock\/(options|balances)$/, method === 'GET' ? ['inventory', 'work_orders', 'purchases'] : ['inventory']],
+        [/^\/stock(\/|$)/, ['inventory']],
         [/^\/service-requests(\/|$)/, ['work_orders']],
         // Importing customers (Daftra): managers only — it touches many records at once
         [/^\/customers\/import(\/|$)/, 'manager'],
