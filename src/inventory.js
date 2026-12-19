@@ -251,6 +251,26 @@ function newDoc(db, kind, fields, actor) {
 const move = (db, docId, m) => db.prepare('INSERT INTO stock_moves (doc_id, product_id, warehouse_id, length_cm, qty, kind, cost_bz, waste_cm, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(docId, m.product_id, m.warehouse_id, m.length_cm ?? null, q4(m.qty), m.kind, m.cost_bz ?? null, m.waste_cm || 0, m.note || null);
 
+/* The cost of ONE unit of a move (a piece of its length, or one unit), in baisa, at today's cost (3.88.0):
+   the slat by the LME formula per metre, the rest by its purchase price, in the product's own unit —
+   metre: the piece's length; m²: its length × the slat height (8 cm); kg: its length × weight per metre.
+   Kept on the issue and return moves, so a later price change never rewrites a finished job. null: no cost known. */
+function unitCostBz(db, productId, lengthCm) {
+    const p = db.prepare('SELECT * FROM products WHERE id = ?').get(Number(productId));
+    if (!p) return null;
+    const c = require('./pricing').unitCost(p, require('./db').getSettings(db));
+    if (!(c > 0)) return null;
+    let units = 1;
+    if (lengthCm != null) {
+        const m = lengthCm / 100;
+        let pitch = 8;
+        try { const r = db.prepare("SELECT value FROM materials_settings WHERE key = 'slat_pitch_cm'").get(); if (r) pitch = Number(r.value) || 8; } catch { /* before 3.87.0 */ }
+        units = p.unit === 'meter' ? m : p.unit === 'm2' ? m * (pitch / 100) : p.unit === 'kg' ? m * (Number(p.weight_per_meter) || 0) : 1;
+    }
+    const bz = Math.round(c * units * 1000);
+    return bz > 0 ? bz : null;
+}
+
 /* Taking out: never more than is available (physical − the open reservations of OTHER work orders) — checked
    inside the transaction; the work order's own reservation is what it is issuing */
 function takeOut(db, productId, warehouseId, length, qty, workOrderId = null) {
@@ -333,7 +353,7 @@ function issue(db, input, actor) {
         }
         const docId = newDoc(db, 'issue', { warehouse_id: w.id, work_order_id: wo, note: input.note, key }, actor);
         for (const p of parsed) {
-            move(db, docId, { product_id: p.it.product.id, warehouse_id: w.id, length_cm: p.len, qty: -p.qty, kind: 'issue' });
+            move(db, docId, { product_id: p.it.product.id, warehouse_id: w.id, length_cm: p.len, qty: -p.qty, kind: 'issue', cost_bz: unitCostBz(db, p.it.product.id, p.len) });
             if (!wo) continue;
             let left = p.qty;
             for (const r of db.prepare(`SELECT * FROM stock_reservations WHERE status = 'open' AND work_order_id = ? AND product_id = ? AND warehouse_id = ? AND ${p.len == null ? 'length_cm IS NULL' : 'length_cm = ?'} ORDER BY id`)
@@ -359,7 +379,7 @@ function jobReturn(db, input, actor) {
         if (!lines.length) throw err(400, 'أضف بنداً للإرجاع');
         const parsed = lines.map((l) => lineOf(db, l));
         const docId = newDoc(db, 'job_return', { warehouse_id: w.id, work_order_id: input.work_order_id ? Number(input.work_order_id) : null, note: input.note, key }, actor);
-        for (const p of parsed) move(db, docId, { product_id: p.it.product.id, warehouse_id: w.id, length_cm: p.len, qty: p.qty, kind: 'job_return' });
+        for (const p of parsed) move(db, docId, { product_id: p.it.product.id, warehouse_id: w.id, length_cm: p.len, qty: p.qty, kind: 'job_return', cost_bz: unitCostBz(db, p.it.product.id, p.len) });
         return getDoc(db, docId);
     });
 }
@@ -453,7 +473,7 @@ function reverseIn(db, d, why, actor) {
     const rev = newDoc(db, d.kind, { warehouse_id: d.warehouse_id, to_warehouse_id: d.to_warehouse_id, work_order_id: d.work_order_id, note: `عكس ${d.number}: ${why}` }, actor);
     // Take back what came in first (checked: never below zero), then put back what went out
     takeOutAll(db, d.moves.filter((x) => x.qty > 0));
-    for (const m of d.moves) move(db, rev, { product_id: m.product_id, warehouse_id: m.warehouse_id, length_cm: m.length_cm, qty: -m.qty, kind: 'reversal', note: `عكس ${d.number}` });
+    for (const m of d.moves) move(db, rev, { product_id: m.product_id, warehouse_id: m.warehouse_id, length_cm: m.length_cm, qty: -m.qty, kind: 'reversal', cost_bz: m.cost_bz, note: `عكس ${d.number}` });
     db.prepare("UPDATE stock_docs SET status = 'reversed', reverse_reason = ?, reversed_by = ?, reversed_at = datetime('now') WHERE id = ?").run(why, actor.name, d.id);
     return getDoc(db, d.id);
 }
@@ -650,6 +670,6 @@ function itemMoves(db, productId, { warehouse_id = null, limit = 200 } = {}) {
 
 module.exports = {
     KINDS, DOCS, DEFAULT_LENGTHS, finishOf, ensureTables, warehouses, item, saveItem, suggestLengths, physical, reserved, balances,
-    issue, jobReturn, forWorkOrder, options, receive, transfer, reverse, undoRef, reserve, cancelReservation, reservations, openStocktake, stocktake, stocktakes, count, approveStocktake,
+    unitCostBz, issue, jobReturn, forWorkOrder, options, receive, transfer, reverse, undoRef, reserve, cancelReservation, reservations, openStocktake, stocktake, stocktakes, count, approveStocktake,
     cancelStocktake, receiveReturn, pendingReturns, getDoc, docs, itemMoves, keyOf
 };

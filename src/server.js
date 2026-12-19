@@ -62,6 +62,7 @@ const sales = require('./sales');
 const purchasing = require('./purchasing');
 const inventory = require('./inventory');
 const materials = require('./materials');
+const profitability = require('./profitability');
 const wallets = require('./wallets');
 const staffquotes = require('./staffquotes');
 const promotions = require('./promotions');
@@ -1376,6 +1377,20 @@ function createApp(db, { agentClient } = {}) {
        for the work orders (the sales officer issues from them); setting items up, reversing, stocktakes: managers ---- */
     const stockActor = (req) => ({ id: req.user.id ?? null, name: staffName(req), manager: req.user.role === 'manager' });
     const stockAudit = (req, action, details) => audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action, method: req.method, path: req.path, details });
+    /* ---- 3.88.0 — project profitability and the ERP summary (src/profitability.js), managers only ---- */
+    admin.get('/profitability', (req, res) => {
+        const q = { from: String(req.query.from || ''), to: String(req.query.to || ''), q: String(req.query.q || '').trim() };
+        const r = profitability.report(db, q);
+        if (req.query.format === 'csv') {
+            const cols = [['number', 'الفاتورة'], ['issue_date', 'التاريخ'], ['customer_name', 'العميل'], ['revenue', 'الإيراد قبل الضريبة'], ['materials', 'المواد'],
+                ['basis_label', 'أساس المواد'], ['commissions', 'العمولات'], ['profit', 'الربح الإجمالي'], ['margin', 'الهامش %'], ['missing_text', 'تكلفة غير معروفة']];
+            res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', 'attachment; filename="profitability.csv"');
+            return res.send(require('./csv').toCsv(cols, r.rows.map((x) => ({ ...x, margin: x.margin ?? '', missing_text: x.missing.join('، ') }))));
+        }
+        res.json({ ...r, summary: profitability.summary(db, q) });
+    });
+    admin.get('/profitability/:id(\\d+)', (req, res) => res.json(profitability.project(db, req.params.id)));
+
     admin.get('/stock/materials-settings', (req, res) => res.json(materials.settings(db)));
     admin.put('/stock/materials-settings', (req, res) => { const st = materials.saveSettings(db, req.body || {}, stockActor(req)); stockAudit(req, 'إعدادات قائمة المواد', st); res.json(st); });
     admin.get('/stock/options', (req, res) => { officeOnly(req); res.json(inventory.options(db)); });
