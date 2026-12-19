@@ -747,6 +747,7 @@
             <button class="tab-btn" data-tab="purchases" onclick="switchTab('purchases')" title="أسعار الشراء"><i class="fas fa-cart-shopping"></i><span class="t-label">أسعار الشراء</span></button>
             <button class="tab-btn" data-tab="suppliers" onclick="switchTab('suppliers')" title="الموردون والمشتريات" hidden><i class="fas fa-truck-field"></i><span class="t-label">الموردون والمشتريات</span></button>
             <button class="tab-btn" data-tab="inventory" onclick="switchTab('inventory')" title="المخزون" hidden><i class="fas fa-boxes-stacked"></i><span class="t-label">المخزون</span></button>
+            <button class="tab-btn" data-tab="profit" onclick="switchTab('profit')" title="الربحية" hidden><i class="fas fa-chart-pie"></i><span class="t-label">الربحية</span></button>
             <button class="tab-btn" data-tab="doors" onclick="switchTab('doors')" title="بوابات الشتر"><i class="fas fa-warehouse"></i><span class="t-label">بوابات الشتر</span></button>
             <button class="tab-btn" data-tab="overhead" onclick="switchTab('overhead')" title="بوابات الأوفرهيد"><i class="fas fa-door-closed"></i><span class="t-label">بوابات الأوفرهيد</span></button>
             <button class="tab-btn" data-tab="motors" onclick="switchTab('motors')" title="مكائن البوابات"><i class="fas fa-gears"></i><span class="t-label">مكائن البوابات</span></button>
@@ -1493,6 +1494,29 @@
         </div>
 
         <!-- ==================== TAB 4: Purchases ==================== -->
+        <!-- 3.88.0: project profitability and the ERP summary (public/admin-profit.js), managers only -->
+        <div id="tab-profit" class="tab-content">
+            <div class="card">
+                <div class="list-bar">
+                    <div class="card-title"><span class="icon"><i class="fas fa-chart-pie"></i></span> الربحية</div>
+                    <button class="btn btn-outline btn-sm" onclick="pfCsv()"><i class="fas fa-file-csv"></i> تصدير CSV</button>
+                </div>
+                <p class="status-text" style="margin:0 0 10px">لكل فاتورة: الإيراد قبل الضريبة بعد الإشعارات الدائنة، ناقص المواد المصروفة لأوامر عملها بتكلفتها يوم الصرف (أو التكلفة التقديرية قبل الصرف)، ناقص العمولات المعتمدة. العمالة والمصاريف العامة غير محمّلة بعد، فهذا ربح إجمالي.</p>
+                <div class="list-filters">
+                    <label class="status-text" style="display:flex; gap:6px; align-items:center">من <input type="date" id="pfFrom" onchange="pfLoad()" aria-label="من تاريخ"></label>
+                    <label class="status-text" style="display:flex; gap:6px; align-items:center">إلى <input type="date" id="pfTo" onchange="pfLoad()" aria-label="إلى تاريخ"></label>
+                    <input type="search" id="pfQ" placeholder="بحث: رقم الفاتورة أو العميل" aria-label="بحث في الربحية" oninput="pfSoon()">
+                </div>
+                <div class="pf-cards" id="pfCards"></div>
+                <div class="list-totals" id="pfTotals"></div>
+                <div class="table-wrapper"><table class="stack-table">
+                    <thead><tr><th>الفاتورة</th><th>العميل</th><th class="money">الإيراد</th><th class="money">المواد</th><th class="money">العمولات</th><th class="money">الربح</th><th>الهامش</th><th></th></tr></thead>
+                    <tbody id="pfBody"></tbody>
+                </table></div>
+                <span id="pfStatus" class="status-text"></span>
+            </div>
+        </div>
+
         <!-- 3.86.0: inventory and warehouses (public/admin-inventory.js) -->
         <div id="tab-inventory" class="tab-content">
             <div class="card">
@@ -3662,6 +3686,7 @@ X-Aluminum-Signature: sha256=HMAC_SHA256(secret, body)
     <script src="admin-invoices.js"></script>
     <script src="admin-purchasing.js"></script>
     <script src="admin-inventory.js"></script>
+    <script src="admin-profit.js"></script>
     <script src="admin-workorders.js"></script>
     <script src="admin-team.js"></script>
     <script src="admin-bonuses.js"></script>

@@ -6,6 +6,17 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.88.0', date: '2026-12-19',
+        ar: ['قسم جديد «الربحية» (للمديرين): لكل فاتورة الإيراد قبل الضريبة بعد الإشعارات الدائنة، ناقص المواد المصروفة لأوامر عملها، ناقص العمولات المعتمدة — الربح الإجمالي والهامش، مع تصدير CSV',
+            'تكلفة المواد تُحفظ مع كل صرف وإرجاع بتكلفتها يوم الصرف (الشرائح بمعادلة LME لكل متر × طول القطعة، والباقي بسعر الشراء)، فلا يغيّر تغيّرُ الأسعار لاحقاً ربح مشروع منتهٍ',
+            'قبل الصرف تظهر التكلفة التقديرية من بنود الفاتورة بعلامة «تقديري»، والبند بلا تكلفة معروفة يُذكر ولا يُحسب صفراً بصمت',
+            'ملخص الفترة: المبيعات والمحصّل وما على العملاء، والمشتريات المرحّلة وما للموردين، وقيمة المخزون بتكلفة اليوم وعدد ما تحت حد الطلب'],
+        en: ['A new «Profitability» section (managers): per invoice the revenue before VAT after credit notes, less the materials issued to its work orders, less the approved commissions — gross profit and margin, with a CSV export',
+            'The cost of materials is kept with each issue and return at its cost on the day (slats by the LME formula per metre × the piece length, the rest by purchase price), so a later price change never rewrites a finished project',
+            'Before anything is issued the estimated cost from the invoice lines shows, marked «estimated»; an item without a known cost is listed, never counted as zero silently',
+            'The period summary: sales, collected and owed by customers, posted purchases and owed to suppliers, the stock at today\'s cost and how many items are below their reorder level']
+    },
+    {
         version: '3.87.0', date: '2026-12-19',
         ar: ['«قائمة المواد» لكل أمر عمل من بوابة فاتورته أو عرضه: عدد الشرائح = (الارتفاع + 60) ÷ 8 مقرّباً للأعلى، والقص = العرض + 20 من أقصر طول قياسي يكفي — مثل 390×250 ← 39 شريحة 4.20 م مع Starter وEnd Slot، و385×250 بأطوال الجملة ← 39 × 4.15 م؛ والمسارات الجانبية بكميتها في الفاتورة',
             'زر «تعبئة من قائمة المواد» في نافذة الصرف: يملأ الصنف والطول والعدد المتبقي، ويبقى الصرف يدوياً بتأكيد مسؤول المبيعات',
