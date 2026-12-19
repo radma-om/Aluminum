@@ -1308,7 +1308,8 @@ function createApp(db, { agentClient } = {}) {
                 rate, extra, unitCostOmr, purchasedAt, b.notes || null);
 
         // The product's price follows the newest purchase: an older invoice entered late is recorded, not applied
-        const newer = db.prepare('SELECT MAX(purchased_at) AS d FROM purchases WHERE product_id = ? AND id != ? AND purchased_at > ?')
+        // A cost line of a cancelled supplier bill (voided) is history, never the newest cost (Codex #289)
+        const newer = db.prepare('SELECT MAX(purchased_at) AS d FROM purchases WHERE product_id = ? AND id != ? AND purchased_at > ? AND IFNULL(voided, 0) = 0')
             .get(product.id, info.lastInsertRowid, purchasedAt).d;
         if (b.update_product !== false && product.pricing_mode === 'manual' && unitCostOmr !== product.purchase_price && !newer) {
             db.prepare(`UPDATE products SET purchase_price = ?, updated_at = datetime('now') WHERE id = ?`).run(unitCostOmr, product.id);

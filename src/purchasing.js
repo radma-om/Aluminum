@@ -167,6 +167,8 @@ function ensureTables(db) {
     // The purchase-price log learns where a line came from (a posted bill), never the other way round
     add('purchases', 'supplier_id', 'INTEGER');
     add('purchases', 'bill_id', 'INTEGER');
+    // A cost line of a cancelled bill: kept as history, never read as a live cost (Codex #289)
+    add('purchases', 'voided', 'INTEGER NOT NULL DEFAULT 0');
 }
 
 const nextNumber = (db, table, prefix, date) => {
@@ -407,6 +409,8 @@ function receive(db, input, actor) {
         const want = (Array.isArray(input.lines) ? input.lines : []).filter((l) => Number(l.quantity) > 0);
         if (!want.length) throw err(400, 'اكتب الكميات المستلمة');
         const due = o ? new Map(orderLines(db, o.id).map((l) => [l.id, l])) : null;
+        // One entry per order line, so the remaining quantity is checked once (Codex #289)
+        if (o && new Set(want.map((l) => Number(l.po_line_id))).size !== want.length) throw err(400, 'بند أمر الشراء مكرر في الاستلام — اجمع كميته في سطر واحد');
         const lines = want.map((l, i) => {
             if (o) {
                 const pl = due.get(Number(l.po_line_id));
@@ -502,6 +506,9 @@ function createBill(db, input, actor) {
         if (o) {
             const mine = new Set(db.prepare('SELECT id FROM purchase_order_lines WHERE po_id = ?').all(o.id).map((x) => x.id));
             for (const l of lines) if (l.po_line_id && !mine.has(l.po_line_id)) throw err(400, 'بند ليس من أمر الشراء');
+            // One bill line per order line, so the matching counts the whole quantity (Codex #289)
+            const refs = lines.filter((l) => l.po_line_id).map((l) => l.po_line_id);
+            if (new Set(refs).size !== refs.length) throw err(400, 'بند أمر الشراء مكرر في الفاتورة — اجمع كميته في سطر واحد');
         }
         const { currency, exchange_rate } = cleanRate(input.currency || (o ? o.currency : s.currency), input.exchange_rate || (o ? o.exchange_rate : null));
         const t = totalsOf(lines, input.vat, exchange_rate, extraBz);
@@ -588,11 +595,29 @@ function postBill(db, id, { exception_reason = '' } = {}, actor) {
    never an older bill entered late, never an LME-priced slat (the calculators keep their own pricing) */
 function applyCost(db, productId, purchaseId, unitCost, date) {
     const p = db.prepare('SELECT * FROM products WHERE id = ?').get(productId);
-    const newer = db.prepare('SELECT MAX(purchased_at) AS d FROM purchases WHERE product_id = ? AND id != ? AND purchased_at > ?').get(productId, purchaseId, date).d;
+    const newer = db.prepare('SELECT MAX(purchased_at) AS d FROM purchases WHERE product_id = ? AND id != ? AND purchased_at > ? AND voided = 0').get(productId, purchaseId, date).d;
     if (p.pricing_mode !== 'manual' || newer || Math.abs(unitCost - p.purchase_price) < EPS) return { product_id: productId, applied: false, newer_purchase_on: newer || null };
     db.prepare("UPDATE products SET purchase_price = ?, updated_at = datetime('now') WHERE id = ?").run(unitCost, productId);
     db.prepare("INSERT INTO price_history (product_id, field, old_value, new_value, source) VALUES (?, 'purchase_price', ?, ?, 'purchase')").run(productId, p.purchase_price, unitCost);
     return { product_id: productId, applied: true };
+}
+
+/* After a cancelled bill: a manual product takes its newest cost that is not voided; with none left, the price it had
+   before the cancelled bill's cost was applied (price_history). An LME product is never touched. */
+function restoreCost(db, productId, billId) {
+    const p = db.prepare('SELECT * FROM products WHERE id = ?').get(productId);
+    if (!p || p.pricing_mode !== 'manual') return;
+    const live = db.prepare('SELECT unit_cost_omr FROM purchases WHERE product_id = ? AND voided = 0 ORDER BY purchased_at DESC, id DESC LIMIT 1').get(productId);
+    let price = live ? live.unit_cost_omr : null;
+    if (price === null) {
+        const ids = db.prepare('SELECT unit_cost_omr FROM purchases WHERE bill_id = ? AND product_id = ?').all(billId, productId).map((x) => x.unit_cost_omr);
+        const h = db.prepare("SELECT old_value FROM price_history WHERE product_id = ? AND field = 'purchase_price' AND source = 'purchase' ORDER BY id DESC").all(productId)
+            .find(() => true);
+        price = h && ids.includes(p.purchase_price) ? h.old_value : p.purchase_price;
+    }
+    if (price === null || Math.abs(price - p.purchase_price) < EPS) return;
+    db.prepare("UPDATE products SET purchase_price = ?, updated_at = datetime('now') WHERE id = ?").run(price, productId);
+    db.prepare("INSERT INTO price_history (product_id, field, old_value, new_value, source) VALUES (?, 'purchase_price', ?, ?, 'purchase_cancelled')").run(productId, p.purchase_price, price);
 }
 
 function cancelBill(db, id, reason, actor) {
@@ -604,8 +629,11 @@ function cancelBill(db, id, reason, actor) {
         const b = bill(db, id);
         if (b.status === 'cancelled') throw err(400, 'ملغاة من قبل');
         if (b.payments.some((p) => p.status === 'posted')) throw err(400, 'على الفاتورة مدفوعات — اعكسها أولاً');
-        // The cost lines stay in the log as history; marked so they are never read as a live cost
-        if (b.status === 'posted') db.prepare("UPDATE purchases SET notes = IFNULL(notes, '') || ' — ملغاة: ' || ? WHERE bill_id = ?").run(why, b.id);
+        // The cost lines stay in the log as history, voided; each product's live cost goes back to its newest valid cost
+        if (b.status === 'posted') {
+            db.prepare("UPDATE purchases SET voided = 1, notes = IFNULL(notes, '') || ' — ملغاة: ' || ? WHERE bill_id = ?").run(why, b.id);
+            for (const r of db.prepare('SELECT DISTINCT product_id FROM purchases WHERE bill_id = ?').all(b.id)) restoreCost(db, r.product_id, b.id);
+        }
         db.prepare("UPDATE supplier_bills SET status = 'cancelled', cancel_reason = ? WHERE id = ?").run(`${why} (${actor.name})`, b.id);
         return bill(db, b.id);
     });

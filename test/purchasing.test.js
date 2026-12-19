@@ -195,3 +195,32 @@ test('HTTP: the «purchases» section works with suppliers and bills; posting an
     assert.equal(counts.supplier_payment_allocations, 1);
     assert.equal(P.supplier(dst, s.body.id).due, 0);
 });
+
+test('Codex #289: a cancelled bill gives the product back its newest valid cost and never blocks a later valid bill', () => {
+    const { db, s, product } = base();
+    const m = product('محرك', { price: 15 });
+    const wrong = P.postBill(db, P.createBill(db, { supplier_id: s.id, bill_date: '2026-12-19', lines: [{ product_id: m, quantity: 1, unit_price: 99 }] }, CLERK).id, {}, M);
+    assert.equal(priceOf(db, m), 99);
+    P.cancelBill(db, wrong.id, 'سعر خاطئ', M);
+    assert.equal(priceOf(db, m), 15, 'back to the price before the cancelled bill');
+    assert.equal(db.prepare('SELECT voided FROM purchases WHERE bill_id = ?').get(wrong.id).voided, 1, 'kept as history');
+    P.postBill(db, P.createBill(db, { supplier_id: s.id, bill_date: '2026-12-18', lines: [{ product_id: m, quantity: 1, unit_price: 20 }] }, CLERK).id, {}, M);
+    assert.equal(priceOf(db, m), 20, 'the cancelled later bill does not block it');
+    const later = P.postBill(db, P.createBill(db, { supplier_id: s.id, bill_date: '2026-12-20', lines: [{ product_id: m, quantity: 1, unit_price: 30 }] }, CLERK).id, {}, M);
+    P.cancelBill(db, later.id, 'خطأ', M);
+    assert.equal(priceOf(db, m), 20, 'the newest valid cost');
+});
+
+test('Codex #289: one order line twice in a receipt or a bill is refused, so the limits and the matching see the whole quantity', () => {
+    const { db, s, product } = base();
+    const m = product('محرك');
+    const o = P.createOrder(db, { supplier_id: s.id, lines: [{ product_id: m, quantity: 10, unit_price: 5 }] }, CLERK);
+    P.approveOrder(db, o.id, M);
+    const id = o.lines[0].id;
+    assert.throws(() => P.receive(db, { po_id: o.id, lines: [{ po_line_id: id, quantity: 6 }, { po_line_id: id, quantity: 6 }] }, CLERK), /مكرر في الاستلام/);
+    P.receive(db, { po_id: o.id, lines: [{ po_line_id: id, quantity: 10 }] }, CLERK);
+    assert.throws(() => P.createBill(db, { po_id: o.id, lines: [{ po_line_id: id, product_id: m, quantity: 6, unit_price: 5 }, { po_line_id: id, product_id: m, quantity: 6, unit_price: 5 }] }, CLERK), /مكرر في الفاتورة/);
+    const b = P.createBill(db, { po_id: o.id, lines: [{ po_line_id: id, product_id: m, quantity: 12, unit_price: 5 }] }, CLERK);
+    assert.notEqual(b.match.status, 'matched', '12 billed of 10 ordered is never «matched»');
+    assert.ok(b.match.lines[0].issues.some((i) => /أكثر من المطلوب 10/.test(i)));
+});
