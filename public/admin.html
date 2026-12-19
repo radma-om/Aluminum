@@ -2101,23 +2101,32 @@
         <!-- ==================== TAB: Invoices & payments ==================== -->
         <div id="tab-invoices" class="tab-content">
             <div class="card">
-                <div class="card-title"><span class="icon"><i class="fas fa-receipt"></i></span> الفواتير والمدفوعات</div>
-                <p class="status-text" style="margin:0 0 10px">تُصدَر الفاتورة من «طلبات العروض» (زر «إصدار فاتورة»)، وتُسجَّل عليها الدفعات: العربون والأقساط. الرقم تسلسلي لكل سنة ولا يتكرر، والفاتورة الملغاة تبقى برقمها.</p>
+                <div class="list-bar">
+                    <div class="card-title"><span class="icon"><i class="fas fa-receipt"></i></span> الفواتير والمدفوعات <span class="list-total" id="invListCount" aria-live="polite"></span></div>
+                    <button class="btn btn-outline btn-sm" onclick="invAging()"><i class="fas fa-hourglass-half"></i> أعمار الديون</button>
+                </div>
+                <p class="status-text" style="margin:0 0 10px">تُصدَر الفاتورة من «طلبات العروض» (زر «إصدار فاتورة»)، وتُسجَّل عليها الدفعات: العربون والأقساط. الرقم تسلسلي لكل سنة ولا يتكرر، والفاتورة الملغاة تبقى برقمها. المرتجع أو الخصم اللاحق بإشعار دائن من الفاتورة نفسها.</p>
                 <div class="money-grid" id="invSummary"></div>
-                <div class="filter-row">
-                    <input type="search" id="invSearch" placeholder="بحث: رقم الفاتورة، العميل، الهاتف" style="flex:1; min-width:180px; padding:8px 12px; border:2px solid var(--border); border-radius:8px; font-family:inherit" oninput="debouncedInvoices()">
-                    <select id="invState" onchange="loadInvoices()">
+                <div id="invAgingBox"></div>
+                <div class="list-filters">
+                    <input type="search" id="invSearch" placeholder="بحث: رقم الفاتورة، العميل، الهاتف" aria-label="بحث في الفواتير" oninput="invList.search()">
+                    <select id="invState" aria-label="حالة الدفع" onchange="invList.refilter()">
                         <option value="">كل الفواتير</option>
                         <option value="unpaid">غير مدفوعة</option>
                         <option value="partial">مدفوعة جزئياً</option>
                         <option value="paid">مدفوعة</option>
                         <option value="cancelled">ملغاة</option>
                     </select>
+                    <label class="status-text" style="display:flex; gap:6px; align-items:center"><input type="checkbox" id="invOverdue" onchange="invList.refilter()"> متأخرة السداد فقط</label>
                 </div>
-                <div class="table-wrapper"><table class="stack-table">
-                    <thead><tr><th>الرقم</th><th>تاريخ الإصدار</th><th>تاريخ الفاتورة</th><th>العميل</th><th>الإجمالي</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th><th></th></tr></thead>
+                <div class="chips list-chips" id="invListChips"></div>
+                <div class="list-totals" id="invTotals"></div>
+                <div class="table-wrapper"><table class="stack-table" data-list="invList">
+                    <thead><tr><th data-sort="number">الرقم</th><th data-sort="issue_date">تاريخ الإصدار</th><th>تاريخ الفاتورة</th><th data-sort="customer">العميل</th><th class="money" data-sort="total">الإجمالي</th><th class="money">المدفوع</th><th class="money" data-sort="balance">المتبقي</th><th>الحالة</th><th></th></tr></thead>
                     <tbody id="invBody"></tbody>
                 </table></div>
+                <div class="list-pager" id="invListPager"></div>
+                <span id="invListStatus" class="status-text"></span>
                 <span id="invStatus" class="status-text"></span>
             </div>
         </div>
@@ -2771,6 +2780,22 @@ X-Aluminum-Signature: sha256=HMAC_SHA256(secret, body)
     </div>
 
     <!-- Add / edit a customer -->
+    <!-- 3.84.0: the customer's statement -->
+    <div id="stmtSheet" class="sheet" hidden>
+        <div class="sheet-card" style="max-width:900px">
+            <button type="button" class="sheet-close" onclick="closeSheet('stmtSheet')" aria-label="إغلاق">×</button>
+            <h3><i class="fas fa-file-invoice"></i> كشف حساب عميل</h3>
+            <div class="list-filters">
+                <label class="status-text">من <input type="date" id="stmtFrom"></label>
+                <label class="status-text">إلى <input type="date" id="stmtTo"></label>
+                <button type="button" class="btn btn-outline btn-sm" onclick="loadStatement()">عرض</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="statementFile('pdf')"><i class="fas fa-file-pdf"></i> PDF</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="statementFile('csv')"><i class="fas fa-file-csv"></i> CSV</button>
+            </div>
+            <div id="stmtBody"></div>
+        </div>
+    </div>
+
     <!-- 3.83.0: customer import (Daftra ZIP / CSV) — preview, review, apply, rollback -->
     <div id="impSheet" class="sheet" hidden>
         <div class="sheet-card" style="max-width:1100px">
@@ -3498,12 +3523,12 @@ X-Aluminum-Signature: sha256=HMAC_SHA256(secret, body)
     <script src="admin-crm.js"></script>
     <script src="admin-users.js"></script>
     <script src="admin-security.js"></script>
+    <script src="admin-list.js"></script>
     <script src="admin-invoices.js"></script>
     <script src="admin-workorders.js"></script>
     <script src="admin-team.js"></script>
     <script src="admin-bonuses.js"></script>
     <script src="admin-pwa.js"></script>
-    <script src="admin-list.js"></script>
     <script src="admin-import.js"></script>
     <script src="admin-customers.js"></script>
     <script src="admin-quotebuilder.js"></script>

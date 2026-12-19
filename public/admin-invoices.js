@@ -22,17 +22,20 @@ async function ensureInvMeta() {
     invMeta = { methods: r.methods, states: r.states };
 }
 
-let invTimer = null;
-function debouncedInvoices() { clearTimeout(invTimer); invTimer = setTimeout(loadInvoices, 250); }
-
-async function loadInvoices() {
-    if (!online) return;
-    const p = new URLSearchParams();
-    if ($id('invSearch').value.trim()) p.set('q', $id('invSearch').value.trim());
-    if ($id('invState').value) p.set('state', $id('invState').value);
-    try {
-        const r = await api('GET', '/api/admin/invoices?' + p);
-        invMeta = { methods: r.methods, states: r.states };
+/* The list (3.84.0: the list template — public/admin-list.js) */
+const invList = listView({
+    key: 'invList',
+    url: '/api/admin/invoices',
+    defaults: { sort: 'number', dir: 'desc' },
+    filters: () => ({ q: $id('invSearch').value.trim(), state: $id('invState').value, overdue: $id('invOverdue').checked }),
+    chips: () => [
+        $id('invSearch').value.trim() && { label: `بحث: ${$id('invSearch').value.trim()}`, remove: () => { $id('invSearch').value = ''; } },
+        $id('invState').value && { label: $id('invState').selectedOptions[0].textContent, remove: () => { $id('invState').value = ''; } },
+        $id('invOverdue').checked && { label: 'متأخرة السداد', remove: () => { $id('invOverdue').checked = false; } }
+    ].filter(Boolean),
+    onClear: () => { $id('invSearch').value = ''; $id('invState').value = ''; $id('invOverdue').checked = false; },
+    render: (r) => {
+        invMeta = { methods: r.methods, states: r.states, credit_kinds: r.credit_kinds || {} };
         const s = r.summary;
         $id('invSummary').innerHTML = `
             <div><small>فواتير هذا الشهر</small><strong>${esc(s.issued_count)}</strong> — ${money2(s.issued_value)} ر.ع</div>
@@ -41,20 +44,51 @@ async function loadInvoices() {
             <div><small>متأخرة السداد</small><strong style="color:${s.overdue ? '#a93226' : 'inherit'}">${esc(s.overdue)}</strong></div>`;
         $id('invBody').innerHTML = r.invoices.map((i) => `
             <tr class="${i.state === 'cancelled' ? 'muted-row' : ''}">
-                <td data-label="الرقم"><strong>${esc(i.number)}</strong></td>
+                <td data-label="الرقم"><strong>${esc(i.number)}</strong>${i.credited > 0.0005 ? `<br><span class="pill warn">إشعار دائن ${money2(i.credited)}</span>` : ''}</td>
                 <td data-label="الإصدار"><small>${esc(i.issue_date)}${i.due_date ? `<br>يستحق ${esc(i.due_date)}` : ''}</small></td>
                 <td data-label="تاريخ الفاتورة"><small>${i.invoice_date ? esc(i.invoice_date) : i.state === 'cancelled' ? '—' : '<span class="status-text">بانتظار اكتمال العمل</span>'}</small></td>
                 <td data-label="العميل">${esc(i.customer_name)}<br><small dir="ltr">${esc(i.customer_phone)}</small></td>
-                <td data-label="الإجمالي">${money2(i.total)}</td>
-                <td data-label="المدفوع">${money2(i.paid)}</td>
-                <td data-label="المتبقي"><strong>${money2(i.balance)}</strong></td>
+                <td data-label="الإجمالي" class="money">${money2(i.total)}</td>
+                <td data-label="المدفوع" class="money">${money2(i.paid)}</td>
+                <td data-label="المتبقي" class="money"><strong>${money2(i.balance)}</strong>${i.customer_credit > 0.0005 ? `<br><small style="color:#1e7b3c">رصيد للعميل ${money2(i.customer_credit)}</small>` : ''}</td>
                 <td data-label="الحالة"><span class="badge st-${esc(i.state)}">${esc(i.state_label)}</span>${i.deposit && !i.deposit.paid && i.state !== 'cancelled' ? `<br><small style="color:#8a5a00">بانتظار المقدم ${money2(i.deposit.remaining)}</small>` : ''}</td>
                 <td data-label=""><button class="btn btn-outline btn-sm" onclick="openInvoice(${i.id})">عرض</button></td>
-            </tr>`).join('') || '<tr><td colspan="9">لا توجد فواتير بعد — أصدر أول فاتورة من «طلبات العروض».</td></tr>';
-        setStatus('invStatus', '');
-    } catch (err) {
-        setStatus('invStatus', err.message, 'err');
+            </tr>`).join('') || '<tr><td colspan="9">لا توجد فواتير بهذا البحث.</td></tr>';
+        const t = r.totals || {};
+        $id('invTotals').innerHTML = r.total ? `<span>لكل النتائج (${esc(r.total)}) بالريال العماني، دون الملغاة:</span><span>الصافي بعد الإشعارات <b>${money2(t.net)}</b></span><span>المدفوع <b>${money2(t.paid)}</b></span><span>المتبقي <b>${money2(t.balance)}</b></span>` : '';
     }
+});
+let invRestored = false;
+
+function loadInvoices() {
+    if (!online) return Promise.resolve();
+    if (!invRestored) {
+        invRestored = true;
+        const f = invList.restore();
+        if (f.q) $id('invSearch').value = f.q;
+        if (f.state) $id('invState').value = f.state;
+        if (f.overdue) $id('invOverdue').checked = true;
+    }
+    return invList.load();
+}
+function debouncedInvoices() { invList.search(); }
+
+/* Ageing of receivables: who owes what, by how late */
+async function invAging() {
+    const box = $id('invAgingBox');
+    if (box.innerHTML) { box.innerHTML = ''; return; }
+    try {
+        const r = await api('GET', '/api/admin/invoices/aging');
+        const keys = Object.keys(r.buckets);
+        box.innerHTML = `<div class="card" style="margin:8px 0;padding:10px"><b>أعمار الديون حتى ${esc(r.today)}</b> <small class="status-text">(من تاريخ الاستحقاق، أو الإصدار إن لم يُحدَّد)</small>
+            <div class="table-wrapper"><table class="stack-table"><thead><tr><th>العميل</th><th>الفواتير</th>${keys.map((k) => `<th class="money">${esc(r.buckets[k])}</th>`).join('')}<th class="money">الإجمالي</th><th></th></tr></thead><tbody>
+            ${r.rows.map((x) => `<tr><td data-label="العميل">${esc(x.name || '—')}<br><small dir="ltr">${esc(x.phone)}</small></td><td data-label="الفواتير">${x.invoices}</td>
+                ${keys.map((k) => `<td data-label="${esc(r.buckets[k])}" class="money">${x[k] > 0.0005 ? `<span style="${k === 'd90p' ? 'color:#a93226;font-weight:700' : ''}">${money2(x[k])}</span>` : '—'}</td>`).join('')}
+                <td data-label="الإجمالي" class="money"><b>${money2(x.total)}</b></td>
+                <td data-label="">${x.customer_id && canSee('customers') ? `<button class="btn btn-outline btn-sm" onclick="openStatement(${x.customer_id})">كشف الحساب</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="9">لا مبالغ مفتوحة.</td></tr>'}
+            <tr><td data-label="الإجمالي"><b>الإجمالي</b></td><td></td>${keys.map((k) => `<td class="money" data-label="${esc(r.buckets[k])}"><b>${money2(r.total[k])}</b></td>`).join('')}<td class="money" data-label="الإجمالي"><b>${money2(r.total.total)}</b></td><td></td></tr>
+            </tbody></table></div></div>`;
+    } catch (err) { setStatus('invStatus', err.message, 'err'); }
 }
 
 /* ---- Issue from a quote ---- */
@@ -197,7 +231,7 @@ async function openInvoice(id) {
 
 function showInvoice(inv) {
     invCurrent = inv;
-    const manager = ME && ME.role === 'manager';
+    const manager = ME && (ME.owner || ME.role === 'manager');
     // The customer's page «تتبع طلبي» (the steps, amounts, appointment and the PDF)
     const link = location.origin + (inv.track_url || inv.pdf_url);
     const dep = inv.deposit;
@@ -217,6 +251,8 @@ function showInvoice(inv) {
             <div><small>الإجمالي</small><strong>${money2(inv.total)}</strong></div>
             <div><small>المدفوع</small><strong>${money2(inv.paid)}</strong></div>
             <div><small>المتبقي</small><strong>${money2(inv.balance)}</strong></div>
+            ${inv.credited > 0.0005 ? `<div><small>إشعارات دائنة</small><strong>${money2(inv.credited)}</strong></div>` : ''}
+            ${inv.customer_credit > 0.0005 ? `<div><small>رصيد للعميل</small><strong style="color:#1e7b3c">${money2(inv.customer_credit)}</strong></div>` : ''}
         </div>
         ${dep ? `<div class="deposit-box ${dep.paid ? 'ok' : ''}">
             <span><i class="fas ${dep.paid ? 'fa-circle-check' : 'fa-hourglass-half'}"></i> ${esc(dep.label)}: <b>${money2(dep.amount)} ر.ع</b></span>
@@ -243,6 +279,7 @@ function showInvoice(inv) {
                 <td data-label="المرجع / ملاحظة"><small>${esc([p.reference, p.note].filter(Boolean).join(' — ') || '—')}${p.created_by ? `<br>سجّلها ${esc(p.created_by)}` : ''}</small></td>
                 <td data-label="">${inv.state !== 'cancelled' && inv.wa && inv.wa.login ? `<button class="btn btn-outline btn-sm" onclick="invWhatsapp('payment', ${p.id})" title="تأكيد الدفعة للعميل على واتساب"><i class="fab fa-whatsapp"></i> تأكيد للعميل${sentFor(inv, 'payment', p.id)}</button> ` : ''}${manager ? `<button class="btn btn-outline btn-sm" onclick="deletePayment(${p.id})">حذف</button>` : ''}</td>
             </tr>`).join('')}</tbody></table></div>` : '<p class="status-text">لا توجد دفعات بعد.</p>'}
+        ${invCreditsBox(inv, manager)}
         ${invWhatsappBox(inv)}
         <div class="form-buttons">
             <button class="btn btn-outline btn-sm" onclick="downloadInvoicePdf(${inv.id}, '${esc(inv.number)}')">PDF</button>
@@ -260,6 +297,8 @@ function showInvoice(inv) {
     $id('payAmount').value = dep && dep.remaining > 0.004 ? money2(Math.min(dep.remaining, inv.balance)) : inv.balance > 0 ? money2(inv.balance) : '';
     $id('payDate').value = todayLocal();
     $id('payRef').value = '';
+    // One key per payment form: a double click or a resend is recorded once
+    invPayKey = newKey();
     setStatus('payStatus', '');
     $id('invSheet').hidden = false;
 }
@@ -267,8 +306,9 @@ function showInvoice(inv) {
 async function submitPayment() {
     try {
         const saved = await api('POST', `/api/admin/invoices/${invCurrent.id}/payments`, {
-            amount: Number($id('payAmount').value), method: $id('payMethod').value, paid_on: $id('payDate').value, reference: $id('payRef').value.trim()
+            amount: Number($id('payAmount').value), method: $id('payMethod').value, paid_on: $id('payDate').value, reference: $id('payRef').value.trim(), idempotency_key: invPayKey
         });
+        if (saved.replayed) { setStatus('payStatus', 'هذه الدفعة مسجّلة من قبل — لم تتكرر', 'ok'); return; }
         const inv = await api('GET', `/api/admin/invoices/${saved.id}`);
         showInvoice(inv);
         setStatus('payStatus', 'سُجّلت الدفعة ✓', 'ok');
@@ -278,6 +318,89 @@ async function submitPayment() {
     } catch (err) {
         setStatus('payStatus', err.message, 'err');
     }
+}
+
+/* ---- 3.84.0: credit notes (returns / price corrections) and cash refunds — managers ---- */
+let invPayKey = null;
+let invCnKey = null;
+let invRfKey = null;
+const newKey = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : `k${Date.now()}${Math.random().toString(36).slice(2)}`);
+const CN_KIND = { return: 'مرتجع بضاعة', adjustment: 'تصحيح سعر / خصم لاحق' };
+
+function invCreditsBox(inv, manager) {
+    const notes = inv.credit_notes || [];
+    const refunds = inv.refunds || [];
+    const returned = new Map();
+    for (const c of notes.filter((x) => x.status === 'issued')) for (const l of c.lines) returned.set(l.index, (returned.get(l.index) || 0) + Number(l.quantity));
+    invCnKey = newKey();
+    invRfKey = newKey();
+    const list = notes.length || refunds.length ? `<p class="sub-heading">الإشعارات الدائنة والاستردادات</p><ul class="status-text">
+        ${notes.map((c) => `<li>${c.status === 'cancelled' ? '<s>' : ''}<b>${esc(c.number)}</b> — ${esc(c.issue_date)} — ${esc(CN_KIND[c.kind] || c.kind)} — <b>${money2(c.total)}</b> ر.ع — ${esc(c.reason)}
+            ${c.lines.length ? `<br><small>${c.lines.map((l) => `${esc(l.name)} × ${esc(l.quantity)}${l.goods === 'awaiting_inspection' ? ' (بانتظار الفحص)' : ''}`).join('، ')}</small>` : ''}${c.status === 'cancelled' ? `</s> <span class="pill">ملغى: ${esc(c.cancel_reason || '')}</span>` : ''}
+            ${manager && c.status === 'issued' && !refunds.length ? ` <button class="link-btn" onclick="invCancelCredit(${c.id})">إلغاء الإشعار</button>` : ''}</li>`).join('')}
+        ${refunds.map((f) => `<li>↩ استرداد ${esc(f.paid_on)} — <b>${money2(f.amount)}</b> ر.ع — ${esc(invMeta.methods[f.method] || f.method)}${f.reference ? ` (${esc(f.reference)})` : ''}${f.created_by ? ` — ${esc(f.created_by)}` : ''}</li>`).join('')}
+    </ul>` : '';
+    if (!manager || inv.state === 'cancelled') return list;
+    const canCredit = inv.total - inv.credited > 0.0005;
+    const form = canCredit ? `<details class="inv-items"><summary>إشعار دائن / مرتجع</summary>
+        <div class="form-grid">
+            <div class="form-group"><label>النوع</label><select id="cnKind" onchange="invCnKind()"><option value="return">${CN_KIND.return}</option><option value="adjustment">${CN_KIND.adjustment}</option></select></div>
+            <div class="form-group"><label>التاريخ</label><input type="date" id="cnDate" value="${todayLocal()}"></div>
+        </div>
+        <div id="cnLines">${(inv.items || []).map((it, i) => {
+            const left = Number(it.quantity || 1) - (returned.get(i) || 0);
+            return left > 0.0005 ? `<div class="form-group" style="display:flex;gap:8px;align-items:center"><label style="flex:1">${esc(it.name)} <small class="status-text">(المتاح ${esc(+left.toFixed(3))} من ${esc(it.quantity)})</small></label>
+                <input type="number" class="cnQty" data-i="${i}" min="0" max="${left}" step="any" value="0" style="width:90px" aria-label="الكمية المرتجعة"></div>` : '';
+        }).join('')}</div>
+        <div class="form-group" id="cnAmountBox" hidden><label>المبلغ شامل الضريبة (ر.ع) <small class="status-text">— المتاح ${money2(inv.total - inv.credited)}</small></label><input type="number" id="cnAmount" min="0" step="0.001"></div>
+        <div class="form-group"><label>السبب (إلزامي)</label><input type="text" id="cnReason" maxlength="300"></div>
+        <p class="status-text">يخفض الإشعار ما على العميل مرة واحدة. رد المبلغ نقداً عملية مستقلة («استرداد») ولا يصدر إلا إن صار للعميل رصيد. البضاعة المرتجعة تُسجَّل «بانتظار الفحص».</p>
+        <div class="form-buttons" style="margin-top:4px"><button class="btn btn-primary btn-sm" onclick="invCreateCredit()">إصدار الإشعار الدائن</button></div>
+    </details>` : '';
+    const refund = inv.customer_credit > 0.0005 ? `<details class="inv-items"><summary>استرداد للعميل (رصيده ${money2(inv.customer_credit)} ر.ع)</summary>
+        <div class="form-grid">
+            <div class="form-group"><label>المبلغ (ر.ع)</label><input type="number" id="rfAmount" min="0" step="0.001" value="${money2(inv.customer_credit)}"></div>
+            <div class="form-group"><label>الطريقة</label><select id="rfMethod">${Object.entries(invMeta.methods).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('')}</select></div>
+            <div class="form-group"><label>التاريخ</label><input type="date" id="rfDate" value="${todayLocal()}"></div>
+            <div class="form-group"><label>المرجع</label><input type="text" id="rfRef" maxlength="80"></div>
+        </div>
+        <div class="form-buttons" style="margin-top:4px"><button class="btn btn-primary btn-sm" onclick="invRefund()">تسجيل الاسترداد</button></div>
+    </details>` : '';
+    return list + form + refund + '<span id="cnStatus" class="status-text"></span>';
+}
+
+function invCnKind() {
+    const amount = $id('cnKind').value === 'adjustment';
+    $id('cnLines').hidden = amount;
+    $id('cnAmountBox').hidden = !amount;
+}
+
+async function invCreateCredit() {
+    const kind = $id('cnKind').value;
+    const body = { kind, reason: $id('cnReason').value.trim(), issue_date: $id('cnDate').value, idempotency_key: invCnKey };
+    if (kind === 'return') body.lines = [...document.querySelectorAll('.cnQty')].map((x) => ({ index: Number(x.dataset.i), quantity: Number(x.value) })).filter((l) => l.quantity > 0);
+    else body.amount = Number($id('cnAmount').value);
+    if (!body.reason) return setStatus('cnStatus', 'اكتب السبب', 'err');
+    if (kind === 'return' && !body.lines.length) return setStatus('cnStatus', 'اكتب كمية بند واحد على الأقل', 'err');
+    if (!await askYes('إصدار إشعار دائن؟ يخفض ما على العميل ويظهر في كشف حسابه.', { okLabel: 'إصدار' })) return;
+    try {
+        const inv = await api('POST', `/api/admin/invoices/${invCurrent.id}/credit-notes`, body);
+        showInvoice(await api('GET', `/api/admin/invoices/${inv.id}`));
+        invList.load();
+        if (inv.credit_note) tell(`صدر الإشعار ${inv.credit_note.number} بمبلغ ${money2(inv.credit_note.total)} ر.ع.`);
+    } catch (err) { setStatus('cnStatus', err.message, 'err'); }
+}
+
+async function invCancelCredit(id) {
+    const reason = await askText('سبب إلغاء الإشعار الدائن (يبقى برقمه ويُعلَّم ملغى):', '');
+    if (!reason) return;
+    try { const inv = await api('POST', `/api/admin/credit-notes/${id}/cancel`, { reason }); showInvoice(await api('GET', `/api/admin/invoices/${inv.id}`)); invList.load(); } catch (err) { setStatus('cnStatus', err.message, 'err'); }
+}
+
+async function invRefund() {
+    const body = { amount: Number($id('rfAmount').value), method: $id('rfMethod').value, paid_on: $id('rfDate').value, reference: $id('rfRef').value.trim(), idempotency_key: invRfKey };
+    if (!await askYes(`تسجيل استرداد ${money2(body.amount)} ر.ع للعميل؟ سجّله بعد أن يُسلَّم المبلغ فعلاً.`, { okLabel: 'تسجيل' })) return;
+    try { const inv = await api('POST', `/api/admin/invoices/${invCurrent.id}/refunds`, body); showInvoice(await api('GET', `/api/admin/invoices/${inv.id}`)); invList.load(); } catch (err) { setStatus('cnStatus', err.message, 'err'); }
 }
 
 /* ---- WhatsApp to the customer from the company's number (MazBot) ---- */
