@@ -59,6 +59,7 @@ const autoreply = require('./autoreply');
 const customers = require('./customers');
 const customerImport = require('./customer-import');
 const sales = require('./sales');
+const purchasing = require('./purchasing');
 const wallets = require('./wallets');
 const staffquotes = require('./staffquotes');
 const promotions = require('./promotions');
@@ -507,6 +508,7 @@ function createApp(db, { agentClient } = {}) {
     hrTime.ensureTables(db);
     hrReports.ensureTables(db);
     customerImport.ensureTables(db);
+    purchasing.ensureTables(db);
     orderNotify.ensureTables(db);
     quotePage.ensureColumns(db);
     phoneVerify.ensureTable(db);
@@ -1306,7 +1308,8 @@ function createApp(db, { agentClient } = {}) {
                 rate, extra, unitCostOmr, purchasedAt, b.notes || null);
 
         // The product's price follows the newest purchase: an older invoice entered late is recorded, not applied
-        const newer = db.prepare('SELECT MAX(purchased_at) AS d FROM purchases WHERE product_id = ? AND id != ? AND purchased_at > ?')
+        // A cost line of a cancelled supplier bill (voided) is history, never the newest cost (Codex #289)
+        const newer = db.prepare('SELECT MAX(purchased_at) AS d FROM purchases WHERE product_id = ? AND id != ? AND purchased_at > ? AND IFNULL(voided, 0) = 0')
             .get(product.id, info.lastInsertRowid, purchasedAt).d;
         if (b.update_product !== false && product.pricing_mode === 'manual' && unitCostOmr !== product.purchase_price && !newer) {
             db.prepare(`UPDATE products SET purchase_price = ?, updated_at = datetime('now') WHERE id = ?`).run(unitCostOmr, product.id);
@@ -1318,6 +1321,52 @@ function createApp(db, { agentClient } = {}) {
         webhooks.emit(db, 'purchase.created', { purchase, product: updated });
         res.status(201).json({ purchase, product: updated, ...(newer ? { price_kept: true, newer_purchase_on: newer } : {}) });
     });
+
+    /* ---- 3.85.0 — suppliers, purchase orders, receipts, supplier bills and payments (src/purchasing.js).
+       The «purchases» section; approving an order, posting a bill, paying, cancelling: managers. ---- */
+    const buyer = (req) => ({ id: req.user.id ?? null, name: staffName(req), manager: req.user.role === 'manager' });
+    const buyAudit = (req, action, details) => audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action, method: req.method, path: req.path, details });
+    admin.get('/suppliers', (req, res) => res.json({ ...purchasing.suppliers(db, { q: String(req.query.q || ''), active: String(req.query.active || ''), page: req.query.page, size: req.query.size, sort: String(req.query.sort || ''), dir: String(req.query.dir || '') }),
+        methods: purchasing.METHODS, allocation: purchasing.ALLOCATION }));
+    admin.post('/suppliers', (req, res) => res.status(201).json(purchasing.createSupplier(db, req.body || {}, buyer(req))));
+    admin.get('/suppliers/legacy-names', (req, res) => res.json({ names: purchasing.legacyNames(db) }));
+    admin.post('/suppliers/legacy-names/link', (req, res) => {
+        if (req.user.role !== 'manager') throw httpError(403, 'للمديرين');
+        const r = purchasing.linkLegacyNames(db, buyer(req));
+        buyAudit(req, 'ربط أسماء الموردين السابقة', r);
+        res.json(r);
+    });
+    admin.get('/suppliers/:id(\\d+)', (req, res) => res.json({ supplier: purchasing.supplier(db, req.params.id), orders: purchasing.orders(db, { supplier_id: req.params.id }).slice(0, 20),
+        bills: purchasing.bills(db, { supplier_id: req.params.id, size: 50 }).bills }));
+    admin.patch('/suppliers/:id(\\d+)', (req, res) => res.json(purchasing.updateSupplier(db, req.params.id, req.body || {})));
+    admin.get('/suppliers/:id(\\d+)/statement', (req, res) => res.json(purchasing.statement(db, req.params.id, { from: String(req.query.from || ''), to: String(req.query.to || '') })));
+    admin.get('/purchase-orders', (req, res) => res.json({ orders: purchasing.orders(db, { supplier_id: req.query.supplier_id, status: String(req.query.status || '') }), states: purchasing.PO_STATES }));
+    admin.post('/purchase-orders', (req, res) => res.status(201).json(purchasing.createOrder(db, req.body || {}, buyer(req))));
+    admin.get('/purchase-orders/:id(\\d+)', (req, res) => res.json(purchasing.order(db, req.params.id)));
+    admin.post('/purchase-orders/:id(\\d+)/approve', (req, res) => { const o = purchasing.approveOrder(db, req.params.id, buyer(req)); buyAudit(req, 'اعتماد أمر شراء', { order: o.number }); res.json(o); });
+    admin.post('/purchase-orders/:id(\\d+)/cancel', (req, res) => res.json(purchasing.cancelOrder(db, req.params.id, (req.body || {}).reason, buyer(req))));
+    admin.post('/goods-receipts', (req, res) => { const r = purchasing.receive(db, req.body || {}, buyer(req)); res.status(r.replayed ? 200 : 201).json(r); });
+    admin.post('/goods-receipts/:id(\\d+)/cancel', (req, res) => res.json(purchasing.cancelReceipt(db, req.params.id, (req.body || {}).reason, buyer(req))));
+    admin.get('/supplier-bills', (req, res) => res.json({ ...purchasing.bills(db, { q: String(req.query.q || ''), status: String(req.query.status || ''), supplier_id: req.query.supplier_id, open: req.query.open === '1',
+        overdue: req.query.overdue === '1', page: req.query.page, size: req.query.size, sort: String(req.query.sort || ''), dir: String(req.query.dir || '') }), states: purchasing.BILL_STATES, allocation: purchasing.ALLOCATION, methods: purchasing.METHODS }));
+    admin.post('/supplier-bills', (req, res) => { const b = purchasing.createBill(db, req.body || {}, buyer(req)); res.status(b.replayed ? 200 : 201).json(b); });
+    admin.get('/supplier-bills/:id(\\d+)', (req, res) => res.json(purchasing.bill(db, req.params.id)));
+    admin.post('/supplier-bills/:id(\\d+)/post', (req, res) => {
+        const b = purchasing.postBill(db, req.params.id, req.body || {}, buyer(req));
+        if (!b.replayed) {
+            buyAudit(req, 'ترحيل فاتورة مورد', { bill: b.number, total: b.total, exception: b.exception_reason || null });
+            // Each cost line: the same event as a purchase-price line entered by hand
+            for (const c of b.costs) webhooks.emit(db, 'purchase.created', { purchase: db.prepare('SELECT * FROM purchases WHERE id = ?').get(c.purchase_id), product: withPrices(getProduct(c.product_id), getSettings(db)) });
+        }
+        res.json(b);
+    });
+    admin.post('/supplier-bills/:id(\\d+)/cancel', (req, res) => { const b = purchasing.cancelBill(db, req.params.id, (req.body || {}).reason, buyer(req)); buyAudit(req, 'إلغاء فاتورة مورد', { bill: b.number }); res.json(b); });
+    admin.post('/supplier-payments', (req, res) => {
+        const p = purchasing.pay(db, req.body || {}, buyer(req));
+        if (!p.replayed) buyAudit(req, 'دفعة لمورد', { payment: p.number, amount: p.amount });
+        res.status(p.replayed ? 200 : 201).json(p);
+    });
+    admin.post('/supplier-payments/:id(\\d+)/reverse', (req, res) => { const p = purchasing.reversePayment(db, req.params.id, (req.body || {}).reason, buyer(req)); buyAudit(req, 'عكس دفعة مورد', { payment: p.number }); res.json(p); });
 
     admin.delete('/purchases/:id', (req, res) => {
         db.prepare('DELETE FROM purchases WHERE id = ?').run(Number(req.params.id));

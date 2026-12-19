@@ -745,6 +745,7 @@
             <div class="nav-group">المنتجات والأسعار</div>
             <button class="tab-btn" data-tab="products" onclick="switchTab('products')" title="المنتجات والأسعار"><i class="fas fa-boxes-stacked"></i><span class="t-label">المنتجات والأسعار</span></button>
             <button class="tab-btn" data-tab="purchases" onclick="switchTab('purchases')" title="أسعار الشراء"><i class="fas fa-cart-shopping"></i><span class="t-label">أسعار الشراء</span></button>
+            <button class="tab-btn" data-tab="suppliers" onclick="switchTab('suppliers')" title="الموردون والمشتريات" hidden><i class="fas fa-truck-field"></i><span class="t-label">الموردون والمشتريات</span></button>
             <button class="tab-btn" data-tab="doors" onclick="switchTab('doors')" title="بوابات الشتر"><i class="fas fa-warehouse"></i><span class="t-label">بوابات الشتر</span></button>
             <button class="tab-btn" data-tab="overhead" onclick="switchTab('overhead')" title="بوابات الأوفرهيد"><i class="fas fa-door-closed"></i><span class="t-label">بوابات الأوفرهيد</span></button>
             <button class="tab-btn" data-tab="motors" onclick="switchTab('motors')" title="مكائن البوابات"><i class="fas fa-gears"></i><span class="t-label">مكائن البوابات</span></button>
@@ -1491,6 +1492,60 @@
         </div>
 
         <!-- ==================== TAB 4: Purchases ==================== -->
+        <!-- 3.85.0: suppliers, purchase orders, supplier bills and payments (public/admin-purchasing.js) -->
+        <div id="tab-suppliers" class="tab-content">
+            <div class="card">
+                <div class="list-bar">
+                    <div class="card-title"><span class="icon"><i class="fas fa-truck-field"></i></span> الموردون والمشتريات</div>
+                    <button class="btn btn-primary btn-sm" id="purNewBtn" onclick="purNew()"><i class="fas fa-plus"></i> <span id="purNewLabel">مورد جديد</span></button>
+                </div>
+                <p class="status-text" style="margin:0 0 10px">أمر شراء ← استلام (جزئي أو كامل) ← فاتورة المورد ← الدفع. ترحيل فاتورة المورد يسجّل تكلفة كل صنف في «أسعار الشراء» مرة واحدة (مع الشحن والمصروفات الموزعة، بلا الضريبة)، ولا يغيّر تسعير الشرائح بـ LME.</p>
+                <div class="chips" id="purViews" style="margin-bottom:10px">
+                    <button class="chip on" data-view="suppliers" onclick="purView('suppliers')">الموردون</button>
+                    <button class="chip" data-view="bills" onclick="purView('bills')">فواتير الموردين</button>
+                    <button class="chip" data-view="orders" onclick="purView('orders')">أوامر الشراء</button>
+                </div>
+                <div id="purLegacy"></div>
+                <div id="purSuppliersView">
+                    <div class="list-filters">
+                        <input type="search" id="supSearch" placeholder="بحث: الاسم، الكود، الهاتف، البريد" aria-label="بحث في الموردين" oninput="supList.search()">
+                        <select id="supActive" aria-label="الحالة" onchange="supList.refilter()"><option value="">الكل</option><option value="1">فعّال</option><option value="0">موقوف</option></select>
+                    </div>
+                    <div class="chips list-chips" id="supListChips"></div>
+                    <div class="list-totals" id="supTotals"></div>
+                    <div class="table-wrapper"><table class="stack-table" data-list="supList">
+                        <thead><tr><th data-sort="code">الكود</th><th data-sort="name">المورد</th><th>الاتصال</th><th>العملة</th><th class="money" data-sort="due">المستحق</th><th data-sort="last_supply">آخر توريد</th><th></th></tr></thead>
+                        <tbody id="supBody"></tbody>
+                    </table></div>
+                    <div class="list-pager" id="supListPager"></div>
+                    <span id="supListStatus" class="status-text"></span>
+                </div>
+                <div id="purBillsView" hidden>
+                    <div class="list-filters">
+                        <input type="search" id="pbSearch" placeholder="بحث: رقم الفاتورة، رقم المورد، اسم المورد" aria-label="بحث في فواتير الموردين" oninput="pbList.search()">
+                        <select id="pbStatus" aria-label="الحالة" onchange="pbList.refilter()"><option value="">كل الحالات</option><option value="draft">مسودة</option><option value="posted">مرحّلة</option><option value="cancelled">ملغاة</option></select>
+                        <label class="status-text" style="display:flex; gap:6px; align-items:center"><input type="checkbox" id="pbOpen" onchange="pbList.refilter()"> غير مسددة</label>
+                        <label class="status-text" style="display:flex; gap:6px; align-items:center"><input type="checkbox" id="pbOverdue" onchange="pbList.refilter()"> متأخرة</label>
+                    </div>
+                    <div class="chips list-chips" id="pbListChips"></div>
+                    <div class="list-totals" id="pbTotals"></div>
+                    <div class="table-wrapper"><table class="stack-table" data-list="pbList">
+                        <thead><tr><th data-sort="number">الرقم</th><th data-sort="supplier">المورد</th><th data-sort="bill_date">التاريخ</th><th data-sort="due_date">الاستحقاق</th><th class="money" data-sort="total">الإجمالي (ر.ع)</th><th class="money" data-sort="open">المفتوح</th><th>الحالة</th><th></th></tr></thead>
+                        <tbody id="pbBody"></tbody>
+                    </table></div>
+                    <div class="list-pager" id="pbListPager"></div>
+                    <span id="pbListStatus" class="status-text"></span>
+                </div>
+                <div id="purOrdersView" hidden>
+                    <div class="table-wrapper"><table class="stack-table">
+                        <thead><tr><th>الرقم</th><th>المورد</th><th>التاريخ</th><th class="money">الإجمالي</th><th>الحالة</th><th></th></tr></thead>
+                        <tbody id="poBody"></tbody>
+                    </table></div>
+                </div>
+                <span id="purStatus" class="status-text"></span>
+            </div>
+        </div>
+
         <div id="tab-purchases" class="tab-content">
             <div class="card">
                 <div class="card-title">
@@ -2780,6 +2835,15 @@ X-Aluminum-Signature: sha256=HMAC_SHA256(secret, body)
     </div>
 
     <!-- Add / edit a customer -->
+    <!-- 3.85.0: one window for suppliers, orders, bills and payments -->
+    <div id="purSheet" class="sheet" hidden>
+        <div class="sheet-card" style="max-width:980px">
+            <button type="button" class="sheet-close" onclick="closeSheet('purSheet')" aria-label="إغلاق">×</button>
+            <div id="purDetail"></div>
+            <span id="purSheetStatus" class="status-text"></span>
+        </div>
+    </div>
+
     <!-- 3.84.0: the customer's statement -->
     <div id="stmtSheet" class="sheet" hidden>
         <div class="sheet-card" style="max-width:900px">
@@ -3525,6 +3589,7 @@ X-Aluminum-Signature: sha256=HMAC_SHA256(secret, body)
     <script src="admin-security.js"></script>
     <script src="admin-list.js"></script>
     <script src="admin-invoices.js"></script>
+    <script src="admin-purchasing.js"></script>
     <script src="admin-workorders.js"></script>
     <script src="admin-team.js"></script>
     <script src="admin-bonuses.js"></script>
