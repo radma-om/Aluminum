@@ -132,3 +132,40 @@ test('HTTP: managers only; the CSV', async (t) => {
     assert.match(csv, /الإيراد قبل الضريبة/);
     assert.equal((await call(`/api/admin/profitability/${r.rows[0].invoice_id}`)).status, 200);
 });
+
+test('Codex #295: a piece brought back is worth what it cost when issued — a price change in between makes no profit or loss', () => {
+    const { db, slat, starter, main, invoice, order, perMetre } = base();
+    const inv = invoice(100);
+    const wo = order(inv);
+    I.issue(db, { warehouse_id: main, work_order_id: wo, lines: [{ product_id: starter, qty: 1 }, { product_id: slat, length_cm: 420, qty: 2 }] }, SALES);
+    db.prepare('UPDATE products SET purchase_price = 9 WHERE id = ?').run(starter);
+    I.jobReturn(db, { warehouse_id: main, work_order_id: wo, lines: [{ product_id: starter, qty: 1 }, { product_id: slat, length_cm: 420, qty: 1 }, { product_id: slat, length_cm: 210, qty: 1 }] }, SALES);
+    // Everything back but half a piece of 4.20 m: half of one piece's cost remains
+    const piece = Math.round(perMetre * 4.2 * 1000);
+    assert.equal(PR.project(db, inv).materials, (piece - Math.round((piece / 420) * 210)) / 1000);
+});
+
+test('Codex #295: the period totals and the CSV count every invoice (no 1,000 cap)', () => {
+    const { db } = base();
+    const ins = db.prepare(`INSERT INTO invoices (number, access_key, customer_name, customer_phone, items_json, quote_subtotal, subtotal, vat_percent, vat, total, issue_date)
+        VALUES (?, 'k', 'عميل', '96890000001', '[]', 1, 1, 5, 0.05, 1.05, '2026-12-05')`);
+    db.exec('BEGIN');
+    for (let i = 0; i < 1001; i++) ins.run(`B-${i}`);
+    db.exec('COMMIT');
+    const r = PR.report(db, { from: '2026-12-01', to: '2026-12-31' });
+    assert.equal(r.totals.count, 1001);
+    assert.equal(r.totals.revenue, 1001);
+});
+
+test('Codex #295: an approved collection commission stays in the project after its payment is deleted', () => {
+    const { db, invoice } = base();
+    const inv = invoice(100);
+    const pay = Number(db.prepare("INSERT INTO payments (invoice_id, amount, method, paid_on) VALUES (?, 50, 'cash', '2026-12-11')").run(inv).lastInsertRowid);
+    db.exec('PRAGMA foreign_keys = OFF');
+    const number = db.prepare('SELECT number FROM invoices WHERE id = ?').get(inv).number;
+    db.prepare("INSERT INTO hr_incentive_txns (policy_id, version_id, event_key, period, user_id, amount_bz, status, detail_json) VALUES (1, 1, ?, '2026-12', 7, 1000, 'approved', ?)")
+        .run(`pay:${pay}`, JSON.stringify({ invoice: number, paid_on: '2026-12-11', amount: 50 }));
+    assert.equal(PR.project(db, inv).commissions, 1);
+    require('../src/invoices').deletePayment(db, inv, pay);
+    assert.equal(PR.project(db, inv).commissions, 1);
+});

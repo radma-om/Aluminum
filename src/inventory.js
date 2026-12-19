@@ -271,6 +271,23 @@ function unitCostBz(db, productId, lengthCm) {
     return bz > 0 ? bz : null;
 }
 
+/* What a piece brought back from a work order is worth: what it cost when it was issued to that order (Codex #295) —
+   the same length: the average cost of its issues; an offcut: its share by length of what that item cost per cm;
+   nothing issued to the order: today's cost */
+function returnCostBz(db, workOrderId, productId, lengthCm) {
+    if (workOrderId) {
+        const issued = db.prepare(`SELECT m.length_cm, -m.qty AS q, m.cost_bz FROM stock_moves m JOIN stock_docs d ON d.id = m.doc_id
+            WHERE d.work_order_id = ? AND d.kind = 'issue' AND m.kind = 'issue' AND d.status = 'posted' AND m.product_id = ? AND m.cost_bz IS NOT NULL`).all(Number(workOrderId), Number(productId));
+        const same = issued.filter((r) => (r.length_cm ?? null) === (lengthCm ?? null));
+        const qty = same.reduce((s, r) => s + r.q, 0);
+        if (qty > 0) return Math.round(same.reduce((s, r) => s + r.q * r.cost_bz, 0) / qty);
+        const byLen = issued.filter((r) => r.length_cm != null);
+        const cm = byLen.reduce((s, r) => s + r.q * r.length_cm, 0);
+        if (lengthCm != null && cm > 0) return Math.round((byLen.reduce((s, r) => s + r.q * r.cost_bz, 0) / cm) * lengthCm);
+    }
+    return unitCostBz(db, productId, lengthCm);
+}
+
 /* Taking out: never more than is available (physical − the open reservations of OTHER work orders) — checked
    inside the transaction; the work order's own reservation is what it is issuing */
 function takeOut(db, productId, warehouseId, length, qty, workOrderId = null) {
@@ -379,7 +396,7 @@ function jobReturn(db, input, actor) {
         if (!lines.length) throw err(400, 'أضف بنداً للإرجاع');
         const parsed = lines.map((l) => lineOf(db, l));
         const docId = newDoc(db, 'job_return', { warehouse_id: w.id, work_order_id: input.work_order_id ? Number(input.work_order_id) : null, note: input.note, key }, actor);
-        for (const p of parsed) move(db, docId, { product_id: p.it.product.id, warehouse_id: w.id, length_cm: p.len, qty: p.qty, kind: 'job_return', cost_bz: unitCostBz(db, p.it.product.id, p.len) });
+        for (const p of parsed) move(db, docId, { product_id: p.it.product.id, warehouse_id: w.id, length_cm: p.len, qty: p.qty, kind: 'job_return', cost_bz: returnCostBz(db, input.work_order_id, p.it.product.id, p.len) });
         return getDoc(db, docId);
     });
 }

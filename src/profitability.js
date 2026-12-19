@@ -54,7 +54,11 @@ function commissionsOf(db, invoiceId, orderIds) {
     const keys = [`inv:${invoiceId}`, ...orderIds.map((id) => `wo:${id}`),
         ...db.prepare('SELECT id FROM payments WHERE invoice_id = ?').all(invoiceId).map((p) => `pay:${p.id}`)];
     const m = keys.map(() => '?').join(',');
-    return db.prepare(`SELECT IFNULL(SUM(amount_bz), 0) AS s FROM hr_incentive_txns WHERE event_key IN (${m}) AND status IN ('approved', 'posted', 'paid')`).get(...keys).s;
+    // A collection commission keeps its invoice in its detail: still counted after its payment was deleted (Codex #295) —
+    // the approved transaction stays in the ledger until an approved adjustment reverses it
+    const number = (db.prepare('SELECT number FROM invoices WHERE id = ?').get(invoiceId) || {}).number || '';
+    return db.prepare(`SELECT IFNULL(SUM(amount_bz), 0) AS s FROM hr_incentive_txns WHERE status IN ('approved', 'posted', 'paid')
+        AND (event_key IN (${m}) OR (event_key LIKE 'pay:%' AND json_extract(detail_json, '$.invoice') = ?))`).get(...keys, number).s;
 }
 
 /* One project */
@@ -97,7 +101,8 @@ function report(db, { from = '', to = '', q = '' } = {}) {
     if (isDate(to)) { where.push('issue_date <= ?'); args.push(to); }
     if (q) { where.push('(number LIKE ? OR customer_name LIKE ?)'); args.push(`%${String(q).slice(0, 60)}%`, `%${String(q).slice(0, 60)}%`); }
     const settings = getSettings(db);
-    const rows = db.prepare(`SELECT id FROM invoices WHERE ${where.join(' AND ')} ORDER BY issue_date DESC, id DESC LIMIT 1000`).all(...args)
+    // Every matching invoice: the totals and the CSV never drop a project (Codex #295)
+    const rows = db.prepare(`SELECT id FROM invoices WHERE ${where.join(' AND ')} ORDER BY issue_date DESC, id DESC`).all(...args)
         .map((r) => { const p = project(db, r.id, settings); return { ...p, basis_label: BASIS_LABELS[p.materials_basis], materials_lines: undefined }; });
     const sum = (k) => omr(rows.reduce((s, r) => s + bz(r[k]), 0));
     const t = { revenue: sum('revenue'), materials: sum('materials'), commissions: sum('commissions'), profit: sum('profit') };
