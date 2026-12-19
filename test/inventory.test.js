@@ -281,3 +281,28 @@ test('HTTP: the sales officer issues from the work order and sees the balances; 
     assert.equal(counts.stock_moves, db.prepare('SELECT COUNT(*) AS n FROM stock_moves').get().n);
     assert.equal(I.physical(dst, slat, wh, 420), 61);
 });
+
+test('Codex #291: cancelling a receipt with two lines of the same item and length is checked on their sum — never below zero', () => {
+    const { db, starter, main } = base();
+    const s = P.createSupplier(db, { name: 'مورد' }, M);
+    const r = P.receive(db, { supplier_id: s.id, warehouse_id: main, lines: [{ product_id: starter, quantity: 5 }, { product_id: starter, quantity: 5 }] }, M);
+    assert.equal(I.physical(db, starter, main), 10);
+    I.issue(db, { warehouse_id: main, lines: [{ product_id: starter, qty: 4 }] }, SALES);
+    assert.throws(() => P.cancelReceipt(db, r.id, 'خطأ', M), /المتاح 6 والمطلوب 10/);
+    assert.equal(I.physical(db, starter, main), 6);
+    // The same for a transfer with the same item twice
+    assert.throws(() => I.transfer(db, { from_warehouse_id: main, to_warehouse_id: main + 1, lines: [{ product_id: starter, qty: 4 }, { product_id: starter, qty: 4 }] }, SALES), /المتاح 6 والمطلوب 8/);
+    assert.equal(I.physical(db, starter, main), 6);
+});
+
+test('Codex #291: a reversed issue leaves the work order\'s materials at zero, not negative', () => {
+    const { db, starter, slat, main } = base();
+    open(db, main, [{ product_id: starter, counted_qty: 10 }, { product_id: slat, length_cm: 420, counted_qty: 10 }]);
+    const d = I.issue(db, { warehouse_id: main, work_order_id: 30, lines: [{ product_id: starter, qty: 4 }, { product_id: slat, length_cm: 420, qty: 2 }] }, SALES);
+    I.reverse(db, d.id, 'صرف بالخطأ', M);
+    assert.deepEqual(I.forWorkOrder(db, 30).net, []);
+    const r = I.jobReturn(db, { warehouse_id: main, work_order_id: 30, lines: [{ product_id: slat, length_cm: 160, qty: 1 }] }, SALES);
+    I.reverse(db, r.id, 'خطأ', M);
+    assert.deepEqual(I.forWorkOrder(db, 30).net, []);
+    assert.equal(I.physical(db, starter, main), 10);
+});

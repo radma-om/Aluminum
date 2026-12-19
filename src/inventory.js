@@ -264,6 +264,19 @@ function takeOut(db, productId, warehouseId, length, qty, workOrderId = null) {
     }
 }
 
+/* Several withdrawals checked together: the same item, place and length summed first, so two lines
+   cannot each pass against the same balance (Codex #291) */
+function takeOutAll(db, list, workOrderId = null) {
+    const sum = new Map();
+    for (const m of list) {
+        const k = keyOf(m.product_id, m.warehouse_id, m.length_cm ?? null);
+        const t = sum.get(k) || { ...m, length_cm: m.length_cm ?? null, qty: 0 };
+        t.qty = q4(t.qty + m.qty);
+        sum.set(k, t);
+    }
+    for (const t of sum.values()) takeOut(db, t.product_id, t.warehouse_id, t.length_cm, t.qty, workOrderId);
+}
+
 function getDoc(db, id) {
     const d = db.prepare('SELECT d.*, w.name AS warehouse, t.name AS to_warehouse FROM stock_docs d LEFT JOIN warehouses w ON w.id = d.warehouse_id LEFT JOIN warehouses t ON t.id = d.to_warehouse_id WHERE d.id = ?').get(Number(id));
     if (!d) throw err(404, 'المستند غير موجود');
@@ -356,7 +369,8 @@ function forWorkOrder(db, workOrderId) {
     ensureTables(db);
     const rows = db.prepare(`SELECT d.id AS doc_id, d.number, d.kind, d.status, d.created_by, d.created_at, d.note, m.product_id, m.length_cm, m.qty, p.name, p.type, p.unit, w.name AS warehouse
         FROM stock_docs d JOIN stock_moves m ON m.doc_id = d.id JOIN products p ON p.id = m.product_id JOIN warehouses w ON w.id = m.warehouse_id
-        WHERE d.work_order_id = ? AND d.kind IN ('issue', 'job_return') AND d.status = 'posted' ORDER BY d.id, m.id`).all(Number(workOrderId));
+        WHERE d.work_order_id = ? AND d.kind IN ('issue', 'job_return') ORDER BY d.id, m.id`).all(Number(workOrderId));
+    // A reversed document and its opposite (posted under the same kind and work order) both count: they cancel out (Codex #291)
     const net = new Map();
     for (const r of rows) {
         const k = `${r.product_id}|${r.length_cm ?? ''}`;
@@ -417,15 +431,17 @@ function transfer(db, input, actor) {
         if (key) { const had = db.prepare('SELECT id FROM stock_docs WHERE idempotency_key = ?').get(key); if (had) return { ...getDoc(db, had.id), replayed: true }; }
         const lines = (Array.isArray(input.lines) ? input.lines : []).filter((l) => Number(l.qty) > 0);
         if (!lines.length) throw err(400, 'أضف بنداً للتحويل');
-        const docId = newDoc(db, 'transfer', { warehouse_id: from.id, to_warehouse_id: to.id, note: input.note, key }, actor);
-        for (const l of lines) {
+        const parsed = lines.map((l) => {
             const it = trackedItem(db, l.product_id);
             const len = it.by_length ? Math.round(Number(l.length_cm)) : null;
             if (it.by_length && !(len > 0)) throw err(400, 'اختر طول القطع المحوّلة');
-            const qty = q4(l.qty);
-            takeOut(db, it.product.id, from.id, len, qty);
-            move(db, docId, { product_id: it.product.id, warehouse_id: from.id, length_cm: len, qty: -qty, kind: 'transfer_out' });
-            move(db, docId, { product_id: it.product.id, warehouse_id: to.id, length_cm: len, qty, kind: 'transfer_in' });
+            return { product_id: it.product.id, warehouse_id: from.id, length_cm: len, qty: q4(l.qty) };
+        });
+        takeOutAll(db, parsed);
+        const docId = newDoc(db, 'transfer', { warehouse_id: from.id, to_warehouse_id: to.id, note: input.note, key }, actor);
+        for (const p of parsed) {
+            move(db, docId, { ...p, qty: -p.qty, kind: 'transfer_out' });
+            move(db, docId, { ...p, warehouse_id: to.id, kind: 'transfer_in' });
         }
         return getDoc(db, docId);
     });
@@ -436,7 +452,7 @@ function reverseIn(db, d, why, actor) {
     if (d.status !== 'posted') throw err(400, 'المستند معكوس من قبل');
     const rev = newDoc(db, d.kind, { warehouse_id: d.warehouse_id, to_warehouse_id: d.to_warehouse_id, work_order_id: d.work_order_id, note: `عكس ${d.number}: ${why}` }, actor);
     // Take back what came in first (checked: never below zero), then put back what went out
-    for (const m of d.moves.filter((x) => x.qty > 0)) takeOut(db, m.product_id, m.warehouse_id, m.length_cm, m.qty);
+    takeOutAll(db, d.moves.filter((x) => x.qty > 0));
     for (const m of d.moves) move(db, rev, { product_id: m.product_id, warehouse_id: m.warehouse_id, length_cm: m.length_cm, qty: -m.qty, kind: 'reversal', note: `عكس ${d.number}` });
     db.prepare("UPDATE stock_docs SET status = 'reversed', reverse_reason = ?, reversed_by = ?, reversed_at = datetime('now') WHERE id = ?").run(why, actor.name, d.id);
     return getDoc(db, d.id);
