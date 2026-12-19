@@ -369,6 +369,15 @@ td.money, th.money { text-align: end; font-variant-numeric: tabular-nums; white-
 @media (max-width: 640px) { .imp-diff { grid-template-columns: 1fr; } .list-count { width: 100%; } }
 
 /* 3.85.0 — order / bill lines: one row on a computer, stacked on a phone */
+.inv-line { display: grid; grid-template-columns: 2fr 1.3fr 1fr 1fr auto; gap: 8px; align-items: end; margin-bottom: 8px; }
+.inv-line .form-group { margin: 0; min-width: 0; }
+.inv-line select, .inv-line input { width: 100%; min-width: 0; }
+.inv-line .ilAvail { align-self: center; }
+@media (max-width: 640px) { .inv-line { grid-template-columns: 1fr 1fr; } }
+.stk-list { margin: 4px 0 0; padding-inline-start: 18px; }
+.stk-list li { margin: 2px 0; }
+.inv-line .ilFinish .pill { margin-top: 4px; display: inline-block; }
+.inv-low { background: #fff4e5; color: #8a5a00; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
 .pur-line { display: grid; grid-template-columns: 2fr 2fr 1fr 1fr 1fr auto; gap: 8px; align-items: end; margin-bottom: 8px; }
 .pur-line .form-group { margin: 0; min-width: 0; }
 .pur-line select, .pur-line input { width: 100%; min-width: 0; }

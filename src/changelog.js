@@ -6,6 +6,25 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.86.0', date: '2026-12-19',
+        ar: ['قسم جديد «المخزون»: المستودع الرئيسي والورشة، والرصيد من دفتر حركات لا يُعدَّل — والشرائح بالقطعة حسب الطول (مثل 377 قطعة × 4.20 م) مع مجموع المتر الطولي، والإكسسوارات مثل Starter وEnd Slot والمسارات الجانبية بالعدد أو المتر',
+            'الصرف يدوي من داخل أمر العمل: يختار مسؤول المبيعات الصنف والطول والعدد (مثال: 39 شريحة 4.20 م مع Starter وEnd Slot)، فينقص المخزون بالعدد نفسه، ويُكتب في سجل الأمر، ويرى الفني «المواد» دون أسعار',
+            'علامة ظاهرة «مصبوغة / بدون صبغ» بجانب كل بند شرائح في نموذج الصرف وفي مواد أمر العمل وفي الأرصدة',
+            'إرجاع ما لم يُستخدم أو القطعة المتبقية من القص بطولها — تصبح قطعة «بقايا» في المخزون تُصرف لبوابة صغيرة',
+            'استلام المشتريات يُدخل المخزون: من المصنع بعدد الشرائح لكل طول (الوزن للمعلومة)، ومن شركات الجملة بالمتر المربع مع العدد المكتوب يدوياً والأصناف المرافقة (Starter وEnd Slots) بلا سعر مستقل؛ إلغاء الاستلام يُخرجها إن لم تُصرف',
+            'لا رصيد سالب أبداً، ولا يتكرر الصرف عند إعادة الإرسال، والحجز لأمر عمل يُنقص المتاح لغيره',
+            'التحويل بين المستودعين، والجرد بلحظة تثبيت واعتماد المدير (وهو أيضاً الرصيد الافتتاحي)، وتنبيه «تحت حد الطلب»، وفحص مرتجعات العملاء وإدخال المقبول مرة واحدة',
+            'صلاحية جديدة «المخزون والمستودعات»؛ ومن لديه «أوامر العمل» يرى الأرصدة ويصرف من الأمر'],
+        en: ['A new section «Inventory»: the main warehouse and the workshop, balances from a ledger of moves that is never edited — slats as pieces per length (e.g. 377 × 4.20 m) with the total in linear metres, accessories such as the Starter, End Slot and side channels by count or metre',
+            'Issuing is by hand from the work order: the sales officer picks the item, length and count (e.g. 39 slats of 4.20 m with the Starter and End Slot); stock goes down by exactly that, the order\'s log records it, and the technician sees «Materials» without prices',
+            'A clear «painted / unpainted» label next to every slat line in the issue form, the work order\'s materials and the balances',
+            'What was not used, or an offcut by its own length, is returned — it becomes an «offcut» piece in stock, issued later to a small gate',
+            'Purchase receipts go into stock: from a factory by the slat count per length (the weight is information only), from a wholesaler by the square metre with the count typed by hand and the items that come with it (Starter and End Slots) without a price of their own; cancelling a receipt takes them out if not issued',
+            'Never a negative balance, an issue is never doubled on a resend, and a reservation for a work order lowers what others can take',
+            'Transfers between the two places, a stocktake at a fixed cut-off approved by a manager (also the opening balance), «below the reorder level» alerts, and customer returns inspected and taken in once',
+            'A new permission «Inventory and warehouses»; whoever has «Work orders» sees the balances and issues from the order']
+    },
+    {
         version: '3.85.0', date: '2026-12-19',
         ar: ['قسم جديد «الموردون والمشتريات»: سجل الموردين (الكود، الاتصال، العملة، مدة السداد) مع كشف حساب كل مورد والمستحق له',
             'أمر الشراء ← الاستلام الجزئي أو الكامل ← فاتورة المورد ← الدفع، مع مطابقة كل بند (المطلوب، المستلم، المفوتر، فرق السعر)؛ الفاتورة التي تسبق الاستلام لا تُرحَّل إلا بسبب مكتوب',

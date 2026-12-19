@@ -60,6 +60,7 @@ const customers = require('./customers');
 const customerImport = require('./customer-import');
 const sales = require('./sales');
 const purchasing = require('./purchasing');
+const inventory = require('./inventory');
 const wallets = require('./wallets');
 const staffquotes = require('./staffquotes');
 const promotions = require('./promotions');
@@ -509,6 +510,7 @@ function createApp(db, { agentClient } = {}) {
     hrReports.ensureTables(db);
     customerImport.ensureTables(db);
     purchasing.ensureTables(db);
+    inventory.ensureTables(db);
     orderNotify.ensureTables(db);
     quotePage.ensureColumns(db);
     phoneVerify.ensureTable(db);
@@ -1368,6 +1370,38 @@ function createApp(db, { agentClient } = {}) {
     });
     admin.post('/supplier-payments/:id(\\d+)/reverse', (req, res) => { const p = purchasing.reversePayment(db, req.params.id, (req.body || {}).reason, buyer(req)); buyAudit(req, 'عكس دفعة مورد', { payment: p.number }); res.json(p); });
 
+    /* ---- 3.86.0 — inventory and warehouses (src/inventory.js). The «inventory» section; the balances also
+       for the work orders (the sales officer issues from them); setting items up, reversing, stocktakes: managers ---- */
+    const stockActor = (req) => ({ id: req.user.id ?? null, name: staffName(req), manager: req.user.role === 'manager' });
+    const stockAudit = (req, action, details) => audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action, method: req.method, path: req.path, details });
+    admin.get('/stock/options', (req, res) => { officeOnly(req); res.json(inventory.options(db)); });
+    admin.get('/stock/balances', (req, res) => {
+        officeOnly(req);
+        res.json({ ...inventory.balances(db, { warehouse_id: req.query.warehouse_id, q: String(req.query.q || ''), low: req.query.low === '1', product_id: req.query.product_id }), warehouses: inventory.warehouses(db) });
+    });
+    admin.get('/stock/items', (req, res) => res.json({
+        items: db.prepare("SELECT id FROM products ORDER BY CASE category WHEN 'slat' THEN 0 WHEN 'accessory' THEN 1 ELSE 2 END, name, type").all().map((p) => inventory.item(db, p.id)),
+        warehouses: inventory.warehouses(db), defaults: inventory.DEFAULT_LENGTHS
+    }));
+    admin.put('/stock/items/:id(\\d+)', (req, res) => { const it = inventory.saveItem(db, req.params.id, req.body || {}, stockActor(req)); stockAudit(req, 'إعداد صنف مخزون', { product_id: it.product.id, tracked: it.tracked, by_length: it.by_length }); res.json(it); });
+    admin.get('/stock/items/:id(\\d+)/moves', (req, res) => res.json({ item: inventory.item(db, req.params.id), moves: inventory.itemMoves(db, req.params.id, { warehouse_id: req.query.warehouse_id }) }));
+    admin.get('/stock/docs', (req, res) => res.json({ docs: inventory.docs(db, { kind: String(req.query.kind || ''), warehouse_id: req.query.warehouse_id }), kinds: inventory.DOCS }));
+    admin.get('/stock/docs/:id(\\d+)', (req, res) => res.json(inventory.getDoc(db, req.params.id)));
+    admin.post('/stock/docs/:id(\\d+)/reverse', (req, res) => { const d = inventory.reverse(db, req.params.id, (req.body || {}).reason, stockActor(req)); stockAudit(req, 'عكس مستند مخزون', { doc: d.number }); res.json(d); });
+    admin.post('/stock/issue', (req, res) => { const d = inventory.issue(db, req.body || {}, stockActor(req)); res.status(d.replayed ? 200 : 201).json(d); });
+    admin.post('/stock/transfer', (req, res) => { const d = inventory.transfer(db, req.body || {}, stockActor(req)); res.status(d.replayed ? 200 : 201).json(d); });
+    admin.get('/stock/reservations', (req, res) => res.json({ reservations: inventory.reservations(db, { status: String(req.query.status ?? 'open') }) }));
+    admin.post('/stock/reservations', (req, res) => res.status(201).json(inventory.reserve(db, req.body || {}, stockActor(req))));
+    admin.post('/stock/reservations/:id(\\d+)/cancel', (req, res) => res.json(inventory.cancelReservation(db, req.params.id)));
+    admin.get('/stock/stocktakes', (req, res) => res.json({ stocktakes: inventory.stocktakes(db) }));
+    admin.post('/stock/stocktakes', (req, res) => res.status(201).json(inventory.openStocktake(db, req.body || {}, stockActor(req))));
+    admin.get('/stock/stocktakes/:id(\\d+)', (req, res) => res.json(inventory.stocktake(db, req.params.id)));
+    admin.post('/stock/stocktakes/:id(\\d+)/count', (req, res) => res.json(inventory.count(db, req.params.id, req.body || {}, stockActor(req))));
+    admin.post('/stock/stocktakes/:id(\\d+)/approve', (req, res) => { const s = inventory.approveStocktake(db, req.params.id, stockActor(req)); stockAudit(req, 'اعتماد جرد', { stocktake: s.number, differences: s.differences }); res.json(s); });
+    admin.post('/stock/stocktakes/:id(\\d+)/cancel', (req, res) => res.json(inventory.cancelStocktake(db, req.params.id, stockActor(req))));
+    admin.get('/stock/returns', (req, res) => res.json({ returns: inventory.pendingReturns(db) }));
+    admin.post('/stock/returns', (req, res) => { const d = inventory.receiveReturn(db, req.body || {}, stockActor(req)); stockAudit(req, 'فحص مرتجع عميل', { doc: d && d.number }); res.status(201).json(d); });
+
     admin.delete('/purchases/:id', (req, res) => {
         db.prepare('DELETE FROM purchases WHERE id = ?').run(Number(req.params.id));
         res.status(204).end();
@@ -2221,6 +2255,29 @@ function createApp(db, { agentClient } = {}) {
         try { from = fieldtrack.coords(req.body || {}); } catch { from = null; }
         res.json({ trip: await fieldtrack.startTrip(db, req.user, { ...place, label: `${order.number} — ${order.customer_name || ''}`, order_id: order.id }, from) });
     }));
+    /* The work order's materials (3.86.0): the sales officer issues the pieces by hand (item, length, count) and takes
+       back what was not used or an offcut; the technician sees what was issued (no costs) */
+    admin.get('/work-orders/:id(\\d+)/stock', (req, res) => { const o = orderFor(req, req.params.id); res.json(inventory.forWorkOrder(db, o.id)); });
+    const stockNote = (req, o, d, verb) => {
+        if (d.replayed) return;
+        const list = d.moves.map((m) => `${Math.abs(m.qty)}${m.length_cm ? ` × ${(m.length_cm / 100).toFixed(2)} م` : ''} ${m.name}${m.type ? ` ${m.type}` : ''}`).join('، ');
+        db.prepare('INSERT INTO work_order_events (order_id, author, text) VALUES (?, ?, ?)').run(o.id, staffName(req), `${verb} (${d.number} — ${d.warehouse}): ${list}`);
+    };
+    admin.post('/work-orders/:id(\\d+)/stock', (req, res) => {
+        officeOnly(req);
+        const o = orderFor(req, req.params.id);
+        if (o.status === 'cancelled') throw httpError(400, 'أمر العمل ملغى');
+        const d = inventory.issue(db, { ...(req.body || {}), work_order_id: o.id }, stockActor(req));
+        stockNote(req, o, d, 'صُرف من المخزون');
+        res.status(d.replayed ? 200 : 201).json(d);
+    });
+    admin.post('/work-orders/:id(\\d+)/stock/return', (req, res) => {
+        officeOnly(req);
+        const o = orderFor(req, req.params.id);
+        const d = inventory.jobReturn(db, { ...(req.body || {}), work_order_id: o.id }, stockActor(req));
+        stockNote(req, o, d, 'أُرجع إلى المخزون');
+        res.status(d.replayed ? 200 : 201).json(d);
+    });
     admin.post('/work-orders/:id/notes', (req, res) => {
         orderFor(req, req.params.id);
         res.status(201).json(workorders.addNote(db, req.params.id, (req.body || {}).text, req.user));

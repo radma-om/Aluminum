@@ -746,6 +746,7 @@
             <button class="tab-btn" data-tab="products" onclick="switchTab('products')" title="المنتجات والأسعار"><i class="fas fa-boxes-stacked"></i><span class="t-label">المنتجات والأسعار</span></button>
             <button class="tab-btn" data-tab="purchases" onclick="switchTab('purchases')" title="أسعار الشراء"><i class="fas fa-cart-shopping"></i><span class="t-label">أسعار الشراء</span></button>
             <button class="tab-btn" data-tab="suppliers" onclick="switchTab('suppliers')" title="الموردون والمشتريات" hidden><i class="fas fa-truck-field"></i><span class="t-label">الموردون والمشتريات</span></button>
+            <button class="tab-btn" data-tab="inventory" onclick="switchTab('inventory')" title="المخزون" hidden><i class="fas fa-boxes-stacked"></i><span class="t-label">المخزون</span></button>
             <button class="tab-btn" data-tab="doors" onclick="switchTab('doors')" title="بوابات الشتر"><i class="fas fa-warehouse"></i><span class="t-label">بوابات الشتر</span></button>
             <button class="tab-btn" data-tab="overhead" onclick="switchTab('overhead')" title="بوابات الأوفرهيد"><i class="fas fa-door-closed"></i><span class="t-label">بوابات الأوفرهيد</span></button>
             <button class="tab-btn" data-tab="motors" onclick="switchTab('motors')" title="مكائن البوابات"><i class="fas fa-gears"></i><span class="t-label">مكائن البوابات</span></button>
@@ -1492,6 +1493,67 @@
         </div>
 
         <!-- ==================== TAB 4: Purchases ==================== -->
+        <!-- 3.86.0: inventory and warehouses (public/admin-inventory.js) -->
+        <div id="tab-inventory" class="tab-content">
+            <div class="card">
+                <div class="list-bar">
+                    <div class="card-title"><span class="icon"><i class="fas fa-boxes-stacked"></i></span> المخزون</div>
+                    <button class="btn btn-outline btn-sm inv-full" onclick="stkTransferForm()"><i class="fas fa-right-left"></i> تحويل</button>
+                </div>
+                <p class="status-text" style="margin:0 0 10px">الشرائح بالقطعة حسب الطول (مثل 377 قطعة × 4.20 م)، والإكسسوارات مثل Starter وEnd Slot بالعدد. يدخل المخزون باستلام المشتريات أو الجرد، ويُصرف يدوياً من داخل أمر العمل؛ القطعة المتبقية من القص تُرجع بطولها.</p>
+                <div class="chips" id="stkViews" style="margin-bottom:10px">
+                    <button class="chip on" data-view="balances" onclick="stkView('balances')">الأرصدة</button>
+                    <button class="chip" data-view="docs" onclick="stkView('docs')">المستندات</button>
+                    <button class="chip" data-view="stocktakes" onclick="stkView('stocktakes')">الجرد</button>
+                    <button class="chip" data-view="items" onclick="stkView('items')">الأصناف</button>
+                    <button class="chip" data-view="returns" onclick="stkView('returns')">مرتجعات العملاء</button>
+                </div>
+                <div id="stk_balances">
+                    <div class="list-filters">
+                        <input type="search" id="stkQ" placeholder="بحث: اسم الصنف" aria-label="بحث في المخزون" oninput="stkSearchSoon()">
+                        <select id="stkWh" aria-label="المستودع" onchange="stkBalances()"><option value="">كل المستودعات</option></select>
+                        <label class="status-text" style="display:flex; gap:6px; align-items:center"><input type="checkbox" id="stkLow" onchange="stkBalances()"> تحت حد الطلب</label>
+                    </div>
+                    <div id="stkLowBox"></div>
+                    <div class="list-totals" id="stkTotals"></div>
+                    <div class="table-wrapper"><table class="stack-table">
+                        <thead><tr><th>الصنف</th><th>المكان</th><th>الطول</th><th>الرصيد</th><th>محجوز</th><th>المتاح</th><th>متر طولي</th><th></th></tr></thead>
+                        <tbody id="stkBody"></tbody>
+                    </table></div>
+                </div>
+                <div id="stk_docs" hidden>
+                    <div class="list-filters">
+                        <select id="stkDocKind" aria-label="نوع المستند" onchange="stkDocs()"><option value="">كل المستندات</option><option value="receipt">إذن إضافة</option><option value="issue">إذن صرف</option><option value="job_return">إرجاع من أمر عمل</option><option value="transfer">تحويل</option><option value="adjustment">تسوية جرد</option><option value="customer_return">مرتجع عميل</option></select>
+                    </div>
+                    <div class="table-wrapper"><table class="stack-table">
+                        <thead><tr><th>الرقم</th><th>النوع</th><th>المكان</th><th>التاريخ</th><th>بواسطة</th><th></th></tr></thead>
+                        <tbody id="stkDocsBody"></tbody>
+                    </table></div>
+                </div>
+                <div id="stk_stocktakes" hidden>
+                    <div class="form-buttons" style="justify-content:flex-start"><button class="btn btn-primary btn-sm" onclick="stkNewStocktake()"><i class="fas fa-plus"></i> جرد جديد</button></div>
+                    <div class="table-wrapper"><table class="stack-table">
+                        <thead><tr><th>الرقم</th><th>المكان</th><th>الحالة</th><th>التاريخ</th><th></th></tr></thead>
+                        <tbody id="stkStBody"></tbody>
+                    </table></div>
+                </div>
+                <div id="stk_items" hidden>
+                    <p class="status-text">فعّل الأصناف التي تُتابع في المخزون. الشريحة «بالطول»: رصيدها قطع لكل طول. أضف Starter وEnd Slot من «المنتجات والأسعار» أولاً ثم فعّلهما هنا.</p>
+                    <div class="table-wrapper"><table class="stack-table">
+                        <thead id="stkItemsHead"></thead>
+                        <tbody id="stkItemsBody"></tbody>
+                    </table></div>
+                </div>
+                <div id="stk_returns" hidden>
+                    <div class="table-wrapper"><table class="stack-table">
+                        <thead><tr><th>الإشعار</th><th>البند</th><th>الكمية</th><th></th></tr></thead>
+                        <tbody id="stkRetBody"></tbody>
+                    </table></div>
+                </div>
+                <span id="stkStatus" class="status-text"></span>
+            </div>
+        </div>
+
         <!-- 3.85.0: suppliers, purchase orders, supplier bills and payments (public/admin-purchasing.js) -->
         <div id="tab-suppliers" class="tab-content">
             <div class="card">
@@ -2835,6 +2897,14 @@ X-Aluminum-Signature: sha256=HMAC_SHA256(secret, body)
     </div>
 
     <!-- Add / edit a customer -->
+    <!-- 3.86.0: one window for the inventory (issue, return, transfer, stocktake) -->
+    <div id="stkSheet" class="sheet" hidden>
+        <div class="sheet-card" style="max-width:900px">
+            <button type="button" class="sheet-close" onclick="closeSheet('stkSheet')" aria-label="إغلاق">×</button>
+            <div id="stkDetail"></div>
+            <span id="stkSheetStatus" class="status-text"></span>
+        </div>
+    </div>
     <!-- 3.85.0: one window for suppliers, orders, bills and payments -->
     <div id="purSheet" class="sheet" hidden>
         <div class="sheet-card" style="max-width:980px">
@@ -3590,6 +3660,7 @@ X-Aluminum-Signature: sha256=HMAC_SHA256(secret, body)
     <script src="admin-list.js"></script>
     <script src="admin-invoices.js"></script>
     <script src="admin-purchasing.js"></script>
+    <script src="admin-inventory.js"></script>
     <script src="admin-workorders.js"></script>
     <script src="admin-team.js"></script>
     <script src="admin-bonuses.js"></script>
