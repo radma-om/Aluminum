@@ -32,6 +32,9 @@ function ensureTables(db) {
             frozen_at     TEXT NOT NULL DEFAULT (datetime('now'))
         );
     `);
+    // The gates as calculated when the list was frozen (Codex #293): the metres comparison never moves after it
+    const cols = db.prepare('PRAGMA table_info(work_order_materials)').all().map((c) => c.name);
+    if (!cols.includes('gates_json')) db.exec("ALTER TABLE work_order_materials ADD COLUMN gates_json TEXT NOT NULL DEFAULT '[]'");
 }
 
 function settings(db) {
@@ -147,7 +150,7 @@ function suggest(db, order) {
 function plan(db, order) {
     ensureTables(db);
     const frozen = db.prepare('SELECT * FROM work_order_materials WHERE work_order_id = ?').get(order.id);
-    if (frozen) return { frozen: true, frozen_by: frozen.frozen_by, frozen_at: frozen.frozen_at, source: frozen.source, lines: JSON.parse(frozen.lines_json), gates: [], notes: [] };
+    if (frozen) return { frozen: true, frozen_by: frozen.frozen_by, frozen_at: frozen.frozen_at, source: frozen.source, lines: JSON.parse(frozen.lines_json), gates: JSON.parse(frozen.gates_json || '[]'), notes: [] };
     return { frozen: false, ...suggest(db, order) };
 }
 
@@ -159,7 +162,7 @@ function freeze(db, order, input, actor) {
     const issued = db.prepare("SELECT 1 FROM stock_docs WHERE work_order_id = ? AND kind = 'issue' LIMIT 1").get(order.id);
     if (had && issued && !actor.manager) throw err(403, 'صُرف من القائمة — تغييرها للمديرين');
     const given = Array.isArray(input.lines) ? input.lines : null;
-    const base = given ? null : suggest(db, order);
+    const base = suggest(db, order);
     const raw = given || base.lines;
     const lines = raw.filter((l) => Number(l.qty) > 0).map((l) => {
         const it = inventory.item(db, l.product_id);
@@ -170,9 +173,9 @@ function freeze(db, order, input, actor) {
     });
     if (!lines.length) throw err(400, 'القائمة فارغة');
     const source = given ? (input.source ? String(input.source).slice(0, 100) : 'معدّلة يدوياً') : base.source;
-    db.prepare(`INSERT INTO work_order_materials (work_order_id, lines_json, source, frozen_by) VALUES (?, ?, ?, ?)
-        ON CONFLICT(work_order_id) DO UPDATE SET lines_json = excluded.lines_json, source = excluded.source, frozen_by = excluded.frozen_by, frozen_at = datetime('now')`)
-        .run(order.id, JSON.stringify(lines), source, actor.name);
+    db.prepare(`INSERT INTO work_order_materials (work_order_id, lines_json, gates_json, source, frozen_by) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(work_order_id) DO UPDATE SET lines_json = excluded.lines_json, gates_json = excluded.gates_json, source = excluded.source, frozen_by = excluded.frozen_by, frozen_at = datetime('now')`)
+        .run(order.id, JSON.stringify(lines), JSON.stringify(base.gates), source, actor.name);
     return plan(db, order);
 }
 
@@ -199,7 +202,7 @@ function compare(db, order) {
         .filter((x) => x.planned || x.issued || x.returned);
     // Slats in metres: what the gates need (pieces × cut) against the pieces used × their length
     let needed = 0;
-    for (const g of suggest(db, order).gates) needed += (g.pieces * g.count * g.cut) / 100;
+    for (const g of p.gates) needed += (g.pieces * g.count * g.cut) / 100;    // the frozen gates, else the suggestion's
     const usedM = lines.filter((x) => x.length_cm != null).reduce((s, x) => s + (x.used * x.length_cm) / 100, 0);
     return {
         plan: p, lines,

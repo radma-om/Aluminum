@@ -168,3 +168,34 @@ test('HTTP: the sales officer reads and freezes the list; the technician reads i
     const counts = await backup.restoreWorkbook(dst, await backup.exportWorkbook(db));
     assert.equal(counts.work_order_materials, 2);
 });
+
+test('Codex #293: a frozen list keeps its gates — changing the rule or the invoice does not move the metres comparison', () => {
+    const { db, order, gate } = base();
+    const o = order([gate(390, 250)]);
+    MAT.freeze(db, o, {}, SALES);
+    assert.equal(MAT.compare(db, o).metres.needed, 159.9);
+    MAT.saveSettings(db, { slat_pitch_cm: 10 }, M);
+    db.prepare('UPDATE invoices SET items_json = ? WHERE id = ?').run(JSON.stringify([gate(500, 300)]), o.invoice_id);
+    const c = MAT.compare(db, o);
+    assert.equal(c.metres.needed, 159.9);
+    assert.equal(c.plan.lines[0].qty, 39);
+});
+
+test('Codex #293: restoring an older file (products, no materials rule) forgets the items «with every gate»; the numbers stay', async () => {
+    const { db } = base();
+    MAT.saveSettings(db, { slat_pitch_cm: 9 }, M);
+    const backup = require('../src/backup');
+    const ExcelJS = require('exceljs');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await backup.exportWorkbook(db));
+    for (const name of ['إعدادات قائمة المواد', 'materials_settings']) { const ws = wb.getWorksheet(name); if (ws) wb.removeWorksheet(ws.id); }
+    const older = Buffer.from(await wb.xlsx.writeBuffer());
+    const dst = openDatabase(':memory:');
+    MAT.ensureTables(dst);
+    MAT.saveSettings(dst, { slat_pitch_cm: 9, per_gate: [] }, M);
+    dst.prepare("INSERT INTO materials_settings (key, value) VALUES ('per_gate', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify([{ product_id: 2, qty: 1 }]));
+    await backup.restoreWorkbook(dst, older);
+    const st = MAT.settings(dst);
+    assert.deepEqual(st.per_gate, []);
+    assert.equal(st.slat_pitch_cm, 9);
+});

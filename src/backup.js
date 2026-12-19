@@ -334,6 +334,8 @@ async function restoreWorkbook(db, buffer) {
             if (data.products && !data.stock_moves) for (const t of [...INVENTORY].reverse()) if (t !== 'warehouses') db.prepare(`DELETE FROM ${t}`).run();
             // Its work orders without their materials lists: the current lists would belong to other orders
             if (data.work_orders && !data.work_order_materials) db.prepare('DELETE FROM work_order_materials').run();
+            // Its products without the materials rule: the items «with every gate» name products by id — another product now (Codex #293)
+            if (data.products && !data.materials_settings) db.prepare("DELETE FROM materials_settings WHERE key = 'per_gate'").run();
             // A 3.75.0 file: its employees, without the money and assets that pointed at the current ones
             if (data.hr_employees && !data.hr_expenses) for (const t of [...HR_PHASE2].reverse()) db.prepare(`DELETE FROM ${t}`).run();
             if (data.hr_employees && !data.hr_violations) for (const t of [...HR_PHASE3].reverse()) db.prepare(`DELETE FROM ${t}`).run();
