@@ -359,6 +359,8 @@ function sectionsFor(method, path) {
         // The balances: whoever follows the inventory or the work orders (the sales officer issues from them)
         [/^\/stock\/(options|balances)$/, method === 'GET' ? ['inventory', 'work_orders', 'purchases'] : ['inventory']],
         [/^\/stock(\/|$)/, ['inventory']],
+        // Project profitability and the ERP summary (3.88.0): costs, margins and commissions — managers only
+        [/^\/profitability(\/|$)/, 'manager'],
         [/^\/service-requests(\/|$)/, ['work_orders']],
         // Importing customers (Daftra): managers only — it touches many records at once
         [/^\/customers\/import(\/|$)/, 'manager'],
