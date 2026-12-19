@@ -84,10 +84,14 @@ function backfill(db) {
 const phonesOf = (c) => [c.phone, c.phone2].filter(Boolean);
 const inList = (c) => phonesOf(c).map(() => '?').join(', ');
 
+/* 3.84.0: an invoice counts net of its credit notes, and what was paid net of the cash given back */
+const CREDITED = (a) => `IFNULL((SELECT SUM(cn.total) FROM credit_notes cn WHERE cn.invoice_id = ${a}.id AND cn.status = 'issued'), 0)`;
+const NET_PAID = (a) => `(IFNULL((SELECT SUM(py.amount) FROM payments py WHERE py.invoice_id = ${a}.id), 0) - IFNULL((SELECT SUM(rf.amount) FROM invoice_refunds rf WHERE rf.invoice_id = ${a}.id), 0))`;
+
 const AGG = (c) => `
     (SELECT COUNT(*) FROM quotes WHERE customer_phone IN (${inList(c)})) AS quote_count,
-    (SELECT IFNULL(SUM(total), 0) FROM invoices WHERE status = 'issued' AND customer_phone IN (${inList(c)})) AS invoiced,
-    (SELECT IFNULL(SUM(p.amount), 0) FROM payments p JOIN invoices i ON i.id = p.invoice_id WHERE i.status = 'issued' AND i.customer_phone IN (${inList(c)})) AS paid,
+    (SELECT IFNULL(SUM(total - ${CREDITED('invoices')}), 0) FROM invoices WHERE status = 'issued' AND customer_phone IN (${inList(c)})) AS invoiced,
+    (SELECT IFNULL(SUM(${NET_PAID('i')}), 0) FROM invoices i WHERE i.status = 'issued' AND i.customer_phone IN (${inList(c)})) AS paid,
     (SELECT COUNT(*) FROM work_orders WHERE status IN ('new', 'scheduled', 'in_progress') AND customer_phone IN (${inList(c)})) AS open_jobs`;
 
 function withFigures(db, c) {
@@ -163,16 +167,15 @@ function list(db, { q = '', owes = false, limit = 300, offset = 0, mineOf = null
         ),
         invoice_stats AS (
             SELECT cp.customer_id,
-                   SUM(CASE WHEN i.status = 'issued' THEN i.total ELSE 0 END) AS invoiced,
+                   SUM(CASE WHEN i.status = 'issued' THEN i.total - ${CREDITED('i')} ELSE 0 END) AS invoiced,
                    MAX(i.created_at) AS last_at
             FROM customer_phones cp LEFT JOIN invoices i ON i.customer_phone = cp.phone
             GROUP BY cp.customer_id
         ),
         payment_stats AS (
-            SELECT cp.customer_id, SUM(p.amount) AS paid
+            SELECT cp.customer_id, SUM(${NET_PAID('i')}) AS paid
             FROM customer_phones cp
             LEFT JOIN invoices i ON i.customer_phone = cp.phone AND i.status = 'issued'
-            LEFT JOIN payments p ON p.invoice_id = i.id
             GROUP BY cp.customer_id
         ),
         work_stats AS (
@@ -229,7 +232,7 @@ function totalsOf(db, where, args, owesOnly) {
         WITH sel AS (SELECT * FROM customers ${where.length ? 'WHERE ' + where.join(' AND ') : ''}),
         ph AS (SELECT id AS cid, phone FROM sel UNION SELECT id, phone2 FROM sel WHERE IFNULL(phone2, '') != ''),
         inv AS (SELECT DISTINCT ph.cid, i.id, i.total FROM ph JOIN invoices i ON i.customer_phone = ph.phone AND i.status = 'issued'),
-        per AS (SELECT cid, SUM(total) AS invoiced, SUM((SELECT IFNULL(SUM(p.amount), 0) FROM payments p WHERE p.invoice_id = inv.id)) AS paid FROM inv GROUP BY cid),
+        per AS (SELECT cid, SUM(total - ${CREDITED('inv')}) AS invoiced, SUM(${NET_PAID('inv')}) AS paid FROM inv GROUP BY cid),
         cust AS (SELECT sel.id, IFNULL(per.invoiced, 0) AS invoiced, IFNULL(per.paid, 0) AS paid, IFNULL(per.invoiced, 0) - IFNULL(per.paid, 0) AS balance FROM sel LEFT JOIN per ON per.cid = sel.id)
         SELECT COUNT(*) AS n, SUM(invoiced) AS invoiced, SUM(paid) AS paid, SUM(balance) AS balance FROM cust ${owesOnly ? 'WHERE balance > 0.0005' : ''}`).get(...args);
     return r;

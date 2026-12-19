@@ -807,6 +807,45 @@ function migrate(db) {
     // The panel's language for this account (ar / en)
     addColumns('staff_users', { lang: 'TEXT' });
     // An invoice edited after it was issued: what it was before each edit (who, why, when)
+    // 3.84.0: returns / price corrections on an issued invoice (credit notes), cash given back (refunds),
+    // and a key per payment request so a resend never records the same payment twice
+    db.exec(`CREATE TABLE IF NOT EXISTS credit_notes (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        number          TEXT NOT NULL UNIQUE,
+        invoice_id      INTEGER NOT NULL REFERENCES invoices(id),
+        customer_phone  TEXT NOT NULL,
+        issue_date      TEXT NOT NULL,
+        kind            TEXT NOT NULL DEFAULT 'return' CHECK (kind IN ('return', 'adjustment')),
+        lines_json      TEXT NOT NULL DEFAULT '[]',
+        subtotal        REAL NOT NULL,
+        vat             REAL NOT NULL,
+        total           REAL NOT NULL CHECK (total > 0),
+        reason          TEXT NOT NULL,
+        status          TEXT NOT NULL DEFAULT 'issued' CHECK (status IN ('issued', 'cancelled')),
+        cancel_reason   TEXT,
+        cancelled_by    TEXT,
+        cancelled_at    TEXT,
+        idempotency_key TEXT UNIQUE,
+        created_by      TEXT,
+        created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    )`);
+    db.exec('CREATE INDEX IF NOT EXISTS credit_notes_invoice ON credit_notes (invoice_id, status)');
+    db.exec(`CREATE TABLE IF NOT EXISTS invoice_refunds (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        invoice_id      INTEGER NOT NULL REFERENCES invoices(id),
+        credit_note_id  INTEGER REFERENCES credit_notes(id),
+        amount          REAL NOT NULL CHECK (amount > 0),
+        method          TEXT NOT NULL,
+        paid_on         TEXT NOT NULL,
+        reference       TEXT,
+        note            TEXT,
+        idempotency_key TEXT UNIQUE,
+        created_by      TEXT,
+        created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    )`);
+    db.exec('CREATE INDEX IF NOT EXISTS invoice_refunds_invoice ON invoice_refunds (invoice_id)');
+    addColumns('payments', { idempotency_key: 'TEXT' });
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS payments_idem ON payments (invoice_id, idempotency_key) WHERE idempotency_key IS NOT NULL');
     db.exec(`CREATE TABLE IF NOT EXISTS invoice_revisions (
         id          INTEGER PRIMARY KEY AUTOINCREMENT,
         invoice_id  INTEGER NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,

@@ -6,6 +6,21 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.84.0', date: '2026-12-19',
+        ar: ['«الفواتير والمدفوعات» بقالب القوائم: بحث فوري، فلتر الحالة و«متأخرة السداد»، فرز بالعناوين، صفحات، وإجماليات كل النتائج (الصافي بعد الإشعارات والمدفوع والمتبقي)',
+            'الإشعار الدائن (للمديرين): مرتجع بنود من الفاتورة بكمياتها (لا يتجاوز المفوتر ناقص المرتجع سابقاً) أو تصحيح سعر بمبلغ — يخفض ما على العميل مرة واحدة، والبضاعة المرتجعة «بانتظار الفحص»',
+            'الاسترداد النقدي منفصل عن المرتجع: لا يتجاوز رصيد العميل على الفاتورة',
+            'لا تتكرر الدفعة عند النقر مرتين أو إعادة الإرسال',
+            'كشف حساب العميل من ملفه: الرصيد الافتتاحي والحركات بالرصيد الجاري والختامي وأعمار المبالغ — على الشاشة وPDF وCSV',
+            'أعمار الديون لكل العملاء من «الفواتير والمدفوعات»'],
+        en: ['«Invoices and payments» on the list template: instant search, status and «overdue» filters, sort by heading, pages, and the totals of all results (net after credit notes, paid, remaining)',
+            'Credit notes (managers): a return of invoice lines by quantity (never more than invoiced less what was returned) or a price correction by amount — lowers what the customer owes once; returned goods are «awaiting inspection»',
+            'A cash refund is separate from the return: never more than the customer\'s credit on the invoice',
+            'A payment is never recorded twice on a double click or a resend',
+            'The customer statement from the customer file: opening balance, movements with a running and closing balance, and ageing — on screen, PDF and CSV',
+            'Debt ageing for all customers from «Invoices and payments»']
+    },
+    {
         version: '3.83.0', date: '2026-12-18',
         ar: ['قائمة «العملاء» بقالب جديد: بحث فوري، فلاتر المحافظة والمصدر و«عليهم مبالغ» كرقائق قابلة للإزالة، فرز بالضغط على العنوان، صفحات 20/50/100، وإجماليات كل النتائج — ويتذكر الجهاز اختيارك',
             'استيراد عملاء دفترة (للمديرين): ارفع نسخة ZIP أو CSV، فتظهر معاينة بسبعة قرارات (جديد، ربط، تحديث، مطابق، تعارض، ناقص، مستبعد) قبل أي تغيير، وتراجع التعارض والناقص سطراً سطراً، ثم «اعتماد الاستيراد» — دون أي رسالة أو إشعار، ومع إمكانية التراجع عن الدفعة',

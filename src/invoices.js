@@ -25,6 +25,7 @@ const DEPOSIT_TYPES = { percent: 'نسبة', amount: 'مبلغ' };
 
 const err = (status, message) => Object.assign(new Error(message), { status });
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const r3 = (n) => Math.round((Number(n) + (Number(n) >= 0 ? 1 : -1) * 1e-9) * 1000) / 1000;
 const { roundMoney } = require('./pricing');
 const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && !Number.isNaN(Date.parse(d + 'T00:00:00Z'));
 
@@ -44,9 +45,17 @@ function tx(db, fn) {
 function withPayments(db, row) {
     if (!row) return null;
     const payments = db.prepare('SELECT * FROM payments WHERE invoice_id = ? ORDER BY paid_on, id').all(row.id);
-    const paid = round2(payments.reduce((s, p) => s + p.amount, 0));
-    const balance = row.status === 'cancelled' ? 0 : round2(row.total - paid);
-    const state = row.status === 'cancelled' ? 'cancelled' : paid <= EPS ? 'unpaid' : balance <= EPS ? 'paid' : 'partial';
+    const paid = r3(payments.reduce((s, p) => s + p.amount, 0));
+    // 3.84.0: credit notes (returns / price corrections) lower what is owed; a refund gives cash back
+    const creditNotes = db.prepare('SELECT * FROM credit_notes WHERE invoice_id = ? ORDER BY id').all(row.id).map((c) => ({ ...c, lines: JSON.parse(c.lines_json || '[]'), lines_json: undefined }));
+    const refunds = db.prepare('SELECT * FROM invoice_refunds WHERE invoice_id = ? ORDER BY paid_on, id').all(row.id);
+    const credited = r3(creditNotes.filter((c) => c.status === 'issued').reduce((s, c) => s + c.total, 0));
+    const refunded = r3(refunds.reduce((s, r) => s + r.amount, 0));
+    const owed = row.status === 'cancelled' ? 0 : r3(row.total - credited - paid + refunded);
+    // A negative «owed»: the customer has a credit on this invoice (paid more than what is due after a return)
+    const balance = Math.max(0, owed);
+    const customerCredit = owed < -EPS ? r3(-owed) : 0;
+    const state = row.status === 'cancelled' ? 'cancelled' : paid <= EPS && credited <= EPS ? 'unpaid' : owed <= EPS ? 'paid' : 'partial';
     const { items_json, details_json, deposit_type, deposit_value, deposit_amount, ...rest } = row;
     // The deposit asked: how much of it is paid, and what is left of it
     const deposit = deposit_amount > EPS ? {
@@ -61,6 +70,7 @@ function withPayments(db, row) {
         details: details_json ? JSON.parse(details_json) : null,
         adjustment: round2(row.subtotal - row.quote_subtotal),
         payments, paid, balance, state, state_label: PAY_STATES[state],
+        credit_notes: creditNotes, credited, refunds, refunded, net_total: r3(row.total - credited), customer_credit: customerCredit,
         deposit,
         revisions: revisions(db, row.id)
     };
@@ -89,7 +99,8 @@ function cleanDeposit(input, total) {
 }
 
 function cleanPayment(input) {
-    const amount = round2(input.amount);
+    // To the baisa (3 decimals), as the balances after a credit note (Codex #285)
+    const amount = r3(input.amount);
     if (!Number.isFinite(amount) || amount <= 0) throw err(400, 'اكتب مبلغ الدفعة (أكبر من صفر)');
     const method = METHODS[input.method] ? input.method : null;
     if (!method) throw err(400, 'اختر طريقة الدفع');
@@ -192,24 +203,46 @@ function createFromQuote(db, quote, input = {}, author = null) {
 
 function addPayment(db, invoiceId, input, author = null) {
     const p = cleanPayment(input);
+    // One key per payment request (the screen makes it): a resend or a double click records nothing new;
+    // the same key with another amount is refused
+    const key = String(input.idempotency_key || '').trim().slice(0, 80) || null;
+    let replay = false;
     tx(db, () => {
+        if (key) {
+            const had = db.prepare('SELECT * FROM payments WHERE invoice_id = ? AND idempotency_key = ?').get(Number(invoiceId), key);
+            if (had) {
+                if (Math.abs(had.amount - p.amount) > EPS) throw err(409, 'نفس طلب الدفع أُرسل بمبلغ مختلف — حدّث الصفحة وتحقق من الدفعات المسجلة');
+                replay = true;
+                return;
+            }
+        }
         // Read the balance after acquiring the write lock. Otherwise two
         // simultaneous payments can both pass the stale balance check.
         const inv = get(db, invoiceId);
         if (!inv) throw err(404, 'الفاتورة غير موجودة');
         if (inv.status === 'cancelled') throw err(400, 'الفاتورة ملغاة — لا تُسجَّل عليها دفعات');
         if (p.amount > inv.balance + EPS) throw err(400, `المبلغ أكبر من المتبقي على الفاتورة (${inv.balance.toFixed(3)} ر.ع)`);
-        db.prepare('INSERT INTO payments (invoice_id, amount, method, paid_on, reference, note, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
-            .run(inv.id, p.amount, p.method, p.paid_on, p.reference, p.note, author);
+        db.prepare('INSERT INTO payments (invoice_id, amount, method, paid_on, reference, note, created_by, idempotency_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+            .run(inv.id, p.amount, p.method, p.paid_on, p.reference, p.note, author, key);
+    });
+    const out = get(db, invoiceId);
+    return replay ? { ...out, replayed: true } : out;
+}
+
+function deletePayment(db, invoiceId, paymentId) {
+    tx(db, () => {
+        const info = db.prepare('DELETE FROM payments WHERE id = ? AND invoice_id = ?').run(Number(paymentId), Number(invoiceId));
+        if (!info.changes) throw err(404, 'الدفعة غير موجودة');
+        // Cash given back can never be more than what was received
+        const inv = get(db, invoiceId);
+        if (inv.refunded > inv.paid + EPS) throw err(400, 'على الفاتورة استرداد نقدي من هذه الدفعة — لا تُحذف');
     });
     return get(db, invoiceId);
 }
 
-function deletePayment(db, invoiceId, paymentId) {
-    const info = db.prepare('DELETE FROM payments WHERE id = ? AND invoice_id = ?').run(Number(paymentId), Number(invoiceId));
-    if (!info.changes) throw err(404, 'الدفعة غير موجودة');
-    return get(db, invoiceId);
-}
+/* What is still owed on an invoice, in SQL (the same rule as withPayments): total − credit notes − payments + refunds */
+const OWED_SQL = (a) => `(${a}.total - IFNULL((SELECT SUM(cn.total) FROM credit_notes cn WHERE cn.invoice_id = ${a}.id AND cn.status = 'issued'), 0)
+    - IFNULL((SELECT SUM(py.amount) FROM payments py WHERE py.invoice_id = ${a}.id), 0) + IFNULL((SELECT SUM(rf.amount) FROM invoice_refunds rf WHERE rf.invoice_id = ${a}.id), 0))`;
 
 /* Cancelling keeps the number (the sequence has no gaps); refused while payments remain */
 function cancel(db, invoiceId, reason, author = null) {
@@ -222,6 +255,7 @@ function cancel(db, invoiceId, reason, author = null) {
         if (!inv) throw err(404, 'الفاتورة غير موجودة');
         if (inv.status === 'cancelled') throw err(400, 'الفاتورة ملغاة من قبل');
         if (inv.payments.length) throw err(400, 'على الفاتورة دفعات مسجّلة — احذفها أولاً (أو سجّل استرداد المبلغ) ثم ألغِ الفاتورة');
+        if (inv.credit_notes.some((c) => c.status === 'issued') || inv.refunds.length) throw err(400, 'على الفاتورة إشعار دائن أو استرداد — ألغِ الإشعار أولاً');
         db.prepare("UPDATE invoices SET status = 'cancelled', cancel_reason = ?, cancelled_at = datetime('now') WHERE id = ?")
             .run(why + (author ? ` (${author})` : ''), inv.id);
         reopenAfterCancel(db, inv, why, author);
@@ -241,6 +275,7 @@ function revise(db, invoiceId, { priced, details, reason }, author = null) {
         const inv = get(db, invoiceId);
         if (!inv) throw err(404, 'الفاتورة غير موجودة');
         if (inv.status === 'cancelled') throw err(400, 'الفاتورة ملغاة — لا تُعدَّل');
+        if (inv.credited > EPS) throw err(400, 'على الفاتورة إشعار دائن — تعديل البنود بعد المرتجع يكون بإشعار دائن آخر، لا بتعديل الفاتورة');
         if (inv.paid > total + EPS) {
             throw err(400, `المدفوع على الفاتورة (${inv.paid.toFixed(3)} ر.ع) أكبر من الإجمالي الجديد (${total.toFixed(3)} ر.ع) — الدفعات لا تتغير: عدّل البنود، أو احذف دفعة / سجّل استرداداً أولاً`);
         }
@@ -388,12 +423,12 @@ function summary(db, { today = leads.localToday(), mineOf = null } = {}) {
                                WHERE i.status = 'issued' AND substr(i.issue_date, 1, 7) = ?${scope}`).get(...args([month]));
     const collected = db.prepare(`SELECT IFNULL(SUM(p.amount), 0) AS v FROM payments p JOIN invoices i ON i.id = p.invoice_id
                                   WHERE i.status = 'issued' AND substr(p.paid_on, 1, 7) = ?${scope}`).get(...args([month])).v;
-    const owed = db.prepare(`SELECT IFNULL(SUM(i.total - IFNULL((SELECT SUM(amount) FROM payments WHERE invoice_id = i.id), 0)), 0) AS v
+    const owed = db.prepare(`SELECT IFNULL(SUM(MAX(0, ${OWED_SQL('i')})), 0) AS v
                              FROM invoices i WHERE i.status = 'issued'${scope}`).get(...args([])).v;
     const overdue = db.prepare(`SELECT COUNT(*) AS n FROM invoices i WHERE i.status = 'issued' AND i.due_date IS NOT NULL AND i.due_date < ?
-                                AND i.total - IFNULL((SELECT SUM(amount) FROM payments WHERE invoice_id = i.id), 0) > ?${scope}`).get(...args([today, EPS])).n;
+                                AND ${OWED_SQL('i')} > ?${scope}`).get(...args([today, EPS])).n;
     return { month, issued_count: issued.n, issued_value: round2(issued.v), collected: round2(collected), outstanding: round2(owed), overdue };
 }
 
 module.exports = {
-    stampWorkDone, addLines, createFromQuote, addPayment, deletePayment, cancel, update, list, get, byNumber, activeForQuote, summary, METHODS, PAY_STATES, DEPOSIT_TYPES, repairCancelled, revise, revisions, subtotalForTotal };
+    OWED_SQL, r3, stampWorkDone, addLines, createFromQuote, addPayment, deletePayment, cancel, update, list, get, byNumber, activeForQuote, summary, METHODS, PAY_STATES, DEPOSIT_TYPES, repairCancelled, revise, revisions, subtotalForTotal };

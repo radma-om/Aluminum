@@ -349,6 +349,9 @@ function sectionsFor(method, path) {
         [/^\/quotes\/accepted$/, ['quotes', 'invoices']],
         // Deleting a payment or cancelling an invoice: managers only
         [/^\/invoices\/\d+\/(payments\/\d+|cancel)$/, method === 'GET' ? ['invoices'] : 'manager'],
+        // Credit notes (returns) and cash refunds: managers (3.84.0)
+        [/^\/invoices\/\d+\/(credit-notes|refunds)$/, method === 'GET' ? ['invoices'] : 'manager'],
+        [/^\/credit-notes(\/|$)/, 'manager'],
         [/^\/invoices(\/|$)/, ['invoices']],
         [/^\/work-orders(\/|$)/, ['work_orders']],
         [/^\/service-requests(\/|$)/, ['work_orders']],
