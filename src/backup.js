@@ -33,6 +33,9 @@ const TABLES = [
     ['quotes', 'عروض الأسعار'],
     ['invoices', 'الفواتير'],
     ['payments', 'الدفعات'],
+    // 3.84.0: credit notes (returns) and cash refunds on invoices
+    ['credit_notes', 'الإشعارات الدائنة'],
+    ['invoice_refunds', 'استردادات العملاء'],
     ['invoice_revisions', 'تعديلات الفواتير'],
     ['work_orders', 'أوامر العمل'],
     ['work_order_events', 'سجل أوامر العمل'],
@@ -133,7 +136,7 @@ const HR_PHASE2 = ['hr_expenses', 'hr_advances', 'hr_advance_installments', 'hr_
 /* Sheets added after the first backups: an older file without them keeps the current data */
 const OPTIONAL = new Set(['invoice_revisions', 'overhead_sizes', 'overhead_motors', 'overhead_types', 'bonus_months', 'knowledge_items', 'motor_sections', 'motor_items', 'motor_extra_fees',
     'staff_users', 'leads', 'lead_assignments', 'lead_messages', 'lead_notes', 'invoices', 'payments', 'work_orders', 'work_order_events', 'customers', 'service_requests',
-    'wallet_requests', 'wallet_entries', 'customer_external_refs', 'customer_contacts', 'import_batches', 'import_rows', 'hr_document_types', 'hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents', ...HR_PHASE2, 'hr_violation_types', 'hr_deduction_rules', ...HR_PHASE3, ...HR_PHASE4, 'hr_salary_components', 'hr_payroll_rules', ...HR_PHASE5, ...HR_BANK_BATCHES, 'hr_incentive_settings', 'hr_incentive_conflicts', 'hr_time_settings', 'hr_holidays', 'hr_leave_types', 'hr_overtime_rules', 'hr_eos_rules', ...HR_PHASE6, 'hr_kpis', 'hr_kpi_results']);
+    'wallet_requests', 'wallet_entries', 'credit_notes', 'invoice_refunds', 'customer_external_refs', 'customer_contacts', 'import_batches', 'import_rows', 'hr_document_types', 'hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents', ...HR_PHASE2, 'hr_violation_types', 'hr_deduction_rules', ...HR_PHASE3, ...HR_PHASE4, 'hr_salary_components', 'hr_payroll_rules', ...HR_PHASE5, ...HR_BANK_BATCHES, 'hr_incentive_settings', 'hr_incentive_conflicts', 'hr_time_settings', 'hr_holidays', 'hr_leave_types', 'hr_overtime_rules', 'hr_eos_rules', ...HR_PHASE6, 'hr_kpis', 'hr_kpi_results']);
 /* Restored together or not at all (a customer without its messages, or messages of another
    backup's customers, would be inconsistent) */
 const GROUPS = [['leads', 'lead_messages', 'lead_notes'], ['import_batches', 'import_rows'], ['invoices', 'payments'], ['work_orders', 'work_order_events'], ['wallet_requests', 'wallet_entries'], ['hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents'], HR_PHASE2, HR_PHASE3, HR_PHASE4, HR_PHASE5, HR_BANK_BATCHES, HR_PHASE6, ['hr_kpis', 'hr_kpi_results']];
@@ -296,6 +299,8 @@ async function restoreWorkbook(db, buffer) {
             // file contains leads but no assignment sheet, remove the current history too;
             // otherwise it would refer to the newly restored (different) lead IDs.
             if (data.leads && !data.lead_assignments) db.prepare('DELETE FROM lead_assignments').run();
+            // An older file with invoices but no credit notes: the current notes and refunds would point at other invoices
+            if (data.invoices && !data.credit_notes) for (const t of ['invoice_refunds', 'credit_notes']) db.prepare(`DELETE FROM ${t}`).run();
             // A 3.75.0 file: its employees, without the money and assets that pointed at the current ones
             if (data.hr_employees && !data.hr_expenses) for (const t of [...HR_PHASE2].reverse()) db.prepare(`DELETE FROM ${t}`).run();
             if (data.hr_employees && !data.hr_violations) for (const t of [...HR_PHASE3].reverse()) db.prepare(`DELETE FROM ${t}`).run();

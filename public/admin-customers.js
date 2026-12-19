@@ -100,6 +100,7 @@ function renderCustomer({ customer: c, leads, quotes, invoices, work_orders: ord
         </div>
         <div class="form-buttons" style="margin-top:0">
             <button class="btn btn-outline btn-sm" onclick="editCustomer(custCurrent.customer)">تعديل البيانات</button>
+            <button class="btn btn-outline btn-sm" onclick="openStatement(custCurrent.customer.id)"><i class="fas fa-file-invoice"></i> كشف الحساب</button>
             ${!c.phone2 ? `<button class="btn btn-outline btn-sm" onclick="mergeCustomer()" title="نفس العميل مسجّل برقم آخر">دمج مع رقم آخر…</button>` : ''}
             ${canSee('quotes') ? `<button class="btn btn-primary btn-sm" onclick="closeSheet('custSheet'); openQuoteBuilder({ customer: custCurrent.customer })"><i class="fas fa-plus"></i> عرض سعر جديد</button>` : ''}
             ${canSee('work_orders') && ME.role !== 'technician' ? `<button class="btn btn-outline btn-sm" onclick="closeSheet('custSheet'); newWorkOrder({ customer: custCurrent.customer })"><i class="fas fa-screwdriver-wrench"></i> أمر صيانة / معاينة</button>` : ''}
@@ -197,3 +198,49 @@ window.switchTab = function (tabId) {
     switchTabBeforeCustomers(tabId);
     if (online && tabId === 'customers') loadCustomers();
 };
+
+/* 3.84.0 — the customer's statement: opening balance, movements with a running balance, closing balance, ageing */
+let stmtCustomer = null;
+function openStatement(id) {
+    stmtCustomer = id;
+    if (!$id('stmtTo').value) $id('stmtTo').value = new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 10);
+    $id('stmtBody').innerHTML = '';
+    $id('stmtSheet').hidden = false;
+    loadStatement();
+}
+
+async function loadStatement() {
+    const p = new URLSearchParams({ from: $id('stmtFrom').value, to: $id('stmtTo').value });
+    try {
+        const st = await api('GET', `/api/admin/customers/${stmtCustomer}/statement?${p}`);
+        const KIND = { invoice: 'فاتورة', payment: 'دفعة', credit_note: 'إشعار دائن', refund: 'استرداد' };
+        const keys = Object.keys(st.buckets);
+        $id('stmtBody').innerHTML = `
+            <p class="status-text"><b class="no-i18n">${esc(st.customer.name || '—')}</b> (${esc(st.customer.number)}) — <bdi dir="ltr">+${esc(st.customer.phone)}</bdi> — ${st.from ? `من ${esc(st.from)} ` : ''}إلى ${esc(st.to)} — بالريال العماني</p>
+            ${st.note ? `<p class="status-text" style="color:#9a5b00">⚠️ ${esc(st.note)}</p>` : ''}
+            <div class="table-wrapper"><table class="stack-table"><thead><tr><th>التاريخ</th><th>المرجع</th><th>البيان</th><th class="money">مدين</th><th class="money">دائن</th><th class="money">الرصيد</th></tr></thead><tbody>
+                <tr><td data-label="التاريخ">${esc(st.from || '—')}</td><td></td><td data-label="البيان"><b>الرصيد الافتتاحي</b></td><td></td><td></td><td data-label="الرصيد" class="money"><b>${custMoney(st.opening)}</b></td></tr>
+                ${st.entries.map((e) => `<tr><td data-label="التاريخ">${esc(e.date)}</td><td data-label="المرجع">${esc(e.ref)}</td><td data-label="البيان"><span class="pill">${esc(KIND[e.kind] || e.kind)}</span> ${esc(e.description)}</td>
+                    <td data-label="مدين" class="money">${e.debit ? custMoney(e.debit) : ''}</td><td data-label="دائن" class="money">${e.credit ? custMoney(e.credit) : ''}</td><td data-label="الرصيد" class="money">${custMoney(e.balance)}</td></tr>`).join('')}
+                <tr><td></td><td></td><td data-label="البيان"><b>المجموع</b></td><td data-label="مدين" class="money"><b>${custMoney(st.totals.debit)}</b></td><td data-label="دائن" class="money"><b>${custMoney(st.totals.credit)}</b></td><td></td></tr>
+                <tr><td data-label="التاريخ">${esc(st.to)}</td><td></td><td data-label="البيان"><b>الرصيد الختامي</b></td><td></td><td></td><td data-label="الرصيد" class="money"><b>${custMoney(st.closing)}</b></td></tr>
+            </tbody></table></div>
+            <p class="sub-heading">أعمار المبالغ المفتوحة</p>
+            <div class="money-grid">${keys.map((k) => `<div><small>${esc(st.buckets[k])}</small><strong style="${k === 'd90p' && st.aging[k] > 0 ? 'color:#a93226' : ''}">${custMoney(st.aging[k])}</strong></div>`).join('')}<div><small>الإجمالي</small><strong>${custMoney(st.aging.total)}</strong></div></div>
+            ${st.unapplied_credit > 0.0005 ? `<p class="status-text" style="color:#1e7b3c">للعميل رصيد دائن ${custMoney(st.unapplied_credit)} ر.ع (بعد مرتجع أو خصم) — يُرد باسترداد من الفاتورة.</p>` : ''}`;
+    } catch (err) { $id('stmtBody').innerHTML = `<p class="status-text err">${esc(err.message)}</p>`; }
+}
+
+async function statementFile(kind) {
+    const p = new URLSearchParams({ from: $id('stmtFrom').value, to: $id('stmtTo').value });
+    try {
+        let token = '';
+        try { token = localStorage.getItem('adminToken') || ''; } catch { /* ignore */ }
+        const res = await fetch(`/api/admin/customers/${stmtCustomer}/statement.${kind}?${p}`, { headers: { Authorization: 'Bearer ' + token } });
+        if (!res.ok) throw new Error('تعذر إنشاء الملف');
+        const url = URL.createObjectURL(await res.blob());
+        if (kind === 'pdf') window.open(url, '_blank');
+        else { const a = Object.assign(document.createElement('a'), { href: url, download: `statement-C${stmtCustomer}.csv` }); document.body.appendChild(a); a.click(); a.remove(); }
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) { tell(err.message); }
+}

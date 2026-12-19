@@ -406,6 +406,32 @@ npm start
 - **التذكّر:** الفرز والحجم والصفحة والفلاتر لكل مستخدم على جهازه، دون شيء في الرابط.
 - **الواجهة البرمجية:** `GET /api/admin/customers?page=&size=&sort=name|number|city|balance|created_at|last_activity&dir=asc|desc&governorate=&source=manual|imported&owes=1&q=` تعيد `{ customers, total, page, size, totals }`. **بدون `page` تبقى الاستجابة كما كانت** `{ customers }`.
 
+**المبيعات والتحصيل (3.84.0، `src/sales.js`):**
+- **قائمة الفواتير على قالب القوائم:**
+  - `GET /api/admin/invoices?page=&size=&sort=number|issue_date|due_date|customer|total|balance&dir=&state=&overdue=1&q=` تعيد `{ invoices, total, page, size, totals }`؛
+  - البحث برقم الإشعار الدائن يجد فاتورته؛
+  - **بدون `page` الاستجابة كما كانت**.
+- **الإشعار الدائن** (`POST /api/admin/invoices/:id/credit-notes`، للمديرين):
+  - **مرتجع:** `{ kind: 'return', lines: [{ index, quantity }], reason }`. القيمة من سعر البند مع خصم الفاتورة النسبي وضريبتها. لا يتجاوز المفوتر ناقص المرتجع سابقاً.
+  - **تصحيح سعر:** `{ kind: 'adjustment', amount (شامل الضريبة), reason }`.
+  - **الترقيم:** `CN-<سنة>-0001`.
+  - **الأثر:** يخفض ما على العميل مرة واحدة، و`idempotency_key` يمنع التكرار.
+  - **البضاعة المرتجعة:** `awaiting_inspection` (ربط المخزون في المرحلة 4).
+  - **الإلغاء:** `POST /api/admin/credit-notes/:id/cancel` بسبب. يبقى الإشعار برقمه.
+  - **قيود على الفاتورة:** فاتورة عليها إشعار لا تُلغى ولا تُعدَّل بنودها.
+- **الاسترداد النقدي** (`POST /api/admin/invoices/:id/refunds`، للمديرين): منفصل عن المرتجع، ولا يتجاوز رصيد العميل على الفاتورة.
+- **رصيد الفاتورة:** الإجمالي − الإشعارات − المدفوع + المسترد. وتضاف إلى الفاتورة حقول `credit_notes` و`credited` و`refunds` و`refunded` و`net_total` و`customer_credit` (إضافة فقط).
+- **الدفعة:** `idempotency_key` اختياري في `POST /api/admin/invoices/:id/payments`. إعادة الطلب نفسه تعيد 200 بلا دفعة جديدة ولا حدث `payment.created` ثانٍ، ومبلغ مختلف بنفس المفتاح 409.
+- **كشف الحساب:** `GET /api/admin/customers/:id/statement?from=&to=` (و`.pdf` و`.csv`). فيه:
+  - الرصيد الافتتاحي، والحركات بالرصيد الجاري، والختامي؛
+  - أعمار المفتوح حسب الاستحقاق (أو الإصدار)؛
+  - رصيد العميل الدائن؛
+  - للعميل المستورد: تنبيه بأن رصيده في النظام السابق لم يُنقل.
+- **أعمار الديون:** `GET /api/admin/invoices/aging`.
+- **الإجماليات:** ملخص الفواتير وقائمة العملاء وإجمالياتها تحسب الفواتير صافية بعد الإشعارات، والمدفوع بعد الاستردادات.
+- **جداول جديدة:** `credit_notes` و`invoice_refunds`، و`payments.idempotency_key` بفهرس فريد. كلها في النسخة الاحتياطية.
+- **الدليل:** `docs/erp/sales-guide.md`.
+
 **استيراد العملاء من دفترة (3.83.0، `src/customer-import.js`، للمديرين):**
 - **الملف:** ZIP نسخة دفترة الاحتياطية (العملاء وجهات الاتصال CSV) أو ملف CSV.
 - **المعاينة لا تغيّر شيئاً:** كل سطر في قرار من سبعة: جديد، ربط، تحديث، مطابق، تعارض، ناقص، مستبعد. والمقروء = مجموع القرارات.

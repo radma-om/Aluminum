@@ -58,6 +58,7 @@ const changelog = require('./changelog');
 const autoreply = require('./autoreply');
 const customers = require('./customers');
 const customerImport = require('./customer-import');
+const sales = require('./sales');
 const wallets = require('./wallets');
 const staffquotes = require('./staffquotes');
 const promotions = require('./promotions');
@@ -1575,6 +1576,20 @@ function createApp(db, { agentClient } = {}) {
         if (inv.payments.length) webhooks.emit(db, 'payment.created', { invoice: inv.number, payment: inv.payments[0] });
         res.status(201).json(invoicePublic(inv));
     });
+    /* 3.84.0 — ageing of receivables (all customers this account may see) */
+    admin.get('/invoices/aging', (req, res) => res.json(sales.aging(db, { visible: (inv) => staff.seesQuote(db, req.user, inv) })));
+    admin.get('/invoices', (req, res, next) => {
+        if (!req.query.page) return next();
+        // The list template: server pages, sort, filters and the totals of everything filtered
+        const r = sales.listPage(db, {
+            q: String(req.query.q || '').trim(), state: String(req.query.state || ''), from: String(req.query.from || ''), to: String(req.query.to || ''),
+            overdue: req.query.overdue === '1', page: req.query.page, size: req.query.size, sort: String(req.query.sort || ''), dir: String(req.query.dir || ''),
+            mineOf: req.user.leads_scope === 'mine' ? req.user.display_name : null
+        });
+        res.json({ ...r, invoices: r.invoices.filter((inv) => staff.seesQuote(db, req.user, inv)).map(invoicePublic),
+            summary: invoices.summary(db, { mineOf: req.user.leads_scope === 'mine' ? req.user.display_name : null }),
+            methods: invoices.METHODS, states: invoices.PAY_STATES, deposit_types: invoices.DEPOSIT_TYPES, credit_kinds: sales.KINDS });
+    });
     admin.get('/invoices', (req, res) => res.json({
         invoices: invoices.list(db, { q: String(req.query.q || '').trim(), state: String(req.query.state || ''), from: String(req.query.from || ''), to: String(req.query.to || '') })
             .filter((inv) => staff.seesQuote(db, req.user, inv)).map(invoicePublic),
@@ -1634,12 +1649,35 @@ function createApp(db, { agentClient } = {}) {
     admin.post('/invoices/:id/payments', (req, res) => {
         invoiceFor(req, req.params.id);
         const inv = invoices.addPayment(db, req.params.id, req.body || {}, staffName(req));
+        // A resend of the same payment (same key): nothing new, no second event
+        if (inv.replayed) return res.json(invoicePublic(inv));
         webhooks.emit(db, 'payment.created', { invoice: inv.number, payment: inv.payments.at(-1), paid: inv.paid, balance: inv.balance });
         res.status(201).json(invoicePublic(inv));
     });
     admin.delete('/invoices/:id/payments/:pid', (req, res) => {
         invoiceFor(req, req.params.id);
         res.json(invoicePublic(invoices.deletePayment(db, req.params.id, req.params.pid)));
+    });
+    /* 3.84.0 — credit notes (returns / price corrections) and cash refunds: managers, with a key per request */
+    admin.post('/invoices/:id/credit-notes', (req, res) => {
+        invoiceFor(req, req.params.id);
+        const out = sales.createCreditNote(db, req.params.id, req.body || {}, staffName(req));
+        if (!out.replayed) audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: 'إشعار دائن', method: 'POST', path: req.path, details: { invoice: out.number, note: out.credit_note.number, total: out.credit_note.total, kind: out.credit_note.kind } });
+        res.status(out.replayed ? 200 : 201).json(invoicePublic(out));
+    });
+    admin.post('/credit-notes/:id(\\d+)/cancel', (req, res) => {
+        const note = db.prepare('SELECT * FROM credit_notes WHERE id = ?').get(Number(req.params.id));
+        if (!note) throw httpError(404, 'الإشعار غير موجود');
+        invoiceFor(req, note.invoice_id);
+        const out = sales.cancelCreditNote(db, note.id, (req.body || {}).reason, staffName(req));
+        audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: 'إلغاء إشعار دائن', method: 'POST', path: req.path, details: { note: note.number } });
+        res.json(invoicePublic(out));
+    });
+    admin.post('/invoices/:id/refunds', (req, res) => {
+        invoiceFor(req, req.params.id);
+        const out = sales.refund(db, req.params.id, req.body || {}, staffName(req));
+        if (!out.replayed) audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: 'استرداد نقدي لعميل', method: 'POST', path: req.path, details: { invoice: out.number, amount: Number((req.body || {}).amount) } });
+        res.status(out.replayed ? 200 : 201).json(invoicePublic(out));
     });
     admin.post('/invoices/:id/cancel', (req, res) => {
         invoiceFor(req, req.params.id);
@@ -1728,6 +1766,23 @@ function createApp(db, { agentClient } = {}) {
             throw httpError(404, 'العميل غير موجود');
         }
         res.json(customers.update(db, req.params.id, b));
+    });
+    /* 3.84.0 — the customer's statement (كشف حساب): JSON for the screen, PDF and CSV to share */
+    const statementOf = (req) => sales.statement(db, customerFor(req, req.params.id), { from: String(req.query.from || ''), to: String(req.query.to || '') });
+    admin.get('/customers/:id(\\d+)/statement', (req, res) => res.json(statementOf(req)));
+    admin.get('/customers/:id(\\d+)/statement.pdf', (req, res) => {
+        const st = statementOf(req);
+        audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: 'كشف حساب عميل (PDF)', method: 'GET', path: req.path, details: { customer: st.customer.number, from: st.from, to: st.to } });
+        res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="statement-${st.customer.number}.pdf"`, 'Cache-Control': 'no-store' });
+        sales.statementPdf(st, getSettings(db), res);
+    });
+    admin.get('/customers/:id(\\d+)/statement.csv', (req, res) => {
+        const st = statementOf(req);
+        const rows = [{ date: st.from || '', ref: '', description: 'الرصيد الافتتاحي', debit: '', credit: '', balance: st.opening.toFixed(3) },
+            ...st.entries.map((e) => ({ ...e, debit: e.debit ? e.debit.toFixed(3) : '', credit: e.credit ? e.credit.toFixed(3) : '', balance: e.balance.toFixed(3) })),
+            { date: st.to, ref: '', description: 'الرصيد الختامي', debit: '', credit: '', balance: st.closing.toFixed(3) }];
+        res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="statement-${st.customer.number}.csv"`, 'Cache-Control': 'no-store' })
+            .send(require('./csv').toCsv([['date', 'التاريخ'], ['ref', 'المرجع'], ['description', 'البيان'], ['debit', 'مدين'], ['credit', 'دائن'], ['balance', 'الرصيد']], rows));
     });
     admin.post('/customers/:id/merge', (req, res) => {
         customerFor(req, req.params.id);
