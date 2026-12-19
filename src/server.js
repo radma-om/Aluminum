@@ -61,6 +61,7 @@ const customerImport = require('./customer-import');
 const sales = require('./sales');
 const purchasing = require('./purchasing');
 const inventory = require('./inventory');
+const materials = require('./materials');
 const wallets = require('./wallets');
 const staffquotes = require('./staffquotes');
 const promotions = require('./promotions');
@@ -511,6 +512,7 @@ function createApp(db, { agentClient } = {}) {
     customerImport.ensureTables(db);
     purchasing.ensureTables(db);
     inventory.ensureTables(db);
+    materials.ensureTables(db);
     orderNotify.ensureTables(db);
     quotePage.ensureColumns(db);
     phoneVerify.ensureTable(db);
@@ -1374,6 +1376,8 @@ function createApp(db, { agentClient } = {}) {
        for the work orders (the sales officer issues from them); setting items up, reversing, stocktakes: managers ---- */
     const stockActor = (req) => ({ id: req.user.id ?? null, name: staffName(req), manager: req.user.role === 'manager' });
     const stockAudit = (req, action, details) => audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action, method: req.method, path: req.path, details });
+    admin.get('/stock/materials-settings', (req, res) => res.json(materials.settings(db)));
+    admin.put('/stock/materials-settings', (req, res) => { const st = materials.saveSettings(db, req.body || {}, stockActor(req)); stockAudit(req, 'إعدادات قائمة المواد', st); res.json(st); });
     admin.get('/stock/options', (req, res) => { officeOnly(req); res.json(inventory.options(db)); });
     admin.get('/stock/balances', (req, res) => {
         officeOnly(req);
@@ -2263,12 +2267,24 @@ function createApp(db, { agentClient } = {}) {
         const list = d.moves.map((m) => `${Math.abs(m.qty)}${m.length_cm ? ` × ${(m.length_cm / 100).toFixed(2)} م` : ''} ${m.name}${m.type ? ` ${m.type}` : ''}`).join('، ');
         db.prepare('INSERT INTO work_order_events (order_id, author, text) VALUES (?, ?, ?)').run(o.id, staffName(req), `${verb} (${d.number} — ${d.warehouse}): ${list}`);
     };
+    /* The materials list (3.87.0): suggested from the gate in its invoice / quote, frozen once, compared with what
+       was issued and brought back. It only fills the issue form — the sales officer still confirms by hand. */
+    admin.get('/work-orders/:id(\\d+)/materials', (req, res) => { const o = orderFor(req, req.params.id); res.json(materials.compare(db, o)); });
+    admin.post('/work-orders/:id(\\d+)/materials/freeze', (req, res) => {
+        officeOnly(req);
+        const o = orderFor(req, req.params.id);
+        const p = materials.freeze(db, o, req.body || {}, stockActor(req));
+        db.prepare('INSERT INTO work_order_events (order_id, author, text) VALUES (?, ?, ?)').run(o.id, staffName(req), `ثُبّتت قائمة المواد (${p.source || ''}): ${p.lines.length} بنود`);
+        res.json(materials.compare(db, o));
+    });
     admin.post('/work-orders/:id(\\d+)/stock', (req, res) => {
         officeOnly(req);
         const o = orderFor(req, req.params.id);
         if (o.status === 'cancelled') throw httpError(400, 'أمر العمل ملغى');
         const d = inventory.issue(db, { ...(req.body || {}), work_order_id: o.id }, stockActor(req));
         stockNote(req, o, d, 'صُرف من المخزون');
+        // The first issue freezes the suggested list (3.87.0): a later change to the invoice does not move the plan
+        if (!d.replayed && !materials.plan(db, o).frozen) { try { materials.freeze(db, o, {}, stockActor(req)); } catch { /* nothing to suggest: no list */ } }
         res.status(d.replayed ? 200 : 201).json(d);
     });
     admin.post('/work-orders/:id(\\d+)/stock/return', (req, res) => {

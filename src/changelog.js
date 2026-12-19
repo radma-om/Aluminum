@@ -6,6 +6,19 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.87.0', date: '2026-12-19',
+        ar: ['«قائمة المواد» لكل أمر عمل من بوابة فاتورته أو عرضه: عدد الشرائح = (الارتفاع + 60) ÷ 8 مقرّباً للأعلى، والقص = العرض + 20 من أقصر طول قياسي يكفي — مثل 390×250 ← 39 شريحة 4.20 م مع Starter وEnd Slot، و385×250 بأطوال الجملة ← 39 × 4.15 م؛ والمسارات الجانبية بكميتها في الفاتورة',
+            'زر «تعبئة من قائمة المواد» في نافذة الصرف: يملأ الصنف والطول والعدد المتبقي، ويبقى الصرف يدوياً بتأكيد مسؤول المبيعات',
+            'تُثبَّت القائمة عند أول صرف (أو بزر «تثبيت القائمة»)، فلا يغيّرها تعديل الفاتورة بعد ذلك؛ وتغييرها بعد الصرف للمديرين',
+            'المقارنة في «المواد»: المخطط والمصروف والمُرجع والفرق لكل صنف وطول، والمتر الطولي الذي تحتاجه البوابات مقابل المستخدم (البقايا غير المرجعة والهدر)',
+            'القاعدة قابلة للتعديل من «المخزون ← الأصناف» (للمديرين): ارتفاع الشريحة، وإضافة الارتفاع والعرض، والأصناف المرافقة لكل بوابة'],
+        en: ['A «materials list» for each work order from the gate in its invoice or quote: slats = ⌈(height + 60) ÷ 8⌉, cut = width + 20 from the shortest usual length long enough — e.g. 390×250 → 39 slats of 4.20 m with a Starter and End slot, 385×250 with a wholesaler\'s lengths → 39 × 4.15 m; side channels by their invoiced quantity',
+            'A «Fill from the materials list» button in the issue window: it fills the item, length and the count still to issue; issuing stays manual, confirmed by the sales officer',
+            'The list is frozen at the first issue (or with «Freeze the list»), so a later change to the invoice does not move it; changing it after an issue is for managers',
+            'The comparison under «Materials»: planned, issued, returned and the difference per item and length, and the linear metres the gates need against those used (offcuts not returned and waste)',
+            'The rule can be changed under «Inventory → Items» (managers): the slat height, the height and width allowances, and the items that go with each gate']
+    },
+    {
         version: '3.86.0', date: '2026-12-19',
         ar: ['قسم جديد «المخزون»: المستودع الرئيسي والورشة، والرصيد من دفتر حركات لا يُعدَّل — والشرائح بالقطعة حسب الطول (مثل 377 قطعة × 4.20 م) مع مجموع المتر الطولي، والإكسسوارات مثل Starter وEnd Slot والمسارات الجانبية بالعدد أو المتر',
             'الصرف يدوي من داخل أمر العمل: يختار مسؤول المبيعات الصنف والطول والعدد (مثال: 39 شريحة 4.20 م مع Starter وEnd Slot)، فينقص المخزون بالعدد نفسه، ويُكتب في سجل الأمر، ويرى الفني «المواد» دون أسعار',

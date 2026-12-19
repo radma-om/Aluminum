@@ -444,6 +444,18 @@ npm start
 - لا حدث Webhook جديد ولا تغيير في شكل أي endpoint قائم (حقول مضافة فقط لاستلام المشتريات).
 - الدليل: `docs/erp/inventory-guide.md`.
 
+**قائمة مواد أمر العمل (3.87.0، `src/materials.js`):**
+- **المصدر:** بوابة الفاتورة المرتبطة بالأمر، وإلا العرض.
+  - عدد الشرائح لكل بوابة = ⌈(الارتفاع + `height_add_cm`) ÷ `slat_pitch_cm`⌉.
+  - القص = العرض + `width_add_cm`، من أقصر طول قياسي يكفي.
+  - الأصناف المرافقة لكل بوابة (`per_gate`، مثل Starter وEnd Slot).
+  - الإكسسوارات المتابعة بالوحدة بكميتها في الفاتورة. القيم الافتراضية: 8 و60 و20.
+- **الإعدادات:** `GET|PUT /api/admin/stock/materials-settings` (التعديل للمديرين).
+- **القائمة والمقارنة:** `GET /api/admin/work-orders/:id/materials`. تعيد `{ plan, lines: [{ planned, issued, returned, used, diff }], metres }`.
+- **التثبيت:** `POST …/materials/freeze` (`{}` يثبّت المقترح، أو `{ lines }` معدّلة). يُثبَّت تلقائياً عند أول صرف من الأمر. بعد الصرف لا يغيّره إلا مدير.
+- **الصرف يبقى يدوياً:** القائمة تملأ نموذج الصرف فقط.
+- **الجداول والنسخة الاحتياطية:** `materials_settings` و`work_order_materials`. ونسخة أقدم بلا جداول المخزون تمسح حركاته الحالية عند الاستعادة (تبقى المستودعات).
+
 **المبيعات والتحصيل (3.84.0، `src/sales.js`):**
 - **قائمة الفواتير على قالب القوائم:**
   - `GET /api/admin/invoices?page=&size=&sort=number|issue_date|due_date|customer|total|balance&dir=&state=&overdue=1&q=` تعيد `{ invoices, total, page, size, totals }`؛
