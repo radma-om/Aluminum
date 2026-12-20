@@ -91,8 +91,11 @@ function freeCostsOf(db, quoteId) {
     const r = db.prepare('SELECT costs_json FROM free_line_costs WHERE quote_id = ?').get(Number(quoteId));
     return r ? JSON.parse(r.costs_json || '[]') : [];
 }
-/* The cost of a saved free line: by its name (and price, when the name repeats) */
-function freeCostFor(list, item) {
+/* The cost of a saved free line: by its place among the free lines when the name there is the same (Codex #298),
+   else by its name (and price, when the name repeats) — e.g. an invoice whose lines were edited since */
+function freeCostFor(list, item, idx = null) {
+    const at = idx != null ? list.find((c) => c.idx === idx && c.name === String(item.name || '')) : null;
+    if (at) return at.unit_cost;
     const same = list.filter((c) => c.name === String(item.name || ''));
     const hit = same.length > 1 ? same.find((c) => Math.abs(c.unit_price - Number(item.unit_price)) < 0.0005) || same[0] : same[0];
     return hit ? hit.unit_cost : null;
@@ -176,6 +179,7 @@ function recordCost(db, record, settings) {
     let cost = 0;
     const missing = [];
     let freeList = null;
+    let freeIdx = 0;
     // A quote (it has a ref): its own costs; an invoice: those of the quote it came from (none: none)
     const free = () => (freeList = freeList || freeCostsOf(db, record.ref ? record.id : record.quote_id));
     for (const i of record.items || []) {
@@ -189,7 +193,7 @@ function recordCost(db, record, settings) {
             r = lineCost(db, { product_id: i.product_id }, [i], settings);
         } else {
             // A free line: the cost typed with it on the quote (an invoice: on the quote it came from)
-            const c = freeCostFor(free(), i);
+            const c = i.part === 'service' ? null : freeCostFor(free(), i, freeIdx++);
             r = c != null && i.part !== 'service' ? { cost: c * Number(i.quantity || 0), missing: [] } : { cost: 0, missing: [String(i.name || 'بند حر')] };
         }
         cost += r.cost;

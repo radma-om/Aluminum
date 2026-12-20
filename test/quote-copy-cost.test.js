@@ -47,7 +47,7 @@ test('a free line is refused without its cost; with it the quote is saved and th
     assert.equal(/unit_cost|25\.5/.test(row.items_json + row.details_json), false, 'never on the quote itself');
     const created = events.filter((e) => e[0] === 'quote.created').pop()[1];
     assert.equal(JSON.stringify(created).includes('unit_cost'), false, 'never in the event');
-    assert.deepEqual((await call('GET', `/api/admin/quotes/${ok.body.id}/free-costs`)).body.costs, [{ name: 'قطعة خاصة', unit_price: 40, unit_cost: 25.5 }]);
+    assert.deepEqual((await call('GET', `/api/admin/quotes/${ok.body.id}/free-costs`)).body.costs, [{ idx: 0, name: 'قطعة خاصة', unit_price: 40, unit_cost: 25.5 }]);
     // The preview counts it in the cost and the profit
     const preview = (await call('POST', '/api/admin/quotes/preview', { items: [{ ...line, unit_cost: 25.5 }] })).body;
     assert.equal(preview.cost.total_cost, 51);
@@ -100,4 +100,15 @@ test('«وافق العميل»: «إلغاء» for the maker or a manager, neve
     assert.equal((await call('POST', `/api/admin/quotes/${a.id}/cancel`, { reason: 'العميل تراجع' }, sara)).status, 200);
     assert.equal((await call('GET', '/api/admin/quotes/accepted', null, sara)).body.some((q) => q.id === a.id), false);
     assert.equal((await call('POST', `/api/admin/quotes/${b.id}/cancel`, { reason: 'خطأ' })).status, 400, 'invoiced: the invoice first');
+});
+
+test('Codex #298: two free lines of the same name and price keep their own costs', async (t) => {
+    const { db, call } = await start(t);
+    const line = { name: 'قطعة', unit: 'piece', quantity: 1, unit_price: 100 };
+    const q = (await call('POST', '/api/admin/quotes', { ...CUSTOMER, items: [{ ...line, unit_cost: 10 }, { ...line, unit_cost: 60 }] })).body;
+    assert.deepEqual((await call('GET', `/api/admin/quotes/${q.id}/free-costs`)).body.costs.map((c) => [c.idx, c.unit_cost]), [[0, 10], [1, 60]]);
+    const quote = db.prepare('SELECT * FROM quotes WHERE id = ?').get(q.id);
+    const rec = require('../src/costs').recordCost(db, { ...quote, items: JSON.parse(quote.items_json), details: JSON.parse(quote.details_json) }, {});
+    assert.equal(rec.cost, 70);
+    assert.deepEqual(rec.missing, []);
 });

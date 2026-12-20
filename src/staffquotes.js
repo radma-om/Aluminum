@@ -248,7 +248,8 @@ function checkServices(input) {
    those lines go to the customer's page, the PDF and the «quote.created» event — a cost never does. */
 const freeOf = (input) => (Array.isArray(input && input.items) ? input.items : []).filter((l) => l && !l.calc && !l.product_id && l.part !== 'service');
 function freeCosts(input) {
-    return freeOf(input).map((l) => ({ name: clip(l.name, 200), unit_price: round2(num(l.unit_price)), unit_cost: Math.round(num(l.unit_cost) * 1000) / 1000 }))
+    // idx: the line's place among the quote's free lines — two lines of the same name and price keep their own cost (Codex #298)
+    return freeOf(input).map((l, idx) => ({ idx, name: clip(l.name, 200), unit_price: round2(num(l.unit_price)), unit_cost: Math.round(num(l.unit_cost) * 1000) / 1000 }))
         .filter((c) => c.name && Number.isFinite(c.unit_cost) && c.unit_cost >= 0);
 }
 function checkFreeCosts(input) {

@@ -34,7 +34,12 @@ async function openQuoteBuilder({ customer = null, quote = null, costOnly = fals
         // The costs typed with its free lines (kept apart from the quote: never on its page or PDF)
         if (quote && !invoice) freeCosts = (await api('GET', `/api/admin/quotes/${quote.id}/free-costs`).catch(() => ({ costs: [] }))).costs || [];
     } catch (err) { return alert(err.message); }
+    let freeIdx = 0;
     const costOf = (i) => {
+        // By its place among the free lines (two lines of the same name and price keep their own cost), else by name
+        const at = freeCosts.find((c) => c.idx === freeIdx && c.name === String(i.name || ''));
+        freeIdx += 1;
+        if (at) return at.unit_cost;
         const same = freeCosts.filter((c) => c.name === String(i.name || ''));
         const hit = same.length > 1 ? same.find((c) => Math.abs(c.unit_price - Number(i.unit_price)) < 0.0005) || same[0] : same[0];
         return hit ? hit.unit_cost : '';
