@@ -634,7 +634,7 @@ function renderLeadDetail({ lead, messages, notes, quotes, agent_paused_until: p
         </div>
         ${quotes.length ? `<div class="panel-title"><i class="fas fa-file-invoice-dollar"></i> عروض الأسعار</div>
             <div class="quote-chips">${quotes.map((q) => `<button type="button" class="quote-chip" onclick="openQuotePdf(${q.id})" title="تحميل PDF">
-                <strong>${esc(q.ref)}</strong> · ${fmt2.format(q.total)} ر.ع · ${esc(STATUS_NAMES[q.status] || q.status)}</button>`).join('')}</div>` : ''}
+                <strong>${esc(q.ref)}</strong> · ${fmt2.format(q.total)} ر.ع · ${q.cancelled_at ? 'ملغى' : esc(STATUS_NAMES[q.status] || q.status)}</button>`).join('')}</div>` : ''}
         <div class="lead-body">
             <div>
                 <div class="panel-title"><i class="fas fa-comments"></i> المحادثة</div>
