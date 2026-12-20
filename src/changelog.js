@@ -6,6 +6,13 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.89.1', date: '2026-12-20',
+        ar: ['إصلاح: عرض السعر الملغى يظهر «ملغى» (مع اسم من ألغاه وسببه) في ملف العميل وفي المتابعة، لا حالته السابقة مثل «مقبول»',
+            'زر «نسخ» مباشرة في قائمة عروض الأسعار وفي ملف العميل، دون فتح العرض'],
+        en: ['Fix: a cancelled quote shows «Cancelled» (with who cancelled it and why) in the customer\'s file and the follow-up, not its former status such as «Accepted»',
+            'A «Copy» button straight on the quotes list and in the customer\'s file, without opening the quote']
+    },
+    {
         version: '3.89.0', date: '2026-12-20',
         ar: ['«نسخ العرض»: من نافذة أي عرض سعر يُفتح عرض جديد بنفس البنود والبوابات والخصومات، تعدّل ما تريد (والعميل) ثم تحفظه برقم جديد — والعرض الأصلي لا يتغير',
             'البند الحر يلزمه «سعر التكلفة»: لا يُحفظ العرض دونه، ويدخل في حساب التكلفة والربح والهامش وفي ربحية المشروع — ولا يظهر للعميل ولا في PDF ولا في حدث «quote.created»',

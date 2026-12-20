@@ -214,7 +214,7 @@ function detail(db, id) {
         notes: db.prepare('SELECT * FROM lead_notes WHERE lead_id = ? ORDER BY id DESC').all(lead.id),
         assignments: db.prepare('SELECT * FROM lead_assignments WHERE lead_id = ? ORDER BY id DESC').all(lead.id),
         quotes: lead.phone
-            ? db.prepare('SELECT id, ref, total, status, created_at, details_json FROM quotes WHERE customer_phone = ? ORDER BY id DESC LIMIT 50')
+            ? db.prepare('SELECT id, ref, total, status, created_at, cancelled_at, details_json FROM quotes WHERE customer_phone = ? ORDER BY id DESC LIMIT 50')
                 .all(lead.phone).map(({ details_json, ...q }) => ({ ...q, calculator: (JSON.parse(details_json || '{}') || {}).calculator || null }))
             : []
     };

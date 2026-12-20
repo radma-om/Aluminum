@@ -565,6 +565,7 @@ async function loadQuotes() {
                 : canSee('invoices') && !['rejected'].includes(q.status) && !q.cancelled_at ? `<button class="btn btn-primary btn-sm" onclick="newInvoice(${q.id})">إصدار فاتورة</button>` : '—'}</td>
             <td style="white-space:nowrap"><button class="btn btn-primary btn-sm" onclick="viewQuote(${q.id})"><i class="fas fa-eye"></i> عرض</button>
                 <button class="btn btn-outline btn-sm" onclick="openQuotePdf(${q.id})">PDF</button>
+                ${canSee('quotes') ? `<button class="btn btn-outline btn-sm" onclick="copyQuote(${q.id})" title="نسخ العرض — عرض جديد بنفس البنود" aria-label="نسخ العرض"><i class="fas fa-copy"></i> نسخ</button>` : ''}
                 ${q.details && q.details.staff_quote && !q.invoice && !q.cancelled_at && ['new', 'contacted'].includes(q.status) ? `<br><button class="link-btn" style="margin:4px 0 0" onclick="openQuoteBuilder({ quote: quotesCache.find((x) => x.id === ${q.id}) })">تعديل البنود</button>` : ''}</td>
         </tr>`).join('');
     quotesCache = rows;
@@ -705,6 +706,10 @@ async function cancelQuote(id, { fromList = false } = {}) {
 function viewQuoteEdit() { closeSheet('quoteSheet'); openQuoteBuilder({ quote: viewedQuote }); }
 /* «نسخ العرض» (3.89.0): a new quote with the same lines; the original is not touched */
 function viewQuoteCopy() { closeSheet('quoteSheet'); openQuoteBuilder({ quote: viewedQuote, copy: true }); }
+/* «نسخ» straight from a list (the quotes, a customer's file): the quote with its lines, then a new one from it */
+async function copyQuote(id) {
+    try { openQuoteBuilder({ quote: await api('GET', `/api/admin/quotes/${id}`), copy: true }); } catch (err) { tell(err.message); }
+}
 
 /* The admin PDF needs the auth header, so fetch it as a blob and download it */
 async function openQuotePdf(id) {
