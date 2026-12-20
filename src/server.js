@@ -514,6 +514,7 @@ function createApp(db, { agentClient } = {}) {
     purchasing.ensureTables(db);
     inventory.ensureTables(db);
     materials.ensureTables(db);
+    costs.ensureTable(db);
     orderNotify.ensureTables(db);
     quotePage.ensureColumns(db);
     phoneVerify.ensureTable(db);
@@ -1456,6 +1457,14 @@ function createApp(db, { agentClient } = {}) {
 
     /* «وافق العميل»: the quotes customers accepted from their page — waiting for the invoice, and the last
        30 days' already invoiced (with who issued it); only the customers this account may see */
+    /* Who may cancel a quote: its maker (by account when the quote records it, 3.70.0 on; older quotes by name) or a manager */
+    const mayCancelQuote = (req, details) => {
+        const d = details || {};
+        const own = !req.user.owner && (d.created_by_id != null
+            ? d.created_by_id === req.user.id
+            : Boolean(d.created_by) && d.created_by === req.user.display_name);
+        return req.user.role === 'manager' || own;
+    };
     admin.get('/quotes/accepted', (req, res) => {
         quotePage.ensureColumns(db);
         const rows = db.prepare(`SELECT * FROM quotes WHERE accepted_via = 'customer_page' AND accepted_at >= datetime('now', '-30 days') AND cancelled_at IS NULL
@@ -1466,7 +1475,9 @@ function createApp(db, { agentClient } = {}) {
             return {
                 id: r.id, ref: r.ref, customer_name: r.customer_name, customer_phone: r.customer_phone, total: r.total,
                 status: r.status, accepted_at: r.accepted_at, valid_until: r.valid_until,
-                invoice: issued ? { id: inv.id, number: issued.number, by: issued.created_by, at: issued.created_at } : null
+                invoice: issued ? { id: inv.id, number: issued.number, by: issued.created_by, at: issued.created_at } : null,
+                // «إلغاء» on the accepted list (3.89.0): the same rule as the quote's own button — not once it has an invoice
+                can_cancel: !inv && staff.can(req.user, 'quotes') && mayCancelQuote(req, r.details_json ? JSON.parse(r.details_json) : {})
             };
         }));
     });
@@ -1491,11 +1502,7 @@ function createApp(db, { agentClient } = {}) {
         const quote = parseQuote(row);
         const who = staffName(req);
         // Its maker: by account when the quote records it (3.70.0 on); older quotes only have the name
-        const d = quote.details || {};
-        const own = !req.user.owner && (d.created_by_id != null
-            ? d.created_by_id === req.user.id
-            : Boolean(d.created_by) && d.created_by === req.user.display_name);
-        if (req.user.role !== 'manager' && !own) throw httpError(403, 'يلغي العرض من أنشأه أو المدير فقط');
+        if (!mayCancelQuote(req, quote.details)) throw httpError(403, 'يلغي العرض من أنشأه أو المدير فقط');
         if (invoices.activeForQuote(db, row.id)) throw httpError(400, 'لهذا العرض فاتورة — ألغِ الفاتورة أولاً من «الفواتير»');
         const reason = String((req.body || {}).reason || '').trim().slice(0, 300);
         if (reason.length < 3) throw httpError(400, 'اكتب سبب الإلغاء');
@@ -1608,6 +1615,7 @@ function createApp(db, { agentClient } = {}) {
             priced, details: staffDetails(req, priced, region), lead_key: leads.phoneKey(customer.phone),
             validity_days: b.validity_days
         });
+        costs.saveFreeCosts(db, quote.id, staffquotes.freeCosts(b), staffName(req));
         const { access_key, ...q } = parseQuote(db.prepare('SELECT * FROM quotes WHERE id = ?').get(quote.id));
         res.status(201).json(q);
     });
@@ -1618,6 +1626,10 @@ function createApp(db, { agentClient } = {}) {
         ...(region ? { region_id: region.id, region: region.name } : {}),
         ...(priced.groups.length ? { calc_groups: priced.groups } : {})
     });
+
+    /* The costs typed with a quote's free lines (3.89.0): for the builder reopening or copying it — never on the
+       quote itself (its page, PDF and «quote.created» event carry no cost) */
+    admin.get('/quotes/:id(\\d+)/free-costs', (req, res) => { const q = quoteFor(req, req.params.id); res.json({ costs: costs.freeCostsOf(db, q.id) }); });
 
     /* Change the lines of an employee's quote (before it is invoiced) */
     admin.put('/quotes/:id', (req, res) => {
@@ -1637,6 +1649,7 @@ function createApp(db, { agentClient } = {}) {
         db.prepare(`UPDATE quotes SET items_json = ?, details_json = ?, subtotal = ?, vat_percent = ?, vat = ?, total = ?, notes = ? WHERE id = ?`)
             .run(JSON.stringify(priced.items), JSON.stringify(details), priced.subtotal, priced.vat_percent, priced.vat, priced.total,
                 b.notes !== undefined ? (clip(b.notes, 1000) || null) : row.notes, row.id);
+        costs.saveFreeCosts(db, row.id, staffquotes.freeCosts(b), staffName(req));
         const { access_key, ...q } = parseQuote(db.prepare('SELECT * FROM quotes WHERE id = ?').get(row.id));
         res.json(q);
     });

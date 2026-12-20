@@ -94,7 +94,7 @@ test('the employee: rewords or removes a gate line description; a free line has 
 
     const body = { customer_phone: '91234567', customer_name: 'خالد', region_id: region, items: [
         { calc: 'rolling_shutter', params, item_notes: { [slat]: 'شرائح بلون خشبي حسب طلب العميل' } },
-        { name: 'صيانة سنوية', unit: 'service', unit_price: 30, quantity: 1, description: 'زيارتان في السنة مع تزييت المجاري' }
+        { unit_cost: 1, name: 'صيانة سنوية', unit: 'service', unit_price: 30, quantity: 1, description: 'زيارتان في السنة مع تزييت المجاري' }
     ] };
     const saved = await call('POST', '/api/admin/quotes', body);
     assert.equal(saved.status, 201, JSON.stringify(saved.body));
@@ -108,7 +108,7 @@ test('the employee: rewords or removes a gate line description; a free line has 
     const same = staffquotes.price(db, { region_id: region, items: [{ calc: 'rolling_shutter', params, item_notes: { [slat]: 'وصف من الإعدادات' } }] }, getSettings(db));
     assert.equal(same.groups[0].item_notes, undefined);
     // A long description still fits the PDF
-    const long = await call('POST', '/api/admin/quotes', { ...body, items: [{ name: 'بند', unit: 'piece', unit_price: 10, quantity: 1, description: 'كلمة '.repeat(110) }] });
+    const long = await call('POST', '/api/admin/quotes', { ...body, items: [{ unit_cost: 1, name: 'بند', unit: 'piece', unit_price: 10, quantity: 1, description: 'كلمة '.repeat(110) }] });
     assert.equal(long.status, 201);
     assert.equal((await call('GET', `/api/admin/quotes/${long.body.id}/pdf`)).body.subarray(0, 4).toString(), '%PDF');
 });

@@ -6,6 +6,15 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.89.0', date: '2026-12-20',
+        ar: ['«نسخ العرض»: من نافذة أي عرض سعر يُفتح عرض جديد بنفس البنود والبوابات والخصومات، تعدّل ما تريد (والعميل) ثم تحفظه برقم جديد — والعرض الأصلي لا يتغير',
+            'البند الحر يلزمه «سعر التكلفة»: لا يُحفظ العرض دونه، ويدخل في حساب التكلفة والربح والهامش وفي ربحية المشروع — ولا يظهر للعميل ولا في PDF ولا في حدث «quote.created»',
+            'زر «إلغاء» في قائمة «وافق العميل على العرض» لمن أنشأ العرض أو للمدير، مع سبب الإلغاء — ولا يُلغى عرض صدرت فاتورته (تُلغى الفاتورة أولاً)'],
+        en: ['«Copy quote»: from any quote\'s window a new quote opens with the same lines, gates and discounts; change what you need (and the customer) and save it under a new number — the original stays as it is',
+            'A free line needs its «cost price»: the quote is not saved without it, and it counts in the cost, profit and margin and in the project\'s profitability — never shown to the customer, in the PDF or in the «quote.created» event',
+            'A «Cancel» button on the «Customer accepted the quote» list for the quote\'s maker or a manager, with the reason — a quote already invoiced is not cancelled (the invoice first)']
+    },
+    {
         version: '3.88.0', date: '2026-12-19',
         ar: ['قسم جديد «الربحية» (للمديرين): لكل فاتورة الإيراد قبل الضريبة بعد الإشعارات الدائنة، ناقص المواد المصروفة لأوامر عملها، ناقص العمولات المعتمدة — الربح الإجمالي والهامش، مع تصدير CSV',
             'تكلفة المواد تُحفظ مع كل صرف وإرجاع بتكلفتها يوم الصرف (الشرائح بمعادلة LME لكل متر × طول القطعة، والباقي بسعر الشراء)، فلا يغيّر تغيّرُ الأسعار لاحقاً ربح مشروع منتهٍ',

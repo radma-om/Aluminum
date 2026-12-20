@@ -55,11 +55,11 @@ test('the calculation: catalog price (cannot be typed over), free lines, line an
     assert.ok(r.pricing.discount_percent > 0);
     for (const bad of [
         { items: [] },
-        { items: [{ name: 'x', unit_price: 10, quantity: 0 }] },
-        { items: [{ name: '', unit_price: 10, quantity: 1 }] },
+        { items: [{ unit_cost: 1, name: 'x', unit_price: 10, quantity: 0 }] },
+        { items: [{ unit_cost: 1, name: '', unit_price: 10, quantity: 1 }] },
         { items: [{ name: 'x', unit_price: 10, quantity: 1, discount: { type: 'percent', value: 120 } }] },
         { items: [{ name: 'x', unit_price: 10, quantity: 1, discount: { type: 'amount', value: 11 } }] },
-        { items: [{ name: 'x', unit_price: 10, quantity: 1 }], discount: { type: 'amount', value: 11 } },
+        { items: [{ unit_cost: 1, name: 'x', unit_price: 10, quantity: 1 }], discount: { type: 'amount', value: 11 } },
         { items: [{ product_id: 99999, quantity: 1 }] }
     ]) assert.throws(() => staffquotes.price(db, bad, settings), (e) => e.status === 400, JSON.stringify(bad));
 });
@@ -75,7 +75,7 @@ test('an employee creates a quote for a customer within their limit; over it is 
     t.after(() => { webhooks.emit = originalEmit; });
     staff.create(db, { username: 'sales', display_name: 'سالم', password: 'pass-12345', permissions: ['quotes', 'customers'] });
     const tok = await login('sales');
-    const lines = (pct) => ({ customer_phone: '91234567', customer_name: 'خالد', customer_city: 'السيب', items: [{ name: 'بوابة خاصة', unit: 'piece', quantity: 1, unit_price: 1000 }], discount: { type: 'percent', value: pct } });
+    const lines = (pct) => ({ customer_phone: '91234567', customer_name: 'خالد', customer_city: 'السيب', items: [{ unit_cost: 1, name: 'بوابة خاصة', unit: 'piece', quantity: 1, unit_price: 1000 }], discount: { type: 'percent', value: pct } });
 
     const over = await call('POST', '/api/admin/quotes', lines(15), tok);
     assert.equal(over.status, 400);
@@ -116,7 +116,7 @@ test('an employee creates a quote for a customer within their limit; over it is 
 
     // From a customer record
     const c = customers.byPhone(db, '96891234567');
-    const fromRecord = (await call('POST', '/api/admin/quotes', { customer_id: c.id, items: [{ name: 'صيانة', unit: 'service', quantity: 1, unit_price: 50 }] }, tok)).body;
+    const fromRecord = (await call('POST', '/api/admin/quotes', { customer_id: c.id, items: [{ unit_cost: 1, name: 'صيانة', unit: 'service', quantity: 1, unit_price: 50 }] }, tok)).body;
     assert.equal(fromRecord.customer_name, 'خالد');
     const actions = (await call('GET', '/api/admin/audit')).body.entries.map((e) => e.action);
     assert.ok(actions.includes('إنشاء عرض سعر (موظف)'));
@@ -131,7 +131,7 @@ test('an own-customer employee cannot create a quote by typing another employee 
     db.prepare("UPDATE leads SET assigned_to = 'مريم' WHERE phone = '96892222222'").run();
     staff.create(db, { username: 'salem-scope', display_name: 'سالم', password: 'pass-12345', permissions: ['quotes'], leads_scope: 'mine' });
     const token = await login('salem-scope');
-    const body = { customer_name: 'عميل مريم', customer_phone: '96892222222', items: [{ name: 'خدمة', unit: 'service', quantity: 1, unit_price: 50 }] };
+    const body = { customer_name: 'عميل مريم', customer_phone: '96892222222', items: [{ unit_cost: 1, name: 'خدمة', unit: 'service', quantity: 1, unit_price: 50 }] };
     assert.equal((await call('POST', '/api/admin/quotes', body, token)).status, 404);
     assert.equal((await call('POST', '/api/admin/quotes', { ...body, customer_name: 'عميل سالم', customer_phone: '96891111111' }, token)).status, 201);
 });
@@ -140,7 +140,7 @@ test('the same limit applies when an invoice lowers the amount', async (t) => {
     const { db, call, login } = await start(t);
     staff.create(db, { username: 'acc', display_name: 'المحاسب', password: 'pass-12345', permissions: ['quotes', 'invoices'] });
     const tok = await login('acc');
-    const q = (await call('POST', '/api/admin/quotes', { customer_phone: '96891111111', customer_name: 'عميل', items: [{ name: 'بوابة', unit: 'piece', quantity: 1, unit_price: 1000 }], discount: { type: 'percent', value: 8 } }, tok)).body;
+    const q = (await call('POST', '/api/admin/quotes', { customer_phone: '96891111111', customer_name: 'عميل', items: [{ unit_cost: 1, name: 'بوابة', unit: 'piece', quantity: 1, unit_price: 1000 }], discount: { type: 'percent', value: 8 } }, tok)).body;
     // 8% already given; lowering to 850 makes it 15% of the price before discounts
     const refused = await call('POST', `/api/admin/quotes/${q.id}/invoice`, { final_subtotal: 850 }, tok);
     assert.equal(refused.status, 400);
@@ -154,16 +154,16 @@ test('the same limit applies when an invoice lowers the amount', async (t) => {
 
 test('editing the lines: an employee quote before it is invoiced; calculator quotes are never rewritten', async (t) => {
     const { db, call } = await start(t);
-    const q = (await call('POST', '/api/admin/quotes', { customer_phone: '96891111111', customer_name: 'عميل', items: [{ name: 'بوابة', unit: 'piece', quantity: 1, unit_price: 500 }] })).body;
-    const edited = await call('PUT', `/api/admin/quotes/${q.id}`, { items: [{ name: 'بوابة', unit: 'piece', quantity: 2, unit_price: 500, discount: { type: 'amount', value: 50 } }], notes: 'بعد الزيارة' });
+    const q = (await call('POST', '/api/admin/quotes', { customer_phone: '96891111111', customer_name: 'عميل', items: [{ unit_cost: 1, name: 'بوابة', unit: 'piece', quantity: 1, unit_price: 500 }] })).body;
+    const edited = await call('PUT', `/api/admin/quotes/${q.id}`, { items: [{ unit_cost: 1, name: 'بوابة', unit: 'piece', quantity: 2, unit_price: 500, discount: { type: 'amount', value: 50 } }], notes: 'بعد الزيارة' });
     assert.equal(edited.status, 200, JSON.stringify(edited.body));
     assert.equal(edited.body.subtotal, 950);
     assert.equal(edited.body.notes, 'بعد الزيارة');
     assert.equal(edited.body.ref, q.ref);
     await call('POST', `/api/admin/quotes/${q.id}/invoice`, {});
-    assert.equal((await call('PUT', `/api/admin/quotes/${q.id}`, { items: [{ name: 'x', unit: 'piece', quantity: 1, unit_price: 1 }] })).status, 400, 'invoiced');
+    assert.equal((await call('PUT', `/api/admin/quotes/${q.id}`, { items: [{ unit_cost: 1, name: 'x', unit: 'piece', quantity: 1, unit_price: 1 }] })).status, 400, 'invoiced');
     const calc = saveQuote(db, { customer_name: 'ب', customer_phone: '96892222222', source: 'web', priced: { items: [{ name: 'x', quantity: 1, unit: 'piece', unit_price: 100, line_total: 100 }], subtotal: 100, vat_percent: 5, vat: 5, total: 105 } });
-    const r = await call('PUT', `/api/admin/quotes/${calc.id}`, { items: [{ name: 'x', unit: 'piece', quantity: 1, unit_price: 1 }] });
+    const r = await call('PUT', `/api/admin/quotes/${calc.id}`, { items: [{ unit_cost: 1, name: 'x', unit: 'piece', quantity: 1, unit_price: 1 }] });
     assert.equal(r.status, 400);
     assert.match(r.body.error, /حاسبة العملاء أو المساعد/);
 });
@@ -173,7 +173,7 @@ test('permissions: building quotes needs the quotes section', async (t) => {
     staff.create(db, { username: 'leadsonly', display_name: 'مريم', password: 'pass-12345', permissions: ['leads'] });
     const tok = await login('leadsonly');
     assert.equal((await call('GET', '/api/admin/quotes/catalog', null, tok)).status, 403);
-    assert.equal((await call('POST', '/api/admin/quotes', { customer_phone: '96891111111', customer_name: 'x', items: [{ name: 'x', unit: 'piece', quantity: 1, unit_price: 1 }] }, tok)).status, 403);
+    assert.equal((await call('POST', '/api/admin/quotes', { customer_phone: '96891111111', customer_name: 'x', items: [{ unit_cost: 1, name: 'x', unit: 'piece', quantity: 1, unit_price: 1 }] }, tok)).status, 403);
     const cat = (await call('GET', '/api/admin/quotes/catalog')).body;
     assert.ok(cat.products.length >= 1);
     assert.equal(cat.discount_limit, null, 'the general manager');
@@ -205,7 +205,7 @@ test('gates and motors by section: priced like the customer calculators, with th
         { calc: 'overhead', params: gate },
         { calc: 'overhead', params: gate, price_level: 'to' },
         { calc: 'motors', params: kit, discount: { type: 'percent', value: 5 } },
-        { name: 'إزالة بوابة قديمة', unit: 'service', quantity: 1, unit_price: 15 }
+        { unit_cost: 1, name: 'إزالة بوابة قديمة', unit: 'service', quantity: 1, unit_price: 15 }
     ];
     const p = (await call('POST', '/api/admin/quotes/preview', { region_id: nizwa.id, items })).body;
     assert.equal(p.groups.length, 3);
@@ -269,7 +269,7 @@ test('the manager\'s promotion applies by itself to employee quotes, and is not 
     // The same price the customer calculator gives with the promotion
     const customer = overhead.overheadPrice(db, { gateType: gate.gate_type, heightCm: gate.height_cm, widthCm: gate.width_cm, motorId: gate.motor_id, regionId: nizwa.id });
     assert.ok(customer.promo);
-    const free = { name: 'إزالة بوابة قديمة', unit: 'service', quantity: 1, unit_price: 20 };
+    const free = { unit_cost: 1, name: 'إزالة بوابة قديمة', unit: 'service', quantity: 1, unit_price: 20 };
     const p = (await call('POST', '/api/admin/quotes/preview', { region_id: nizwa.id, items: [{ calc: 'overhead', params: gate }, free] })).body;
     assert.equal(p.groups[0].total, customer.subtotal);
     assert.equal(p.pricing.promo_amount, customer.promo.amount);
