@@ -250,13 +250,14 @@ function profile(db, id, { invoicesLib, workordersLib }) {
     return {
         customer: withFigures(db, c),
         leads: db.prepare(`SELECT id, channel, status, assigned_to, next_follow_up, last_message, last_activity_at FROM leads WHERE phone IN (${inList(c)}) ORDER BY last_activity_at DESC`).all(...ph),
-        quotes: db.prepare(`SELECT id, ref, total, status, created_at, valid_until, details_json FROM quotes WHERE customer_phone IN (${inList(c)}) ORDER BY id DESC LIMIT 100`).all(...ph)
+        // cancelled_at: a cancelled quote shows «ملغى», whatever its status was (e.g. accepted by the customer, then cancelled)
+        quotes: db.prepare(`SELECT id, ref, total, status, created_at, valid_until, cancelled_at, cancelled_by, cancel_reason, details_json FROM quotes WHERE customer_phone IN (${inList(c)}) ORDER BY id DESC LIMIT 100`).all(...ph)
             .map(({ details_json, ...q }) => {
                 const d = details_json ? JSON.parse(details_json) : {};
                 const inv = invoicesLib.activeForQuote(db, q.id);
                 return {
                     ...q, total_to: d && d.range ? d.range.total_to : null,
-                    expired: Boolean(q.valid_until && q.valid_until < today && ['new', 'contacted'].includes(q.status)),
+                    expired: Boolean(!q.cancelled_at && q.valid_until && q.valid_until < today && ['new', 'contacted'].includes(q.status)),
                     invoice: inv ? { id: inv.id, number: inv.number } : null
                 };
             }),
