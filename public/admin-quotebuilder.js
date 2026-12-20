@@ -70,6 +70,7 @@ async function openQuoteBuilder({ customer = null, quote = null, costOnly = fals
         // Its lines all belong to that gate; anything else on it (a line added by hand) stays a line
         const own = new Set(['slats', 'accessories', 'motor', 'installation', 'delivery', 'gate', 'kit', 'parts']);
         for (const i of fromCalc ? quote.items.filter((x) => !x.gift && !own.has(x.part)) : quote.items) {
+            const srcIndex = quote.items.indexOf(i);
             if (i.group !== undefined && groups[i.group]) {
                 if (seen.has(i.group)) continue;
                 seen.add(i.group);
@@ -86,6 +87,7 @@ async function openQuoteBuilder({ customer = null, quote = null, costOnly = fals
                 ...(i.work_order_id ? { work_order_id: i.work_order_id } : {}),
                 // A free line's cost price (or, for whoever may not see costs, only that one is recorded: kept on save)
                 cost_price: i.cost_price != null ? i.cost_price : '', cost_price_set: Boolean(i.cost_price_set),
+                src_index: srcIndex, // its place on the saved quote / invoice: a hidden cost is kept for this line
                 // On an invoice the line keeps what was invoiced (not today's list price)
                 // (its product kept as cost_product_id: the minimum margin still counts its cost)
                 ...(invoice ? { product_id: '', ...(i.product_id ? { cost_product_id: i.product_id } : {}), unit_price: i.gross != null && i.quantity ? Math.round((i.gross / i.quantity) * 1000) / 1000 : i.unit_price } : {})
@@ -517,7 +519,8 @@ function qbPayload(all = false) {
                 : { name: l.name, unit: l.unit, unit_price: l.unit_price === '' ? '' : Number(l.unit_price), quantity: Number(l.quantity),
                     ...(l.type ? { type: l.type } : {}), ...(l.part ? { part: l.part } : {}), ...(l.work_order_id ? { work_order_id: l.work_order_id } : {}),
                     ...(l.cost_product_id ? { cost_product_id: Number(l.cost_product_id) } : {}),
-                    ...(l.cost_price !== '' && l.cost_price != null ? { cost_price: Number(l.cost_price) } : {}) }),
+                    ...(l.cost_price !== '' && l.cost_price != null ? { cost_price: Number(l.cost_price) } : {}),
+                    ...(Number.isInteger(l.src_index) ? { src_index: l.src_index } : {}) }),
         ...(!l.calc && String(l.description || '').trim() ? { description: String(l.description).trim() } : {}),
         ...(l.disc_type && l.disc_value !== '' ? { discount: { type: l.disc_type, value: Number(l.disc_value) } } : {})
     }));

@@ -262,15 +262,21 @@ function checkFreeCosts(input) {
 }
 
 /* A free line sent without its cost price (an employee who may not see costs gets them hidden) keeps the cost it
-   had on the quote / invoice it comes from: the same name, a free line with a cost */
+   had on the quote / invoice it comes from: the builder sends back the line's position there (src_index), so two
+   lines of the same name keep their own costs; a line without a position falls back to the first of its name */
 function keepFreeCosts(input, fromItems) {
-    const known = new Map();
-    for (const i of Array.isArray(fromItems) ? fromItems : []) {
-        if (i && !i.product_id && Number(i.cost_price) > 0 && !known.has(String(i.name))) known.set(String(i.name), Number(i.cost_price));
-    }
-    if (!known.size || !Array.isArray(input && input.items)) return input;
-    return { ...input, items: input.items.map((l) => (needsCost(l) && (l.cost_price === undefined || l.cost_price === null || l.cost_price === '') && known.has(String(l.name || '').trim())
-        ? { ...l, cost_price: known.get(String(l.name || '').trim()) } : l)) };
+    const from = Array.isArray(fromItems) ? fromItems : [];
+    const hasCost = (i) => i && !i.product_id && Number(i.cost_price) > 0;
+    const byName = new Map();
+    for (const i of from) if (hasCost(i) && !byName.has(String(i.name))) byName.set(String(i.name), Number(i.cost_price));
+    if (!from.some(hasCost) || !Array.isArray(input && input.items)) return input;
+    return { ...input, items: input.items.map((l) => {
+        if (!needsCost(l) || !(l.cost_price === undefined || l.cost_price === null || l.cost_price === '')) return l;
+        const at = Number.isInteger(l.src_index) ? from[l.src_index] : undefined;
+        if (at !== undefined) return hasCost(at) ? { ...l, cost_price: Number(at.cost_price) } : l;
+        const name = String(l.name || '').trim();
+        return byName.has(name) ? { ...l, cost_price: byName.get(name) } : l;
+    }) };
 }
 
 /* Free lines are the manager's to allow: when switched off, only managers add them to a quote

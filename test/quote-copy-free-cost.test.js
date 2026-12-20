@@ -137,3 +137,19 @@ test('an invoice keeps the free line cost: its estimated cost and its edits use 
     assert.equal(JSON.parse(db.prepare('SELECT items_json FROM invoices WHERE id = ?').get(inv.body.id).items_json)[0].cost_price, 30);
     assert.equal((await call('PUT', `/api/admin/invoices/${inv.body.id}/items`, { reason: 'x', items: [free({ name: 'آخر' })] })).status, 400);
 });
+
+test('two free lines of the same name keep their own hidden costs (by their place on the saved quote)', async (t) => {
+    const { db, call, login } = await start(t);
+    staff.create(db, { username: 'sales', display_name: 'سالم', password: 'pass-12345', permissions: ['quotes', 'customers'] });
+    const sales = await login('sales');
+    const q = (await call('POST', '/api/admin/quotes', { ...customer, items: [free({ cost_price: 10 }), free({ cost_price: 40 })] })).body;
+    const stored = (id) => JSON.parse(db.prepare('SELECT items_json FROM quotes WHERE id = ?').get(id).items_json).map((i) => i.cost_price);
+    // Saved back unchanged, then in the other order, by an employee who cannot see the costs
+    assert.equal((await call('PUT', `/api/admin/quotes/${q.id}`, { items: [free({ src_index: 0 }), free({ src_index: 1 })] }, sales)).status, 200);
+    assert.deepEqual(stored(q.id), [10, 40]);
+    assert.equal((await call('PUT', `/api/admin/quotes/${q.id}`, { items: [free({ src_index: 1 }), free({ src_index: 0 })] }, sales)).status, 200);
+    assert.deepEqual(stored(q.id), [40, 10]);
+    // A copy keeps them the same way
+    const copy = (await call('POST', '/api/admin/quotes', { ...customer, copy_of: q.id, items: [free({ src_index: 0 }), free({ src_index: 1 })] }, sales)).body;
+    assert.deepEqual(stored(copy.id), [40, 10]);
+});
