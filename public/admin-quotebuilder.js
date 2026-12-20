@@ -15,6 +15,7 @@ let qbLines = [];
 let qbCustomer = null;   // a customer record chosen (from the profile or the suggestions)
 let qbEditing = null;    // the quote whose lines are being changed
 let qbInvoice = null;    // the issued invoice whose lines are being changed (its payments stay)
+let qbCopyOf = null;     // «نسخ العرض»: the quote whose lines start a new quote (saved as a new one)
 let qbAnchor = null;     // an invoice opened for editing: its amount before tax, matched on the first preview
 let qbRebuiltMissing = []; // choices of a calculator's quote no longer in the catalog (the employee picks them)
 let qbTimer = null;
@@ -27,7 +28,7 @@ const qbMoney = (n) => Number(n || 0).toFixed(3);
 const QB_CALCS = { rolling_shutter: 'بوابة رول شتر', overhead: 'بوابة أوفرهيد', motors: 'مكينة بوابة' };
 const QB_ICONS = { rolling_shutter: 'fa-warehouse', overhead: 'fa-door-closed', motors: 'fa-cogs' };
 
-async function openQuoteBuilder({ customer = null, quote = null, costOnly = false, invoice = null } = {}) {
+async function openQuoteBuilder({ customer = null, quote = null, costOnly = false, invoice = null, copy = false } = {}) {
     try {
         qbCatalog = await api('GET', '/api/admin/quotes/catalog');
     } catch (err) { return alert(err.message); }
@@ -35,22 +36,26 @@ async function openQuoteBuilder({ customer = null, quote = null, costOnly = fals
     qbRebuiltMissing = [];
     // An invoice is opened like a quote: its gates can be re-sized, its other lines keep the invoiced price
     if (invoice) quote = { ...invoice, ref: invoice.number, details: invoice.details || {}, items: invoice.items || [] };
-    qbEditing = quote;
+    // A copy: the quote's lines, customer and notes, saved as a new quote (the original is not changed)
+    qbCopyOf = copy && quote && !invoice ? quote : null;
+    qbEditing = qbCopyOf ? null : quote;
     qbCustomer = customer;
     qbCostOnly = costOnly && qbCatalog.sees_cost;
-    $id('qbTitle').textContent = qbCostOnly ? 'حاسبة التكلفة والربح' : invoice ? `تعديل الفاتورة ${invoice.number}` : quote ? `تعديل بنود العرض ${quote.ref}` : 'عرض سعر جديد';
+    $id('qbTitle').textContent = qbCostOnly ? 'حاسبة التكلفة والربح' : invoice ? `تعديل الفاتورة ${invoice.number}` : qbCopyOf ? `عرض سعر جديد — نسخة من ${quote.ref}` : quote ? `تعديل بنود العرض ${quote.ref}` : 'عرض سعر جديد';
     qbApplyMode();
     $id('qbExtraCost').value = '';
-    const fixed = quote || customer;
+    const fixed = qbEditing || customer;
     $id('qbCustFields').hidden = Boolean(fixed);
     $id('qbCustFixed').hidden = !fixed;
-    $id('qbCustFixed').textContent = quote ? `${quote.customer_name} — +${quote.customer_phone}${quote.customer_city ? ' — ' + quote.customer_city : ''}`
+    $id('qbCustFixed').textContent = qbEditing ? `${quote.customer_name} — +${quote.customer_phone}${quote.customer_city ? ' — ' + quote.customer_city : ''}`
         : customer ? `${customer.name || ''} — +${customer.phone}${customer.city ? ' — ' + customer.city : ''}` : '';
     for (const id of ['qbPhone', 'qbName', 'qbCity', 'qbNotes', 'qbDiscValue']) $id(id).value = '';
     $id('qbDiscType').value = '';
     qbDiscTypeChanged();
     $id('qbValidity').value = qbCatalog.validity_days;
-    $id('qbValidity').disabled = Boolean(quote);
+    $id('qbValidity').disabled = Boolean(qbEditing);
+    // The copy starts with the same customer, who can be changed (another customer, a similar job)
+    if (qbCopyOf) { $id('qbPhone').value = quote.customer_phone || ''; $id('qbName').value = quote.customer_name || ''; $id('qbCity').value = quote.customer_city || ''; }
     if (quote) {
         const d = quote.details || {};
         const groups = Array.isArray(d.calc_groups) ? d.calc_groups : [];
@@ -79,6 +84,8 @@ async function openQuoteBuilder({ customer = null, quote = null, costOnly = fals
                 unit_price: i.unit_price, disc_type: i.discount ? i.discount.type : '', disc_value: i.discount ? i.discount.value : '',
                 description: i.description || '', catalog: Boolean(i.product_id) && !invoice, part: i.part || '',
                 ...(i.work_order_id ? { work_order_id: i.work_order_id } : {}),
+                // A free line's cost price (or, for whoever may not see costs, only that one is recorded: kept on save)
+                cost_price: i.cost_price != null ? i.cost_price : '', cost_price_set: Boolean(i.cost_price_set),
                 // On an invoice the line keeps what was invoiced (not today's list price)
                 // (its product kept as cost_product_id: the minimum margin still counts its cost)
                 ...(invoice ? { product_id: '', ...(i.product_id ? { cost_product_id: i.product_id } : {}), unit_price: i.gross != null && i.quantity ? Math.round((i.gross / i.quantity) * 1000) / 1000 : i.unit_price } : {})
@@ -227,7 +234,7 @@ function qbConvertToQuote() {
     $id('qbPhone').focus();
 }
 
-const qbBlankLine = (catalog) => ({ product_id: '', name: '', type: '', unit: 'piece', quantity: 1, unit_price: '', disc_type: '', disc_value: '', catalog });
+const qbBlankLine = (catalog) => ({ product_id: '', name: '', type: '', unit: 'piece', quantity: 1, unit_price: '', cost_price: '', disc_type: '', disc_value: '', catalog });
 
 /* The wilayah list (as in the customer calculators); a customer's city picks it when the name matches */
 function qbFillRegions(regionId, city) {
@@ -346,6 +353,10 @@ function renderQbCalc(l, i) {
     </div>`;
 }
 
+/* «بند حر» typed by hand (not a service, not an invoiced product reopened at its price): its cost price is required */
+const qbNeedsCost = (l) => !l.calc && !l.product_id && !l.catalog && !l.cost_product_id && !l.part;
+const qbCostMissing = (l) => qbNeedsCost(l) && !(Number(l.cost_price) > 0) && !(l.cost_price === '' && l.cost_price_set);
+
 function renderQbLines() {
     if (!qbLines.length) {
         $id('qbLines').innerHTML = '<p class="status-text">اختر القسم أولاً من الأزرار بالأسفل لإضافة بوابة أو مكينة أو قطعة.</p>';
@@ -370,6 +381,9 @@ function renderQbLines() {
             <div><label>قيمته</label><input type="number" data-k="disc_value" min="0" step="0.01" value="${esc(l.disc_value)}" ${l.disc_type ? '' : 'disabled'}></div>
             <div><label>المجموع</label><div class="qb-total" id="qbLineTotal${i}">—</div></div>
             <div><button type="button" class="btn btn-outline btn-sm" onclick="qbRemoveLine(${i})" title="حذف البند">×</button></div>
+            ${qbNeedsCost(l) ? `<div class="qb-line-cost"><label><i class="fas fa-coins"></i> سعر التكلفة للوحدة (ر.ع) — مطلوب</label>
+                <input type="number" data-k="cost_price" min="0" step="0.001" value="${esc(l.cost_price)}" class="${qbCostMissing(l) ? 'qb-required' : ''}"
+                    placeholder="${l.cost_price_set ? 'مسجل سابقاً — اتركه أو اكتب سعراً جديداً' : 'كم يكلفنا هذا البند؟ (للربح فقط — لا يظهر للعميل)'}"></div>` : ''}
             <div class="qb-desc">${service
                 ? `<textarea data-k="description" maxlength="600" rows="2" placeholder="وصف الخدمة — ما الذي سيُعمل؟ يظهر للعميل في العرض والفاتورة (مطلوب)">${esc(l.description || '')}</textarea>`
                 : `<input type="text" data-k="description" maxlength="600" placeholder="وصف البند — يظهر للعميل تحت البند في العرض والفاتورة (اختياري)" value="${esc(l.description || '')}">`}</div>
@@ -397,6 +411,7 @@ function qbOnChange(e) {
         if (p) { l.unit = p.unit; l.unit_price = p.unit_price; l.name = p.name; } else { l.unit_price = ''; l.name = ''; }
         renderQbLines();
     }
+    if (k === 'cost_price') e.target.classList.toggle('qb-required', qbCostMissing(l));
     if (k === 'disc_type' && e.type === 'change') { if (!l.disc_type) l.disc_value = ''; renderQbLines(); }
     qbSchedule();
 }
@@ -501,7 +516,8 @@ function qbPayload(all = false) {
             : l.product_id ? { product_id: Number(l.product_id), quantity: Number(l.quantity) }
                 : { name: l.name, unit: l.unit, unit_price: l.unit_price === '' ? '' : Number(l.unit_price), quantity: Number(l.quantity),
                     ...(l.type ? { type: l.type } : {}), ...(l.part ? { part: l.part } : {}), ...(l.work_order_id ? { work_order_id: l.work_order_id } : {}),
-                    ...(l.cost_product_id ? { cost_product_id: Number(l.cost_product_id) } : {}) }),
+                    ...(l.cost_product_id ? { cost_product_id: Number(l.cost_product_id) } : {}),
+                    ...(l.cost_price !== '' && l.cost_price != null ? { cost_price: Number(l.cost_price) } : {}) }),
         ...(!l.calc && String(l.description || '').trim() ? { description: String(l.description).trim() } : {}),
         ...(l.disc_type && l.disc_value !== '' ? { discount: { type: l.disc_type, value: Number(l.disc_value) } } : {})
     }));
@@ -608,7 +624,9 @@ function renderQbCost(c) {
 
 async function saveBuiltQuote() {
     if (qbLines.some((l) => l.part === 'service' && !l.calc && !l.product_id && !String(l.description || '').trim())) return alert('اكتب وصف الخدمة');
-    const body = { ...qbPayload(true), notes: $id('qbNotes').value.trim() };
+    const noCost = qbLines.filter((l) => qbUsed(l) && qbCostMissing(l));
+    if (noCost.length) { renderQbLines(); return setStatus('qbStatus', `اكتب سعر التكلفة للبند الحر: ${noCost.map((l) => l.name || 'بدون اسم').join('، ')}`, 'err'); }
+    const body = { ...qbPayload(true), notes: $id('qbNotes').value.trim(), ...(qbCopyOf ? { copy_of: qbCopyOf.id } : {}) };
     try {
         let q;
         if (qbInvoice) {

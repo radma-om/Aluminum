@@ -72,7 +72,7 @@ test('4) free lines: counted on the quote; when the manager switches them off, o
     const { db, call, login } = await start(t);
     staff.create(db, { username: 'sara', display_name: 'سارة', password: 'pass-12345', permissions: ['quotes'] });
     const sara = await login('sara');
-    const quote = { customer_name: 'عميل', customer_phone: '91234567', items: [{ name: 'بوابة خاصة', quantity: 1, unit_price: 5 }, { product_id: 7, quantity: 2 }] };
+    const quote = { customer_name: 'عميل', customer_phone: '91234567', items: [{ cost_price: 0.1, name: 'بوابة خاصة', quantity: 1, unit_price: 5 }, { product_id: 7, quantity: 2 }] };
     const ok = await call('POST', '/api/admin/quotes', quote, sara);
     assert.equal(ok.status, 201);
     assert.equal(JSON.parse(db.prepare('SELECT details_json FROM quotes WHERE id = ?').get(ok.body.id).details_json).free_lines, 1);

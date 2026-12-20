@@ -125,7 +125,8 @@ function emit(db, event, data, onlyHook = null) {
         event,
         created_at: new Date().toISOString(),
         data
-    });
+    // A free line's cost price never leaves the system (src/costs.js)
+    }, require('./costs').costReplacer(false));
     const hooks = onlyHook
         ? [onlyHook]
         : db.prepare('SELECT * FROM webhooks WHERE active = 1').all().filter((h) => subscribed(h, event));

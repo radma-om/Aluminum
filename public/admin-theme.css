@@ -472,6 +472,10 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 }
 .qb-item-note:focus { border-style: solid; outline: none; box-shadow: var(--ring); background: #fff; }
 .qb-line .qb-desc { grid-column: 1 / -1; }
+.qb-line .qb-line-cost { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.qb-line .qb-line-cost label { margin: 0; }
+.qb-line .qb-line-cost input { max-width: 200px; }
+.qb-line input.qb-required { border-color: #a93226; background: #fdf3f2; }
 .qb-line .qb-desc input { font-size: 0.82rem; border-style: dashed; }
 .item-desc { display: block; font-size: 0.8em; color: var(--ink-muted, #6b7785); font-weight: 400; line-height: 1.6; margin-top: 2px; white-space: pre-line; }
 .inv-items { margin: 0 0 10px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; }

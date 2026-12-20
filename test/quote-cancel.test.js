@@ -110,7 +110,7 @@ test('the maker is the account: a namesake cannot cancel, a renamed maker still 
     const { db, call, login } = await start(t);
     staff.create(db, { username: 'salem2', display_name: 'سالم', password: 'pass-12345', permissions: ['quotes'] });
     const salem = await login('salem');
-    const made = await call('POST', '/api/admin/quotes', { customer_phone: '91234567', customer_name: 'خالد', items: [{ name: 'تركيب', unit: 'service', quantity: 1, unit_price: 100 }] }, salem);
+    const made = await call('POST', '/api/admin/quotes', { customer_phone: '91234567', customer_name: 'خالد', items: [{ cost_price: 0.1, name: 'تركيب', unit: 'service', quantity: 1, unit_price: 100 }] }, salem);
     assert.equal(made.status, 201, JSON.stringify(made.body));
     const id = made.body.id;
     const salemId = db.prepare("SELECT id FROM staff_users WHERE username = 'salem'").get().id;

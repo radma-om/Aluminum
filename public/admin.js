@@ -675,6 +675,7 @@ async function viewQuote(id) {
         <div class="form-buttons">
             <button class="btn btn-outline" onclick="openQuotePdf(${q.id})"><i class="fas fa-file-pdf"></i> تحميل PDF</button>
             ${canEdit ? `<button class="btn btn-outline" onclick="viewQuoteEdit(${q.id})"><i class="fas fa-pen"></i> تعديل البنود</button>` : ''}
+            ${canSee('quotes') ? `<button class="btn btn-outline" onclick="viewQuoteCopy()" title="عرض جديد بنفس البنود — عدّل ما تريد ثم احفظ، والعرض الأصلي لا يتغير"><i class="fas fa-copy"></i> نسخ العرض</button>` : ''}
             ${q.invoice ? (canSee('invoices') ? `<button class="btn btn-outline" onclick="closeSheet('quoteSheet'); openInvoice(${q.invoice.id})">${esc(q.invoice.number)}</button>` : '')
                 : canSee('invoices') && q.status !== 'rejected' && !cancelled ? `<button class="btn btn-primary" onclick="closeSheet('quoteSheet'); newInvoice(${q.id})">إصدار فاتورة</button>` : ''}
             ${canCancel ? `<button class="btn btn-outline" style="color:#a93226;border-color:#a93226" onclick="cancelQuote(${q.id})"><i class="fas fa-ban"></i> إلغاء العرض</button>` : ''}
@@ -699,6 +700,8 @@ async function cancelQuote(id) {
     } catch (err) { tell(err.message); }
 }
 function viewQuoteEdit() { closeSheet('quoteSheet'); openQuoteBuilder({ quote: viewedQuote }); }
+/* «نسخ العرض»: a new quote that starts with this one's lines and customer (both can be changed) */
+function viewQuoteCopy() { closeSheet('quoteSheet'); openQuoteBuilder({ quote: viewedQuote, copy: true }); }
 
 /* The admin PDF needs the auth header, so fetch it as a blob and download it */
 async function openQuotePdf(id) {

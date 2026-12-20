@@ -6,6 +6,15 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.89.0', date: '2026-12-20',
+        ar: ['زر «نسخ العرض» في نافذة عرض السعر: يفتح عرضاً جديداً بنفس البنود والولاية والخصومات والملاحظات، وبيانات العميل قابلة للتغيير — عدّل ما تريد واحفظ، والعرض الأصلي لا يتغير',
+            '«سعر التكلفة» إلزامي لكل بند حر: لا يُحفظ العرض أو تعديل الفاتورة بدونه، ويدخل في حساب الربح و«أقل هامش ربح» و«الربحية»',
+            'سعر التكلفة لا يظهر للعميل ولا للمتجر، ويراه فقط من يرى أسعار الشراء؛ وعند تعديل العرض أو نسخه تبقى التكلفة المحفوظة للبند'],
+        en: ['A «Copy quote» button in the quote window: it opens a new quote with the same lines, wilayah, discounts and notes, and the customer can be changed — edit what you need and save; the original quote is not changed',
+            'A «cost price» is required on every free line: the quote or invoice edit is not saved without it, and it counts in the profit, the minimum margin and «Profitability»',
+            'The cost price is never shown to the customer or the store, only to whoever may see purchase prices; editing or copying a quote keeps the line\'s saved cost']
+    },
+    {
         version: '3.88.0', date: '2026-12-19',
         ar: ['قسم جديد «الربحية» (للمديرين): لكل فاتورة الإيراد قبل الضريبة بعد الإشعارات الدائنة، ناقص المواد المصروفة لأوامر عملها، ناقص العمولات المعتمدة — الربح الإجمالي والهامش، مع تصدير CSV',
             'تكلفة المواد تُحفظ مع كل صرف وإرجاع بتكلفتها يوم الصرف (الشرائح بمعادلة LME لكل متر × طول القطعة، والباقي بسعر الشراء)، فلا يغيّر تغيّرُ الأسعار لاحقاً ربح مشروع منتهٍ',

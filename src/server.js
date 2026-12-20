@@ -533,6 +533,14 @@ function createApp(db, { agentClient } = {}) {
     });
     app.use(express.json({ limit: '200kb', verify: (req, res, buf) => { req.rawBody = buf; } }));
     app.disable('x-powered-by');
+    // A free line's «سعر التكلفة» (cost_price) is sent only to whoever may see purchase prices (the admin router sets
+    // res.locals.showCost); every other JSON reply drops it, and an employee's says only that one is recorded
+    app.use((req, res, next) => {
+        const json = res.json.bind(res);
+        res.json = (body) => (res.locals.showCost || body === undefined || body === null || typeof body !== 'object'
+            ? json(body) : json(costs.hideCostPrice(body, Boolean(req.user))));
+        next();
+    });
 
     // Security headers. Only the customer pages may be embedded, and only by the allowed sites;
     // the admin panel and everything else can never be framed (clickjacking protection).
@@ -999,6 +1007,7 @@ function createApp(db, { agentClient } = {}) {
     const locationLimit = rateLimit({ windowMs: 10 * 60_000, max: 200 });
     admin.use(makeRequireAdmin(db, loginGuard));
     admin.use(audit.middleware(db, { getSettings }));
+    admin.use((req, res, next) => { res.locals.showCost = req.user.role === 'manager' || staff.can(req.user, 'purchases'); next(); });
 
     /* The general manager has no sign-in step: record when the panel is opened with ADMIN_TOKEN
        (once per address every 6 hours), so an unexpected use of it shows in the activity log */
@@ -1594,7 +1603,9 @@ function createApp(db, { agentClient } = {}) {
         return { name, phone, city: clip(b.customer_city, 80) || null };
     };
     admin.post('/quotes', (req, res) => {
-        const b = req.body || {};
+        // «نسخ العرض» (3.89.0): copy_of = the quote it was copied from (its free lines keep their cost prices)
+        const from = req.body && req.body.copy_of ? parseQuote(quoteFor(req, req.body.copy_of)) : null;
+        const b = from ? staffquotes.keepFreeCosts(req.body, from.items) : (req.body || {});
         const settings = getSettings(db);
         const customer = staffQuoteCustomer(req, b);
         if (!customer.name) throw httpError(400, 'اكتب اسم العميل');
@@ -1602,10 +1613,11 @@ function createApp(db, { agentClient } = {}) {
         staffquotes.checkLimit(req.user, settings, priced.pricing.discount_percent);
         checkMargin(req, b, priced, settings);
         staffquotes.checkFreeLines(req.user, settings, b);
+        staffquotes.checkFreeCosts(b);
         const region = b.region_id ? doors.getRegion(db, b.region_id) : null;
         const quote = saveQuote(db, {
             customer_name: customer.name, customer_phone: customer.phone, customer_city: customer.city || (region ? region.name : null), notes: b.notes, source: 'staff',
-            priced, details: staffDetails(req, priced, region), lead_key: leads.phoneKey(customer.phone),
+            priced, details: { ...staffDetails(req, priced, region), ...(from ? { copied_from: from.ref } : {}) }, lead_key: leads.phoneKey(customer.phone),
             validity_days: b.validity_days
         });
         const { access_key, ...q } = parseQuote(db.prepare('SELECT * FROM quotes WHERE id = ?').get(quote.id));
@@ -1625,10 +1637,11 @@ function createApp(db, { agentClient } = {}) {
         if (!(row.details && row.details.staff_quote)) throw httpError(400, 'هذا العرض من حاسبة العملاء أو المساعد — لا تُعدَّل بنوده (أنشئ عرضاً جديداً)');
         if (!['new', 'contacted'].includes(row.status)) throw httpError(400, 'لا تُعدَّل بنود عرض مقبول أو مرفوض أو مكتمل');
         if (invoices.activeForQuote(db, row.id)) throw httpError(400, 'لهذا العرض فاتورة — ألغها أولاً لتعديل البنود');
-        const b = req.body || {};
+        const b = staffquotes.keepFreeCosts(req.body || {}, row.items);
         const settings = getSettings(db);
         const priced = staffquotes.price(db, b, settings);
         staffquotes.checkFreeLines(req.user, settings, b);
+        staffquotes.checkFreeCosts(b);
         staffquotes.checkLimit(req.user, settings, priced.pricing.discount_percent);
         checkMargin(req, b, priced, settings);
         const region = b.region_id ? doors.getRegion(db, b.region_id) : null;
@@ -1720,9 +1733,10 @@ function createApp(db, { agentClient } = {}) {
     /* Change the lines of an issued invoice (sizes, lines added or removed) — its payments stay as they are */
     admin.put('/invoices/:id/items', (req, res) => {
         const before = invoiceFor(req, req.params.id);
-        const b = req.body || {};
+        const b = staffquotes.keepFreeCosts(req.body || {}, before.items);
         const settings = getSettings(db);
         const priced = staffquotes.price(db, b, settings);
+        staffquotes.checkFreeCosts(b);
         staffquotes.checkLimit(req.user, settings, priced.pricing.discount_percent);
         // The builder reopens an invoice's catalog lines at their invoiced price, as free lines: their cost comes
         // from the product they were invoiced as (its id sent back as cost_product_id, or the same name), never

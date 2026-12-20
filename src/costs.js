@@ -5,7 +5,8 @@
      (purchase price, or the LME formula), in the product's own unit.
    - Overhead: the cost entered for the size and for the motor.
    - Motors: the cost of the kit / part.
-   - Catalog parts: the product's cost. Free lines: no known cost.
+   - Catalog parts: the product's cost. Free lines: the «سعر التكلفة» typed
+     on the line (cost_price, per unit), required since 3.89.0.
    - Installation, delivery and colour fees have no recorded cost: the
      employee types the installation & transport cost by hand.
    Anything without a cost is listed, so the profit is never overstated
@@ -62,6 +63,10 @@ function lineCost(db, line, pricedItems, settings) {
     } else if (line.product_id) {
         const it = pricedItems[0];
         productCost(line.product_id, it.quantity, it.unit, it.name);
+    } else if (Number(line.cost_price) > 0) {
+        // A free line with its «سعر التكلفة» typed by the employee (per unit)
+        const qty = pricedItems[0] ? Number(pricedItems[0].quantity) : Number(line.quantity);
+        cost += Number(line.cost_price) * (qty || 0);
     } else {
         missing.push(String(line.name || 'بند حر'));
     }
@@ -154,6 +159,8 @@ function recordCost(db, record, settings) {
             r = lineCost(db, { calc: groups[i.group].calc, params: groups[i.group].params || {} }, [], settings);
         } else if (i.product_id) {
             r = lineCost(db, { product_id: i.product_id }, [i], settings);
+        } else if (Number(i.cost_price) > 0) {
+            r = { cost: round2(Number(i.cost_price) * (Number(i.quantity) || 0)), missing: [] };
         } else {
             r = { cost: 0, missing: [String(i.name || 'بند حر')] };
         }
@@ -177,4 +184,15 @@ function marginCheck(cost, subtotal, vatPercent, settings) {
     return { min, margin, min_subtotal: roundMoney(minSubtotal), min_total: roundMoney(minSubtotal + roundMoney(minSubtotal * vat / 100)) };
 }
 
-module.exports = { quoteCost, lineCost, recordCost, marginCheck };
+/* A free line's cost price is for whoever may see purchase prices only: the JSON sent to anyone else (and every
+   webhook) drops it. With `mark`, the line says only that a cost is recorded (the builder then keeps it on save). */
+const costReplacer = (mark) => function (key, value) {
+    if (value && typeof value === 'object' && !Array.isArray(value) && Object.prototype.hasOwnProperty.call(value, 'cost_price')) {
+        const { cost_price, ...rest } = value;
+        return mark ? { ...rest, cost_price_set: Number(cost_price) > 0 } : rest;
+    }
+    return value;
+};
+const hideCostPrice = (value, mark = false) => (value === undefined ? value : JSON.parse(JSON.stringify(value, costReplacer(mark))));
+
+module.exports = { quoteCost, lineCost, recordCost, marginCheck, costReplacer, hideCostPrice };

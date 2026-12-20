@@ -51,7 +51,7 @@ test('edit the sizes and lines of an invoice paid in part', async (t) => {
 
     // New size + a free line added, by the employee
     const r = await call('PUT', `/api/admin/invoices/${inv.id}/items`, { region_id: region, reason: 'تغيير المقاس بعد المعاينة',
-        items: [gate(400, 300), { name: 'ريموت إضافي', unit: 'piece', unit_price: 10, quantity: 2 }] }, tok);
+        items: [gate(400, 300), { cost_price: 0.1, name: 'ريموت إضافي', unit: 'piece', unit_price: 10, quantity: 2 }] }, tok);
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const e = r.body;
     assert.equal(e.number, inv.number, 'the same number');
@@ -80,12 +80,12 @@ test('edit the sizes and lines of an invoice paid in part', async (t) => {
     assert.ok(sent.some((m) => m.title === '✏️ تعديل في أمر عمل — راجع التفاصيل'));
 
     // Below what was paid: refused, nothing changes
-    const low = await call('PUT', `/api/admin/invoices/${inv.id}/items`, { reason: 'تجربة', items: [{ name: 'بند صغير', unit: 'piece', unit_price: 20, quantity: 1 }] });
+    const low = await call('PUT', `/api/admin/invoices/${inv.id}/items`, { reason: 'تجربة', items: [{ cost_price: 0.1, name: 'بند صغير', unit: 'piece', unit_price: 20, quantity: 1 }] });
     assert.equal(low.status, 400);
     assert.match(low.body.error, /المدفوع على الفاتورة/);
     assert.equal((await call('GET', `/api/admin/invoices/${inv.id}`)).body.total, e.total);
     // Down to just above what was paid: allowed, the balance follows
-    const exact = await call('PUT', `/api/admin/invoices/${inv.id}/items`, { reason: 'اتفاق نهائي', items: [{ name: 'بوابة', unit: 'piece', unit_price: 100, quantity: 1 }] });
+    const exact = await call('PUT', `/api/admin/invoices/${inv.id}/items`, { reason: 'اتفاق نهائي', items: [{ cost_price: 0.1, name: 'بوابة', unit: 'piece', unit_price: 100, quantity: 1 }] });
     assert.equal(exact.status, 200, JSON.stringify(exact.body));
     assert.equal(exact.body.balance, Math.round((exact.body.total - 100) * 100) / 100);
     assert.equal(exact.body.revisions.length, 2);
@@ -94,5 +94,5 @@ test('edit the sizes and lines of an invoice paid in part', async (t) => {
     // A cancelled invoice is not edited
     await call('DELETE', `/api/admin/invoices/${inv.id}/payments/${exact.body.payments[0].id}`);
     await call('POST', `/api/admin/invoices/${inv.id}/cancel`, { reason: 'إلغاء' });
-    assert.equal((await call('PUT', `/api/admin/invoices/${inv.id}/items`, { reason: 'x', items: [{ name: 'بوابة', unit: 'piece', unit_price: 100, quantity: 1 }] })).status, 400);
+    assert.equal((await call('PUT', `/api/admin/invoices/${inv.id}/items`, { reason: 'x', items: [{ cost_price: 0.1, name: 'بوابة', unit: 'piece', unit_price: 100, quantity: 1 }] })).status, 400);
 });

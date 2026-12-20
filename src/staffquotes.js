@@ -183,8 +183,14 @@ function price(db, input, settings) {
             const unitPrice = round2(num(line.unit_price));
             if (!Number.isFinite(unitPrice) || unitPrice < 0) throw err(400, `سعر الوحدة غير صالح (${where})`);
             const part = typeof line.part === 'string' && /^[a-z_]{2,20}$/.test(line.part) ? line.part : null;
+            // «سعر التكلفة» of a free line (per unit, typed by the employee): kept on the line for the profit and the
+            // minimum margin; never sent to customers or webhooks (costs.hideCostPrice). Required on save: checkFreeCosts
+            const hasCost = line.cost_price !== undefined && line.cost_price !== null && line.cost_price !== '';
+            const costPrice = hasCost ? Math.round(num(line.cost_price) * 1000) / 1000 : null;
+            if (hasCost && (!Number.isFinite(costPrice) || costPrice < 0 || costPrice > 1e7)) throw err(400, `سعر التكلفة غير صالح (${where})`);
             item = { name, type: clip(line.type, 120) || null, unit: UNITS.includes(line.unit) ? line.unit : 'piece', unit_price: unitPrice,
                 ...(part ? { part } : {}),
+                ...(hasCost ? { cost_price: costPrice } : {}),
                 // A service (خدمة) is a «service» line, and keeps the work order it was added on (the technician's commission)
                 ...(part === 'service' ? { category: 'service', ...(Number(line.work_order_id) > 0 ? { work_order_id: Number(line.work_order_id) } : {}) } : {}) };
         }
@@ -243,6 +249,30 @@ function checkServices(input) {
     if (lines.some((l) => !String(l.description || '').trim())) throw err(400, 'اكتب وصف الخدمة');
 }
 
+/* «بند حر» typed by hand (no product, no calculator, no part such as a service, installation or delivery, and not
+   an invoiced product reopened with its cost_product_id): its cost price per unit is required, above zero */
+const needsCost = (l) => l && !l.calc && !l.product_id && !l.cost_product_id && !l.part;
+function checkFreeCosts(input) {
+    const lines = Array.isArray(input && input.items) ? input.items : [];
+    lines.forEach((l, i) => {
+        if (!needsCost(l)) return;
+        const c = num(l.cost_price);
+        if (!Number.isFinite(c) || c <= 0) throw err(400, `اكتب سعر التكلفة للبند الحر «${clip(l.name, 60) || `البند ${i + 1}`}» — مطلوب لحساب الربح`);
+    });
+}
+
+/* A free line sent without its cost price (an employee who may not see costs gets them hidden) keeps the cost it
+   had on the quote / invoice it comes from: the same name, a free line with a cost */
+function keepFreeCosts(input, fromItems) {
+    const known = new Map();
+    for (const i of Array.isArray(fromItems) ? fromItems : []) {
+        if (i && !i.product_id && Number(i.cost_price) > 0 && !known.has(String(i.name))) known.set(String(i.name), Number(i.cost_price));
+    }
+    if (!known.size || !Array.isArray(input && input.items)) return input;
+    return { ...input, items: input.items.map((l) => (needsCost(l) && (l.cost_price === undefined || l.cost_price === null || l.cost_price === '') && known.has(String(l.name || '').trim())
+        ? { ...l, cost_price: known.get(String(l.name || '').trim()) } : l)) };
+}
+
 /* Free lines are the manager's to allow: when switched off, only managers add them to a quote
    (an invoice being edited keeps its own lines at the invoiced price) */
 function checkFreeLines(user, settings, input) {
@@ -277,4 +307,4 @@ function checkLimit(user, settings, percent) {
     return limit;
 }
 
-module.exports = { price, discountOf, limitFor, checkLimit, checkFreeLines, freeLines, limitBase, UNITS, CALCS };
+module.exports = { price, discountOf, limitFor, checkLimit, checkFreeLines, checkFreeCosts, keepFreeCosts, freeLines, limitBase, UNITS, CALCS };

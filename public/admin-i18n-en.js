@@ -2,6 +2,12 @@
    Used by admin-i18n.js only when the user chose English. To add a text, add
    its exact Arabic (spaces collapsed) and the English. */
 window.I18N_EN = {
+    // 3.89.0 — copy a quote; the cost price of a free line
+    "نسخ العرض": "Copy quote",
+    "عرض جديد بنفس البنود — عدّل ما تريد ثم احفظ، والعرض الأصلي لا يتغير": "A new quote with the same lines — edit what you need and save; the original quote is not changed",
+    "سعر التكلفة للوحدة (ر.ع) — مطلوب": "Unit cost price (OMR) — required",
+    "مسجل سابقاً — اتركه أو اكتب سعراً جديداً": "Already recorded — leave it or type a new price",
+    "كم يكلفنا هذا البند؟ (للربح فقط — لا يظهر للعميل)": "What does this line cost us? (for the profit only — never shown to the customer)",
     // 3.85.0 — suppliers and purchasing
     "الموردون والمشتريات": "Suppliers and purchasing",
     "مورد جديد": "New supplier",
@@ -3039,6 +3045,9 @@ window.I18N_EN_PATTERNS = [
     [/^تاريخ الفاتورة غير صالح \(لا يسبق تاريخ الإصدار (\S+)\)$/, 'Invalid invoice date (not before the issue date $1)'],
     [/^تاريخ الفاتورة \(YYYY-MM-DD\) — يوم اكتمال العمل، لا يسبق تاريخ الإصدار (\S+)\. اتركه فارغاً لإلغائه:$/, 'Invoice date (YYYY-MM-DD) — the day the work was completed, not before the issue date $1. Leave empty to clear it:'],
     [/^بند حر × (\d+)$/, 'Free line × $1'],
+    [/^عرض سعر جديد — نسخة من (\S+)$/, 'New quote — copy of $1'],
+    [/^اكتب سعر التكلفة للبند الحر: (.*)$/, 'Type the cost price of the free line: $1'],
+    [/^اكتب سعر التكلفة للبند الحر «(.*)» — مطلوب لحساب الربح$/, 'Type the cost price of the free line «$1» — required for the profit'],
     [/^تم التسجيل ✓ — سعر الشراء الحالي لم يتغير: توجد فاتورة أحدث بتاريخ (\S+)$/, 'Recorded ✓ — the current purchase price is unchanged: there is a newer invoice dated $1'],
     [/^⚠️ في هذا العرض (\d+) بند حر بسعر كتبه الموظف يدوياً — راجع سعره، فحد الخصم لا يراه\.$/, '⚠️ This quote has $1 free line(s) priced by hand by the employee — check the price; the discount limit cannot see it.'],
     [/^تم الإرسال ✓ — وصل إشعاراً على (\d+) جهاز$/, 'Sent ✓ — delivered as a notification to $1 device(s)'],

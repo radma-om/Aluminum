@@ -37,7 +37,7 @@ test('a gate + extra lines + deposit + payment: 2 pages, nothing scattered, with
     t.after(() => { RtlWriter.prototype.line = original; });
     for (const extra of [0, 2, 4, 6, 8]) {
         const q = await call('POST', '/api/admin/quotes', { customer_name: 'علي', customer_phone: '91234567', region_id: region.id,
-            items: [{ calc: 'rolling_shutter', params }, ...Array.from({ length: extra }, (_, i) => ({ name: `قطعة ${i + 1}`, unit: 'piece', quantity: 1, unit_price: 5 }))],
+            items: [{ calc: 'rolling_shutter', params }, ...Array.from({ length: extra }, (_, i) => ({ cost_price: 0.1, name: `قطعة ${i + 1}`, unit: 'piece', quantity: 1, unit_price: 5 }))],
             discount: { type: 'amount', value: 10 } });
         assert.ok(q.id, JSON.stringify(q));
         const inv = await call('POST', `/api/admin/quotes/${q.id}/invoice`, { deposit_required: { type: 'percent', value: 50 }, deposit: { amount: 50, method: 'cash' } });
