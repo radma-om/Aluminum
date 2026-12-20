@@ -745,6 +745,9 @@
             <div class="nav-group">المنتجات والأسعار</div>
             <button class="tab-btn" data-tab="products" onclick="switchTab('products')" title="المنتجات والأسعار"><i class="fas fa-boxes-stacked"></i><span class="t-label">المنتجات والأسعار</span></button>
             <button class="tab-btn" data-tab="purchases" onclick="switchTab('purchases')" title="أسعار الشراء"><i class="fas fa-cart-shopping"></i><span class="t-label">أسعار الشراء</span></button>
+            <button class="tab-btn" data-tab="suppliers" onclick="switchTab('suppliers')" title="الموردون والمشتريات" hidden><i class="fas fa-truck-field"></i><span class="t-label">الموردون والمشتريات</span></button>
+            <button class="tab-btn" data-tab="inventory" onclick="switchTab('inventory')" title="المخزون" hidden><i class="fas fa-boxes-stacked"></i><span class="t-label">المخزون</span></button>
+            <button class="tab-btn" data-tab="profit" onclick="switchTab('profit')" title="الربحية" hidden><i class="fas fa-chart-pie"></i><span class="t-label">الربحية</span></button>
             <button class="tab-btn" data-tab="doors" onclick="switchTab('doors')" title="بوابات الشتر"><i class="fas fa-warehouse"></i><span class="t-label">بوابات الشتر</span></button>
             <button class="tab-btn" data-tab="overhead" onclick="switchTab('overhead')" title="بوابات الأوفرهيد"><i class="fas fa-door-closed"></i><span class="t-label">بوابات الأوفرهيد</span></button>
             <button class="tab-btn" data-tab="motors" onclick="switchTab('motors')" title="مكائن البوابات"><i class="fas fa-gears"></i><span class="t-label">مكائن البوابات</span></button>
@@ -1491,6 +1494,145 @@
         </div>
 
         <!-- ==================== TAB 4: Purchases ==================== -->
+        <!-- 3.88.0: project profitability and the ERP summary (public/admin-profit.js), managers only -->
+        <div id="tab-profit" class="tab-content">
+            <div class="card">
+                <div class="list-bar">
+                    <div class="card-title"><span class="icon"><i class="fas fa-chart-pie"></i></span> الربحية</div>
+                    <button class="btn btn-outline btn-sm" onclick="pfCsv()"><i class="fas fa-file-csv"></i> تصدير CSV</button>
+                </div>
+                <p class="status-text" style="margin:0 0 10px">لكل فاتورة: الإيراد قبل الضريبة بعد الإشعارات الدائنة، ناقص المواد المصروفة لأوامر عملها بتكلفتها يوم الصرف (أو التكلفة التقديرية قبل الصرف)، ناقص العمولات المعتمدة. العمالة والمصاريف العامة غير محمّلة بعد، فهذا ربح إجمالي.</p>
+                <div class="list-filters">
+                    <label class="status-text" style="display:flex; gap:6px; align-items:center">من <input type="date" id="pfFrom" onchange="pfLoad()" aria-label="من تاريخ"></label>
+                    <label class="status-text" style="display:flex; gap:6px; align-items:center">إلى <input type="date" id="pfTo" onchange="pfLoad()" aria-label="إلى تاريخ"></label>
+                    <input type="search" id="pfQ" placeholder="بحث: رقم الفاتورة أو العميل" aria-label="بحث في الربحية" oninput="pfSoon()">
+                </div>
+                <div class="pf-cards" id="pfCards"></div>
+                <div class="list-totals" id="pfTotals"></div>
+                <div class="table-wrapper"><table class="stack-table">
+                    <thead><tr><th>الفاتورة</th><th>العميل</th><th class="money">الإيراد</th><th class="money">المواد</th><th class="money">العمولات</th><th class="money">الربح</th><th>الهامش</th><th></th></tr></thead>
+                    <tbody id="pfBody"></tbody>
+                </table></div>
+                <span id="pfStatus" class="status-text"></span>
+            </div>
+        </div>
+
+        <!-- 3.86.0: inventory and warehouses (public/admin-inventory.js) -->
+        <div id="tab-inventory" class="tab-content">
+            <div class="card">
+                <div class="list-bar">
+                    <div class="card-title"><span class="icon"><i class="fas fa-boxes-stacked"></i></span> المخزون</div>
+                    <button class="btn btn-outline btn-sm inv-full" onclick="stkTransferForm()"><i class="fas fa-right-left"></i> تحويل</button>
+                </div>
+                <p class="status-text" style="margin:0 0 10px">الشرائح بالقطعة حسب الطول (مثل 377 قطعة × 4.20 م)، والإكسسوارات مثل Starter وEnd Slot بالعدد. يدخل المخزون باستلام المشتريات أو الجرد، ويُصرف يدوياً من داخل أمر العمل؛ القطعة المتبقية من القص تُرجع بطولها.</p>
+                <div class="chips" id="stkViews" style="margin-bottom:10px">
+                    <button class="chip on" data-view="balances" onclick="stkView('balances')">الأرصدة</button>
+                    <button class="chip" data-view="docs" onclick="stkView('docs')">المستندات</button>
+                    <button class="chip" data-view="stocktakes" onclick="stkView('stocktakes')">الجرد</button>
+                    <button class="chip" data-view="items" onclick="stkView('items')">الأصناف</button>
+                    <button class="chip" data-view="returns" onclick="stkView('returns')">مرتجعات العملاء</button>
+                </div>
+                <div id="stk_balances">
+                    <div class="list-filters">
+                        <input type="search" id="stkQ" placeholder="بحث: اسم الصنف" aria-label="بحث في المخزون" oninput="stkSearchSoon()">
+                        <select id="stkWh" aria-label="المستودع" onchange="stkBalances()"><option value="">كل المستودعات</option></select>
+                        <label class="status-text" style="display:flex; gap:6px; align-items:center"><input type="checkbox" id="stkLow" onchange="stkBalances()"> تحت حد الطلب</label>
+                    </div>
+                    <div id="stkLowBox"></div>
+                    <div class="list-totals" id="stkTotals"></div>
+                    <div class="table-wrapper"><table class="stack-table">
+                        <thead><tr><th>الصنف</th><th>المكان</th><th>الطول</th><th>الرصيد</th><th>محجوز</th><th>المتاح</th><th>متر طولي</th><th></th></tr></thead>
+                        <tbody id="stkBody"></tbody>
+                    </table></div>
+                </div>
+                <div id="stk_docs" hidden>
+                    <div class="list-filters">
+                        <select id="stkDocKind" aria-label="نوع المستند" onchange="stkDocs()"><option value="">كل المستندات</option><option value="receipt">إذن إضافة</option><option value="issue">إذن صرف</option><option value="job_return">إرجاع من أمر عمل</option><option value="transfer">تحويل</option><option value="adjustment">تسوية جرد</option><option value="customer_return">مرتجع عميل</option></select>
+                    </div>
+                    <div class="table-wrapper"><table class="stack-table">
+                        <thead><tr><th>الرقم</th><th>النوع</th><th>المكان</th><th>التاريخ</th><th>بواسطة</th><th></th></tr></thead>
+                        <tbody id="stkDocsBody"></tbody>
+                    </table></div>
+                </div>
+                <div id="stk_stocktakes" hidden>
+                    <div class="form-buttons" style="justify-content:flex-start"><button class="btn btn-primary btn-sm" onclick="stkNewStocktake()"><i class="fas fa-plus"></i> جرد جديد</button></div>
+                    <div class="table-wrapper"><table class="stack-table">
+                        <thead><tr><th>الرقم</th><th>المكان</th><th>الحالة</th><th>التاريخ</th><th></th></tr></thead>
+                        <tbody id="stkStBody"></tbody>
+                    </table></div>
+                </div>
+                <div id="stk_items" hidden>
+                    <div id="stkMatSettings" class="stk-mat"></div>
+                    <p class="status-text">فعّل الأصناف التي تُتابع في المخزون. الشريحة «بالطول»: رصيدها قطع لكل طول. أضف Starter وEnd Slot من «المنتجات والأسعار» أولاً ثم فعّلهما هنا.</p>
+                    <div class="table-wrapper"><table class="stack-table">
+                        <thead id="stkItemsHead"></thead>
+                        <tbody id="stkItemsBody"></tbody>
+                    </table></div>
+                </div>
+                <div id="stk_returns" hidden>
+                    <div class="table-wrapper"><table class="stack-table">
+                        <thead><tr><th>الإشعار</th><th>البند</th><th>الكمية</th><th></th></tr></thead>
+                        <tbody id="stkRetBody"></tbody>
+                    </table></div>
+                </div>
+                <span id="stkStatus" class="status-text"></span>
+            </div>
+        </div>
+
+        <!-- 3.85.0: suppliers, purchase orders, supplier bills and payments (public/admin-purchasing.js) -->
+        <div id="tab-suppliers" class="tab-content">
+            <div class="card">
+                <div class="list-bar">
+                    <div class="card-title"><span class="icon"><i class="fas fa-truck-field"></i></span> الموردون والمشتريات</div>
+                    <button class="btn btn-primary btn-sm" id="purNewBtn" onclick="purNew()"><i class="fas fa-plus"></i> <span id="purNewLabel">مورد جديد</span></button>
+                </div>
+                <p class="status-text" style="margin:0 0 10px">أمر شراء ← استلام (جزئي أو كامل) ← فاتورة المورد ← الدفع. ترحيل فاتورة المورد يسجّل تكلفة كل صنف في «أسعار الشراء» مرة واحدة (مع الشحن والمصروفات الموزعة، بلا الضريبة)، ولا يغيّر تسعير الشرائح بـ LME.</p>
+                <div class="chips" id="purViews" style="margin-bottom:10px">
+                    <button class="chip on" data-view="suppliers" onclick="purView('suppliers')">الموردون</button>
+                    <button class="chip" data-view="bills" onclick="purView('bills')">فواتير الموردين</button>
+                    <button class="chip" data-view="orders" onclick="purView('orders')">أوامر الشراء</button>
+                </div>
+                <div id="purLegacy"></div>
+                <div id="purSuppliersView">
+                    <div class="list-filters">
+                        <input type="search" id="supSearch" placeholder="بحث: الاسم، الكود، الهاتف، البريد" aria-label="بحث في الموردين" oninput="supList.search()">
+                        <select id="supActive" aria-label="الحالة" onchange="supList.refilter()"><option value="">الكل</option><option value="1">فعّال</option><option value="0">موقوف</option></select>
+                    </div>
+                    <div class="chips list-chips" id="supListChips"></div>
+                    <div class="list-totals" id="supTotals"></div>
+                    <div class="table-wrapper"><table class="stack-table" data-list="supList">
+                        <thead><tr><th data-sort="code">الكود</th><th data-sort="name">المورد</th><th>الاتصال</th><th>العملة</th><th class="money" data-sort="due">المستحق</th><th data-sort="last_supply">آخر توريد</th><th></th></tr></thead>
+                        <tbody id="supBody"></tbody>
+                    </table></div>
+                    <div class="list-pager" id="supListPager"></div>
+                    <span id="supListStatus" class="status-text"></span>
+                </div>
+                <div id="purBillsView" hidden>
+                    <div class="list-filters">
+                        <input type="search" id="pbSearch" placeholder="بحث: رقم الفاتورة، رقم المورد، اسم المورد" aria-label="بحث في فواتير الموردين" oninput="pbList.search()">
+                        <select id="pbStatus" aria-label="الحالة" onchange="pbList.refilter()"><option value="">كل الحالات</option><option value="draft">مسودة</option><option value="posted">مرحّلة</option><option value="cancelled">ملغاة</option></select>
+                        <label class="status-text" style="display:flex; gap:6px; align-items:center"><input type="checkbox" id="pbOpen" onchange="pbList.refilter()"> غير مسددة</label>
+                        <label class="status-text" style="display:flex; gap:6px; align-items:center"><input type="checkbox" id="pbOverdue" onchange="pbList.refilter()"> متأخرة</label>
+                    </div>
+                    <div class="chips list-chips" id="pbListChips"></div>
+                    <div class="list-totals" id="pbTotals"></div>
+                    <div class="table-wrapper"><table class="stack-table" data-list="pbList">
+                        <thead><tr><th data-sort="number">الرقم</th><th data-sort="supplier">المورد</th><th data-sort="bill_date">التاريخ</th><th data-sort="due_date">الاستحقاق</th><th class="money" data-sort="total">الإجمالي (ر.ع)</th><th class="money" data-sort="open">المفتوح</th><th>الحالة</th><th></th></tr></thead>
+                        <tbody id="pbBody"></tbody>
+                    </table></div>
+                    <div class="list-pager" id="pbListPager"></div>
+                    <span id="pbListStatus" class="status-text"></span>
+                </div>
+                <div id="purOrdersView" hidden>
+                    <div class="table-wrapper"><table class="stack-table">
+                        <thead><tr><th>الرقم</th><th>المورد</th><th>التاريخ</th><th class="money">الإجمالي</th><th>الحالة</th><th></th></tr></thead>
+                        <tbody id="poBody"></tbody>
+                    </table></div>
+                </div>
+                <span id="purStatus" class="status-text"></span>
+            </div>
+        </div>
+
         <div id="tab-purchases" class="tab-content">
             <div class="card">
                 <div class="card-title">
@@ -2101,23 +2243,32 @@
         <!-- ==================== TAB: Invoices & payments ==================== -->
         <div id="tab-invoices" class="tab-content">
             <div class="card">
-                <div class="card-title"><span class="icon"><i class="fas fa-receipt"></i></span> الفواتير والمدفوعات</div>
-                <p class="status-text" style="margin:0 0 10px">تُصدَر الفاتورة من «طلبات العروض» (زر «إصدار فاتورة»)، وتُسجَّل عليها الدفعات: العربون والأقساط. الرقم تسلسلي لكل سنة ولا يتكرر، والفاتورة الملغاة تبقى برقمها.</p>
+                <div class="list-bar">
+                    <div class="card-title"><span class="icon"><i class="fas fa-receipt"></i></span> الفواتير والمدفوعات <span class="list-total" id="invListCount" aria-live="polite"></span></div>
+                    <button class="btn btn-outline btn-sm" onclick="invAging()"><i class="fas fa-hourglass-half"></i> أعمار الديون</button>
+                </div>
+                <p class="status-text" style="margin:0 0 10px">تُصدَر الفاتورة من «طلبات العروض» (زر «إصدار فاتورة»)، وتُسجَّل عليها الدفعات: العربون والأقساط. الرقم تسلسلي لكل سنة ولا يتكرر، والفاتورة الملغاة تبقى برقمها. المرتجع أو الخصم اللاحق بإشعار دائن من الفاتورة نفسها.</p>
                 <div class="money-grid" id="invSummary"></div>
-                <div class="filter-row">
-                    <input type="search" id="invSearch" placeholder="بحث: رقم الفاتورة، العميل، الهاتف" style="flex:1; min-width:180px; padding:8px 12px; border:2px solid var(--border); border-radius:8px; font-family:inherit" oninput="debouncedInvoices()">
-                    <select id="invState" onchange="loadInvoices()">
+                <div id="invAgingBox"></div>
+                <div class="list-filters">
+                    <input type="search" id="invSearch" placeholder="بحث: رقم الفاتورة، العميل، الهاتف" aria-label="بحث في الفواتير" oninput="invList.search()">
+                    <select id="invState" aria-label="حالة الدفع" onchange="invList.refilter()">
                         <option value="">كل الفواتير</option>
                         <option value="unpaid">غير مدفوعة</option>
                         <option value="partial">مدفوعة جزئياً</option>
                         <option value="paid">مدفوعة</option>
                         <option value="cancelled">ملغاة</option>
                     </select>
+                    <label class="status-text" style="display:flex; gap:6px; align-items:center"><input type="checkbox" id="invOverdue" onchange="invList.refilter()"> متأخرة السداد فقط</label>
                 </div>
-                <div class="table-wrapper"><table class="stack-table">
-                    <thead><tr><th>الرقم</th><th>تاريخ الإصدار</th><th>تاريخ الفاتورة</th><th>العميل</th><th>الإجمالي</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th><th></th></tr></thead>
+                <div class="chips list-chips" id="invListChips"></div>
+                <div class="list-totals" id="invTotals"></div>
+                <div class="table-wrapper"><table class="stack-table" data-list="invList">
+                    <thead><tr><th data-sort="number">الرقم</th><th data-sort="issue_date">تاريخ الإصدار</th><th>تاريخ الفاتورة</th><th data-sort="customer">العميل</th><th class="money" data-sort="total">الإجمالي</th><th class="money">المدفوع</th><th class="money" data-sort="balance">المتبقي</th><th>الحالة</th><th></th></tr></thead>
                     <tbody id="invBody"></tbody>
                 </table></div>
+                <div class="list-pager" id="invListPager"></div>
+                <span id="invListStatus" class="status-text"></span>
                 <span id="invStatus" class="status-text"></span>
             </div>
         </div>
@@ -2771,6 +2922,39 @@ X-Aluminum-Signature: sha256=HMAC_SHA256(secret, body)
     </div>
 
     <!-- Add / edit a customer -->
+    <!-- 3.86.0: one window for the inventory (issue, return, transfer, stocktake) -->
+    <div id="stkSheet" class="sheet" hidden>
+        <div class="sheet-card" style="max-width:900px">
+            <button type="button" class="sheet-close" onclick="closeSheet('stkSheet')" aria-label="إغلاق">×</button>
+            <div id="stkDetail"></div>
+            <span id="stkSheetStatus" class="status-text"></span>
+        </div>
+    </div>
+    <!-- 3.85.0: one window for suppliers, orders, bills and payments -->
+    <div id="purSheet" class="sheet" hidden>
+        <div class="sheet-card" style="max-width:980px">
+            <button type="button" class="sheet-close" onclick="closeSheet('purSheet')" aria-label="إغلاق">×</button>
+            <div id="purDetail"></div>
+            <span id="purSheetStatus" class="status-text"></span>
+        </div>
+    </div>
+
+    <!-- 3.84.0: the customer's statement -->
+    <div id="stmtSheet" class="sheet" hidden>
+        <div class="sheet-card" style="max-width:900px">
+            <button type="button" class="sheet-close" onclick="closeSheet('stmtSheet')" aria-label="إغلاق">×</button>
+            <h3><i class="fas fa-file-invoice"></i> كشف حساب عميل</h3>
+            <div class="list-filters">
+                <label class="status-text">من <input type="date" id="stmtFrom"></label>
+                <label class="status-text">إلى <input type="date" id="stmtTo"></label>
+                <button type="button" class="btn btn-outline btn-sm" onclick="loadStatement()">عرض</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="statementFile('pdf')"><i class="fas fa-file-pdf"></i> PDF</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="statementFile('csv')"><i class="fas fa-file-csv"></i> CSV</button>
+            </div>
+            <div id="stmtBody"></div>
+        </div>
+    </div>
+
     <!-- 3.83.0: customer import (Daftra ZIP / CSV) — preview, review, apply, rollback -->
     <div id="impSheet" class="sheet" hidden>
         <div class="sheet-card" style="max-width:1100px">
@@ -3498,12 +3682,15 @@ X-Aluminum-Signature: sha256=HMAC_SHA256(secret, body)
     <script src="admin-crm.js"></script>
     <script src="admin-users.js"></script>
     <script src="admin-security.js"></script>
+    <script src="admin-list.js"></script>
     <script src="admin-invoices.js"></script>
+    <script src="admin-purchasing.js"></script>
+    <script src="admin-inventory.js"></script>
+    <script src="admin-profit.js"></script>
     <script src="admin-workorders.js"></script>
     <script src="admin-team.js"></script>
     <script src="admin-bonuses.js"></script>
     <script src="admin-pwa.js"></script>
-    <script src="admin-list.js"></script>
     <script src="admin-import.js"></script>
     <script src="admin-customers.js"></script>
     <script src="admin-quotebuilder.js"></script>

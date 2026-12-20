@@ -33,6 +33,30 @@ const TABLES = [
     ['quotes', 'عروض الأسعار'],
     ['invoices', 'الفواتير'],
     ['payments', 'الدفعات'],
+    // 3.84.0: credit notes (returns) and cash refunds on invoices
+    ['credit_notes', 'الإشعارات الدائنة'],
+    ['invoice_refunds', 'استردادات العملاء'],
+    // 3.85.0: suppliers and purchasing
+    ['suppliers', 'الموردون'],
+    ['purchase_orders', 'أوامر الشراء'],
+    ['purchase_order_lines', 'بنود أوامر الشراء'],
+    ['goods_receipts', 'استلامات المشتريات'],
+    ['goods_receipt_lines', 'بنود الاستلامات'],
+    ['supplier_bills', 'فواتير الموردين'],
+    ['supplier_bill_lines', 'بنود فواتير الموردين'],
+    ['supplier_payments', 'مدفوعات الموردين'],
+    ['supplier_payment_allocations', 'توزيع مدفوعات الموردين'],
+    // Inventory (3.86.0)
+    ['warehouses', 'المستودعات'],
+    ['stock_items', 'أصناف المخزون'],
+    ['stock_docs', 'مستندات المخزون'],
+    ['stock_moves', 'حركات المخزون'],
+    ['stock_reservations', 'حجوزات المخزون'],
+    ['stocktakes', 'الجرد'],
+    ['stocktake_lines', 'بنود الجرد'],
+    // Materials lists (3.87.0)
+    ['materials_settings', 'إعدادات قائمة المواد'],
+    ['work_order_materials', 'قوائم مواد أوامر العمل'],
     ['invoice_revisions', 'تعديلات الفواتير'],
     ['work_orders', 'أوامر العمل'],
     ['work_order_events', 'سجل أوامر العمل'],
@@ -126,6 +150,8 @@ const TABLES = [
 const HR_PHASE6 = ['hr_leave_allocations', 'hr_leave_requests', 'hr_attendance', 'hr_attendance_changes', 'hr_overtime', 'hr_final_settlements'];
 const HR_PHASE5 = ['hr_salary_structures', 'hr_salary_structure_lines', 'hr_payroll_runs', 'hr_payroll_employees', 'hr_payroll_lines', 'hr_payroll_payments'];
 const HR_PHASE4 = ['hr_incentive_policies', 'hr_incentive_versions', 'hr_incentive_txns'];
+const PURCHASING = ['suppliers', 'purchase_orders', 'purchase_order_lines', 'goods_receipts', 'goods_receipt_lines', 'supplier_bills', 'supplier_bill_lines', 'supplier_payments', 'supplier_payment_allocations'];
+const INVENTORY = ['warehouses', 'stock_items', 'stock_docs', 'stock_moves', 'stock_reservations', 'stocktakes', 'stocktake_lines'];
 const HR_BANK_BATCHES = ['hr_payroll_export_batches', 'hr_payroll_export_items', 'hr_payroll_instruction_changes'];
 const HR_PHASE3 = ['hr_violations', 'hr_violation_employees', 'hr_violation_steps', 'hr_violation_settlements'];
 // HR money and assets point at the employees: restored with them, or cleared when an older file brings employees without them
@@ -133,10 +159,10 @@ const HR_PHASE2 = ['hr_expenses', 'hr_advances', 'hr_advance_installments', 'hr_
 /* Sheets added after the first backups: an older file without them keeps the current data */
 const OPTIONAL = new Set(['invoice_revisions', 'overhead_sizes', 'overhead_motors', 'overhead_types', 'bonus_months', 'knowledge_items', 'motor_sections', 'motor_items', 'motor_extra_fees',
     'staff_users', 'leads', 'lead_assignments', 'lead_messages', 'lead_notes', 'invoices', 'payments', 'work_orders', 'work_order_events', 'customers', 'service_requests',
-    'wallet_requests', 'wallet_entries', 'customer_external_refs', 'customer_contacts', 'import_batches', 'import_rows', 'hr_document_types', 'hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents', ...HR_PHASE2, 'hr_violation_types', 'hr_deduction_rules', ...HR_PHASE3, ...HR_PHASE4, 'hr_salary_components', 'hr_payroll_rules', ...HR_PHASE5, ...HR_BANK_BATCHES, 'hr_incentive_settings', 'hr_incentive_conflicts', 'hr_time_settings', 'hr_holidays', 'hr_leave_types', 'hr_overtime_rules', 'hr_eos_rules', ...HR_PHASE6, 'hr_kpis', 'hr_kpi_results']);
+    'wallet_requests', 'wallet_entries', 'credit_notes', 'invoice_refunds', ...PURCHASING, ...INVENTORY, 'materials_settings', 'work_order_materials', 'customer_external_refs', 'customer_contacts', 'import_batches', 'import_rows', 'hr_document_types', 'hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents', ...HR_PHASE2, 'hr_violation_types', 'hr_deduction_rules', ...HR_PHASE3, ...HR_PHASE4, 'hr_salary_components', 'hr_payroll_rules', ...HR_PHASE5, ...HR_BANK_BATCHES, 'hr_incentive_settings', 'hr_incentive_conflicts', 'hr_time_settings', 'hr_holidays', 'hr_leave_types', 'hr_overtime_rules', 'hr_eos_rules', ...HR_PHASE6, 'hr_kpis', 'hr_kpi_results']);
 /* Restored together or not at all (a customer without its messages, or messages of another
    backup's customers, would be inconsistent) */
-const GROUPS = [['leads', 'lead_messages', 'lead_notes'], ['import_batches', 'import_rows'], ['invoices', 'payments'], ['work_orders', 'work_order_events'], ['wallet_requests', 'wallet_entries'], ['hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents'], HR_PHASE2, HR_PHASE3, HR_PHASE4, HR_PHASE5, HR_BANK_BATCHES, HR_PHASE6, ['hr_kpis', 'hr_kpi_results']];
+const GROUPS = [['leads', 'lead_messages', 'lead_notes'], PURCHASING, INVENTORY, ['import_batches', 'import_rows'], ['invoices', 'payments'], ['work_orders', 'work_order_events'], ['wallet_requests', 'wallet_entries'], ['hr_employees', 'hr_employee_history', 'hr_contracts', 'hr_documents'], HR_PHASE2, HR_PHASE3, HR_PHASE4, HR_PHASE5, HR_BANK_BATCHES, HR_PHASE6, ['hr_kpis', 'hr_kpi_results']];
 const INFO_SHEET = 'معلومات';
 /* Receipt photos (wallet_receipts) are images: each one is written as Base64 text in pieces of
    at most 30,000 characters (an Excel cell holds 32,767), one piece per row, joined on restore. */
@@ -163,6 +189,9 @@ async function exportWorkbook(db, { receipts = true, passwords = true } = {}) {
     require('./hr-violations').ensureTables(db);
     require('./hr-reports').ensureTables(db);
     require('./customer-import').ensureTables(db);
+    require('./purchasing').ensureTables(db);
+    require('./inventory').ensureTables(db);
+    require('./materials').ensureTables(db);
     const wb = new (xl().Workbook)();
     wb.creator = 'Radma pricing';
     wb.created = new Date();
@@ -263,6 +292,9 @@ async function restoreWorkbook(db, buffer) {
     require('./hr-violations').ensureTables(db);
     require('./hr-reports').ensureTables(db);
     require('./customer-import').ensureTables(db);
+    require('./purchasing').ensureTables(db);
+    require('./inventory').ensureTables(db);
+    require('./materials').ensureTables(db);
     const data = await readWorkbook(buffer);
     if (!data.settings.rows.length) throw err400('ورقة الإعدادات فارغة — الملف غير صالح للاستعادة');
     for (const group of GROUPS) {
@@ -296,6 +328,14 @@ async function restoreWorkbook(db, buffer) {
             // file contains leads but no assignment sheet, remove the current history too;
             // otherwise it would refer to the newly restored (different) lead IDs.
             if (data.leads && !data.lead_assignments) db.prepare('DELETE FROM lead_assignments').run();
+            // An older file with invoices but no credit notes: the current notes and refunds would point at other invoices
+            if (data.invoices && !data.credit_notes) for (const t of ['invoice_refunds', 'credit_notes']) db.prepare(`DELETE FROM ${t}`).run();
+            // An older file without the inventory: the current moves would point at its products and work orders (the places stay)
+            if (data.products && !data.stock_moves) for (const t of [...INVENTORY].reverse()) if (t !== 'warehouses') db.prepare(`DELETE FROM ${t}`).run();
+            // Its work orders without their materials lists: the current lists would belong to other orders
+            if (data.work_orders && !data.work_order_materials) db.prepare('DELETE FROM work_order_materials').run();
+            // Its products without the materials rule: the items «with every gate» name products by id — another product now (Codex #293)
+            if (data.products && !data.materials_settings) db.prepare("DELETE FROM materials_settings WHERE key = 'per_gate'").run();
             // A 3.75.0 file: its employees, without the money and assets that pointed at the current ones
             if (data.hr_employees && !data.hr_expenses) for (const t of [...HR_PHASE2].reverse()) db.prepare(`DELETE FROM ${t}`).run();
             if (data.hr_employees && !data.hr_violations) for (const t of [...HR_PHASE3].reverse()) db.prepare(`DELETE FROM ${t}`).run();

@@ -58,6 +58,11 @@ const changelog = require('./changelog');
 const autoreply = require('./autoreply');
 const customers = require('./customers');
 const customerImport = require('./customer-import');
+const sales = require('./sales');
+const purchasing = require('./purchasing');
+const inventory = require('./inventory');
+const materials = require('./materials');
+const profitability = require('./profitability');
 const wallets = require('./wallets');
 const staffquotes = require('./staffquotes');
 const promotions = require('./promotions');
@@ -506,6 +511,9 @@ function createApp(db, { agentClient } = {}) {
     hrTime.ensureTables(db);
     hrReports.ensureTables(db);
     customerImport.ensureTables(db);
+    purchasing.ensureTables(db);
+    inventory.ensureTables(db);
+    materials.ensureTables(db);
     orderNotify.ensureTables(db);
     quotePage.ensureColumns(db);
     phoneVerify.ensureTable(db);
@@ -1305,7 +1313,8 @@ function createApp(db, { agentClient } = {}) {
                 rate, extra, unitCostOmr, purchasedAt, b.notes || null);
 
         // The product's price follows the newest purchase: an older invoice entered late is recorded, not applied
-        const newer = db.prepare('SELECT MAX(purchased_at) AS d FROM purchases WHERE product_id = ? AND id != ? AND purchased_at > ?')
+        // A cost line of a cancelled supplier bill (voided) is history, never the newest cost (Codex #289)
+        const newer = db.prepare('SELECT MAX(purchased_at) AS d FROM purchases WHERE product_id = ? AND id != ? AND purchased_at > ? AND IFNULL(voided, 0) = 0')
             .get(product.id, info.lastInsertRowid, purchasedAt).d;
         if (b.update_product !== false && product.pricing_mode === 'manual' && unitCostOmr !== product.purchase_price && !newer) {
             db.prepare(`UPDATE products SET purchase_price = ?, updated_at = datetime('now') WHERE id = ?`).run(unitCostOmr, product.id);
@@ -1317,6 +1326,100 @@ function createApp(db, { agentClient } = {}) {
         webhooks.emit(db, 'purchase.created', { purchase, product: updated });
         res.status(201).json({ purchase, product: updated, ...(newer ? { price_kept: true, newer_purchase_on: newer } : {}) });
     });
+
+    /* ---- 3.85.0 — suppliers, purchase orders, receipts, supplier bills and payments (src/purchasing.js).
+       The «purchases» section; approving an order, posting a bill, paying, cancelling: managers. ---- */
+    const buyer = (req) => ({ id: req.user.id ?? null, name: staffName(req), manager: req.user.role === 'manager' });
+    const buyAudit = (req, action, details) => audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action, method: req.method, path: req.path, details });
+    admin.get('/suppliers', (req, res) => res.json({ ...purchasing.suppliers(db, { q: String(req.query.q || ''), active: String(req.query.active || ''), page: req.query.page, size: req.query.size, sort: String(req.query.sort || ''), dir: String(req.query.dir || '') }),
+        methods: purchasing.METHODS, allocation: purchasing.ALLOCATION }));
+    admin.post('/suppliers', (req, res) => res.status(201).json(purchasing.createSupplier(db, req.body || {}, buyer(req))));
+    admin.get('/suppliers/legacy-names', (req, res) => res.json({ names: purchasing.legacyNames(db) }));
+    admin.post('/suppliers/legacy-names/link', (req, res) => {
+        if (req.user.role !== 'manager') throw httpError(403, 'للمديرين');
+        const r = purchasing.linkLegacyNames(db, buyer(req));
+        buyAudit(req, 'ربط أسماء الموردين السابقة', r);
+        res.json(r);
+    });
+    admin.get('/suppliers/:id(\\d+)', (req, res) => res.json({ supplier: purchasing.supplier(db, req.params.id), orders: purchasing.orders(db, { supplier_id: req.params.id }).slice(0, 20),
+        bills: purchasing.bills(db, { supplier_id: req.params.id, size: 50 }).bills }));
+    admin.patch('/suppliers/:id(\\d+)', (req, res) => res.json(purchasing.updateSupplier(db, req.params.id, req.body || {})));
+    admin.get('/suppliers/:id(\\d+)/statement', (req, res) => res.json(purchasing.statement(db, req.params.id, { from: String(req.query.from || ''), to: String(req.query.to || '') })));
+    admin.get('/purchase-orders', (req, res) => res.json({ orders: purchasing.orders(db, { supplier_id: req.query.supplier_id, status: String(req.query.status || '') }), states: purchasing.PO_STATES }));
+    admin.post('/purchase-orders', (req, res) => res.status(201).json(purchasing.createOrder(db, req.body || {}, buyer(req))));
+    admin.get('/purchase-orders/:id(\\d+)', (req, res) => res.json(purchasing.order(db, req.params.id)));
+    admin.post('/purchase-orders/:id(\\d+)/approve', (req, res) => { const o = purchasing.approveOrder(db, req.params.id, buyer(req)); buyAudit(req, 'اعتماد أمر شراء', { order: o.number }); res.json(o); });
+    admin.post('/purchase-orders/:id(\\d+)/cancel', (req, res) => res.json(purchasing.cancelOrder(db, req.params.id, (req.body || {}).reason, buyer(req))));
+    admin.post('/goods-receipts', (req, res) => { const r = purchasing.receive(db, req.body || {}, buyer(req)); res.status(r.replayed ? 200 : 201).json(r); });
+    admin.post('/goods-receipts/:id(\\d+)/cancel', (req, res) => res.json(purchasing.cancelReceipt(db, req.params.id, (req.body || {}).reason, buyer(req))));
+    admin.get('/supplier-bills', (req, res) => res.json({ ...purchasing.bills(db, { q: String(req.query.q || ''), status: String(req.query.status || ''), supplier_id: req.query.supplier_id, open: req.query.open === '1',
+        overdue: req.query.overdue === '1', page: req.query.page, size: req.query.size, sort: String(req.query.sort || ''), dir: String(req.query.dir || '') }), states: purchasing.BILL_STATES, allocation: purchasing.ALLOCATION, methods: purchasing.METHODS }));
+    admin.post('/supplier-bills', (req, res) => { const b = purchasing.createBill(db, req.body || {}, buyer(req)); res.status(b.replayed ? 200 : 201).json(b); });
+    admin.get('/supplier-bills/:id(\\d+)', (req, res) => res.json(purchasing.bill(db, req.params.id)));
+    admin.post('/supplier-bills/:id(\\d+)/post', (req, res) => {
+        const b = purchasing.postBill(db, req.params.id, req.body || {}, buyer(req));
+        if (!b.replayed) {
+            buyAudit(req, 'ترحيل فاتورة مورد', { bill: b.number, total: b.total, exception: b.exception_reason || null });
+            // Each cost line: the same event as a purchase-price line entered by hand
+            for (const c of b.costs) webhooks.emit(db, 'purchase.created', { purchase: db.prepare('SELECT * FROM purchases WHERE id = ?').get(c.purchase_id), product: withPrices(getProduct(c.product_id), getSettings(db)) });
+        }
+        res.json(b);
+    });
+    admin.post('/supplier-bills/:id(\\d+)/cancel', (req, res) => { const b = purchasing.cancelBill(db, req.params.id, (req.body || {}).reason, buyer(req)); buyAudit(req, 'إلغاء فاتورة مورد', { bill: b.number }); res.json(b); });
+    admin.post('/supplier-payments', (req, res) => {
+        const p = purchasing.pay(db, req.body || {}, buyer(req));
+        if (!p.replayed) buyAudit(req, 'دفعة لمورد', { payment: p.number, amount: p.amount });
+        res.status(p.replayed ? 200 : 201).json(p);
+    });
+    admin.post('/supplier-payments/:id(\\d+)/reverse', (req, res) => { const p = purchasing.reversePayment(db, req.params.id, (req.body || {}).reason, buyer(req)); buyAudit(req, 'عكس دفعة مورد', { payment: p.number }); res.json(p); });
+
+    /* ---- 3.86.0 — inventory and warehouses (src/inventory.js). The «inventory» section; the balances also
+       for the work orders (the sales officer issues from them); setting items up, reversing, stocktakes: managers ---- */
+    const stockActor = (req) => ({ id: req.user.id ?? null, name: staffName(req), manager: req.user.role === 'manager' });
+    const stockAudit = (req, action, details) => audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action, method: req.method, path: req.path, details });
+    /* ---- 3.88.0 — project profitability and the ERP summary (src/profitability.js), managers only ---- */
+    admin.get('/profitability', (req, res) => {
+        const q = { from: String(req.query.from || ''), to: String(req.query.to || ''), q: String(req.query.q || '').trim() };
+        const r = profitability.report(db, q);
+        if (req.query.format === 'csv') {
+            const cols = [['number', 'الفاتورة'], ['issue_date', 'التاريخ'], ['customer_name', 'العميل'], ['revenue', 'الإيراد قبل الضريبة'], ['materials', 'المواد'],
+                ['basis_label', 'أساس المواد'], ['commissions', 'العمولات'], ['profit', 'الربح الإجمالي'], ['margin', 'الهامش %'], ['missing_text', 'تكلفة غير معروفة']];
+            res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', 'attachment; filename="profitability.csv"');
+            return res.send(require('./csv').toCsv(cols, r.rows.map((x) => ({ ...x, margin: x.margin ?? '', missing_text: x.missing.join('، ') }))));
+        }
+        res.json({ ...r, summary: profitability.summary(db, q) });
+    });
+    admin.get('/profitability/:id(\\d+)', (req, res) => res.json(profitability.project(db, req.params.id)));
+
+    admin.get('/stock/materials-settings', (req, res) => res.json(materials.settings(db)));
+    admin.put('/stock/materials-settings', (req, res) => { const st = materials.saveSettings(db, req.body || {}, stockActor(req)); stockAudit(req, 'إعدادات قائمة المواد', st); res.json(st); });
+    admin.get('/stock/options', (req, res) => { officeOnly(req); res.json(inventory.options(db)); });
+    admin.get('/stock/balances', (req, res) => {
+        officeOnly(req);
+        res.json({ ...inventory.balances(db, { warehouse_id: req.query.warehouse_id, q: String(req.query.q || ''), low: req.query.low === '1', product_id: req.query.product_id }), warehouses: inventory.warehouses(db) });
+    });
+    admin.get('/stock/items', (req, res) => res.json({
+        items: db.prepare("SELECT id FROM products ORDER BY CASE category WHEN 'slat' THEN 0 WHEN 'accessory' THEN 1 ELSE 2 END, name, type").all().map((p) => inventory.item(db, p.id)),
+        warehouses: inventory.warehouses(db), defaults: inventory.DEFAULT_LENGTHS
+    }));
+    admin.put('/stock/items/:id(\\d+)', (req, res) => { const it = inventory.saveItem(db, req.params.id, req.body || {}, stockActor(req)); stockAudit(req, 'إعداد صنف مخزون', { product_id: it.product.id, tracked: it.tracked, by_length: it.by_length }); res.json(it); });
+    admin.get('/stock/items/:id(\\d+)/moves', (req, res) => res.json({ item: inventory.item(db, req.params.id), moves: inventory.itemMoves(db, req.params.id, { warehouse_id: req.query.warehouse_id }) }));
+    admin.get('/stock/docs', (req, res) => res.json({ docs: inventory.docs(db, { kind: String(req.query.kind || ''), warehouse_id: req.query.warehouse_id }), kinds: inventory.DOCS }));
+    admin.get('/stock/docs/:id(\\d+)', (req, res) => res.json(inventory.getDoc(db, req.params.id)));
+    admin.post('/stock/docs/:id(\\d+)/reverse', (req, res) => { const d = inventory.reverse(db, req.params.id, (req.body || {}).reason, stockActor(req)); stockAudit(req, 'عكس مستند مخزون', { doc: d.number }); res.json(d); });
+    admin.post('/stock/issue', (req, res) => { const d = inventory.issue(db, req.body || {}, stockActor(req)); res.status(d.replayed ? 200 : 201).json(d); });
+    admin.post('/stock/transfer', (req, res) => { const d = inventory.transfer(db, req.body || {}, stockActor(req)); res.status(d.replayed ? 200 : 201).json(d); });
+    admin.get('/stock/reservations', (req, res) => res.json({ reservations: inventory.reservations(db, { status: String(req.query.status ?? 'open') }) }));
+    admin.post('/stock/reservations', (req, res) => res.status(201).json(inventory.reserve(db, req.body || {}, stockActor(req))));
+    admin.post('/stock/reservations/:id(\\d+)/cancel', (req, res) => res.json(inventory.cancelReservation(db, req.params.id)));
+    admin.get('/stock/stocktakes', (req, res) => res.json({ stocktakes: inventory.stocktakes(db) }));
+    admin.post('/stock/stocktakes', (req, res) => res.status(201).json(inventory.openStocktake(db, req.body || {}, stockActor(req))));
+    admin.get('/stock/stocktakes/:id(\\d+)', (req, res) => res.json(inventory.stocktake(db, req.params.id)));
+    admin.post('/stock/stocktakes/:id(\\d+)/count', (req, res) => res.json(inventory.count(db, req.params.id, req.body || {}, stockActor(req))));
+    admin.post('/stock/stocktakes/:id(\\d+)/approve', (req, res) => { const s = inventory.approveStocktake(db, req.params.id, stockActor(req)); stockAudit(req, 'اعتماد جرد', { stocktake: s.number, differences: s.differences }); res.json(s); });
+    admin.post('/stock/stocktakes/:id(\\d+)/cancel', (req, res) => res.json(inventory.cancelStocktake(db, req.params.id, stockActor(req))));
+    admin.get('/stock/returns', (req, res) => res.json({ returns: inventory.pendingReturns(db) }));
+    admin.post('/stock/returns', (req, res) => { const d = inventory.receiveReturn(db, req.body || {}, stockActor(req)); stockAudit(req, 'فحص مرتجع عميل', { doc: d && d.number }); res.status(201).json(d); });
 
     admin.delete('/purchases/:id', (req, res) => {
         db.prepare('DELETE FROM purchases WHERE id = ?').run(Number(req.params.id));
@@ -1575,6 +1678,20 @@ function createApp(db, { agentClient } = {}) {
         if (inv.payments.length) webhooks.emit(db, 'payment.created', { invoice: inv.number, payment: inv.payments[0] });
         res.status(201).json(invoicePublic(inv));
     });
+    /* 3.84.0 — ageing of receivables (all customers this account may see) */
+    admin.get('/invoices/aging', (req, res) => res.json(sales.aging(db, { visible: (inv) => staff.seesQuote(db, req.user, inv) })));
+    admin.get('/invoices', (req, res, next) => {
+        if (!req.query.page) return next();
+        // The list template: server pages, sort, filters and the totals of everything filtered
+        const r = sales.listPage(db, {
+            q: String(req.query.q || '').trim(), state: String(req.query.state || ''), from: String(req.query.from || ''), to: String(req.query.to || ''),
+            overdue: req.query.overdue === '1', page: req.query.page, size: req.query.size, sort: String(req.query.sort || ''), dir: String(req.query.dir || ''),
+            mineOf: req.user.leads_scope === 'mine' ? req.user.display_name : null
+        });
+        res.json({ ...r, invoices: r.invoices.filter((inv) => staff.seesQuote(db, req.user, inv)).map(invoicePublic),
+            summary: invoices.summary(db, { mineOf: req.user.leads_scope === 'mine' ? req.user.display_name : null }),
+            methods: invoices.METHODS, states: invoices.PAY_STATES, deposit_types: invoices.DEPOSIT_TYPES, credit_kinds: sales.KINDS });
+    });
     admin.get('/invoices', (req, res) => res.json({
         invoices: invoices.list(db, { q: String(req.query.q || '').trim(), state: String(req.query.state || ''), from: String(req.query.from || ''), to: String(req.query.to || '') })
             .filter((inv) => staff.seesQuote(db, req.user, inv)).map(invoicePublic),
@@ -1634,12 +1751,35 @@ function createApp(db, { agentClient } = {}) {
     admin.post('/invoices/:id/payments', (req, res) => {
         invoiceFor(req, req.params.id);
         const inv = invoices.addPayment(db, req.params.id, req.body || {}, staffName(req));
+        // A resend of the same payment (same key): nothing new, no second event
+        if (inv.replayed) return res.json(invoicePublic(inv));
         webhooks.emit(db, 'payment.created', { invoice: inv.number, payment: inv.payments.at(-1), paid: inv.paid, balance: inv.balance });
         res.status(201).json(invoicePublic(inv));
     });
     admin.delete('/invoices/:id/payments/:pid', (req, res) => {
         invoiceFor(req, req.params.id);
         res.json(invoicePublic(invoices.deletePayment(db, req.params.id, req.params.pid)));
+    });
+    /* 3.84.0 — credit notes (returns / price corrections) and cash refunds: managers, with a key per request */
+    admin.post('/invoices/:id/credit-notes', (req, res) => {
+        invoiceFor(req, req.params.id);
+        const out = sales.createCreditNote(db, req.params.id, req.body || {}, staffName(req));
+        if (!out.replayed) audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: 'إشعار دائن', method: 'POST', path: req.path, details: { invoice: out.number, note: out.credit_note.number, total: out.credit_note.total, kind: out.credit_note.kind } });
+        res.status(out.replayed ? 200 : 201).json(invoicePublic(out));
+    });
+    admin.post('/credit-notes/:id(\\d+)/cancel', (req, res) => {
+        const note = db.prepare('SELECT * FROM credit_notes WHERE id = ?').get(Number(req.params.id));
+        if (!note) throw httpError(404, 'الإشعار غير موجود');
+        invoiceFor(req, note.invoice_id);
+        const out = sales.cancelCreditNote(db, note.id, (req.body || {}).reason, staffName(req));
+        audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: 'إلغاء إشعار دائن', method: 'POST', path: req.path, details: { note: note.number } });
+        res.json(invoicePublic(out));
+    });
+    admin.post('/invoices/:id/refunds', (req, res) => {
+        invoiceFor(req, req.params.id);
+        const out = sales.refund(db, req.params.id, req.body || {}, staffName(req));
+        if (!out.replayed) audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: 'استرداد نقدي لعميل', method: 'POST', path: req.path, details: { invoice: out.number, amount: Number((req.body || {}).amount) } });
+        res.status(out.replayed ? 200 : 201).json(invoicePublic(out));
     });
     admin.post('/invoices/:id/cancel', (req, res) => {
         invoiceFor(req, req.params.id);
@@ -1728,6 +1868,23 @@ function createApp(db, { agentClient } = {}) {
             throw httpError(404, 'العميل غير موجود');
         }
         res.json(customers.update(db, req.params.id, b));
+    });
+    /* 3.84.0 — the customer's statement (كشف حساب): JSON for the screen, PDF and CSV to share */
+    const statementOf = (req) => sales.statement(db, customerFor(req, req.params.id), { from: String(req.query.from || ''), to: String(req.query.to || '') });
+    admin.get('/customers/:id(\\d+)/statement', (req, res) => res.json(statementOf(req)));
+    admin.get('/customers/:id(\\d+)/statement.pdf', (req, res) => {
+        const st = statementOf(req);
+        audit.record(db, { user_id: req.user.id ?? null, actor: staffName(req), ip: req.ip, action: 'كشف حساب عميل (PDF)', method: 'GET', path: req.path, details: { customer: st.customer.number, from: st.from, to: st.to } });
+        res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="statement-${st.customer.number}.pdf"`, 'Cache-Control': 'no-store' });
+        sales.statementPdf(st, getSettings(db), res);
+    });
+    admin.get('/customers/:id(\\d+)/statement.csv', (req, res) => {
+        const st = statementOf(req);
+        const rows = [{ date: st.from || '', ref: '', description: 'الرصيد الافتتاحي', debit: '', credit: '', balance: st.opening.toFixed(3) },
+            ...st.entries.map((e) => ({ ...e, debit: e.debit ? e.debit.toFixed(3) : '', credit: e.credit ? e.credit.toFixed(3) : '', balance: e.balance.toFixed(3) })),
+            { date: st.to, ref: '', description: 'الرصيد الختامي', debit: '', credit: '', balance: st.closing.toFixed(3) }];
+        res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="statement-${st.customer.number}.csv"`, 'Cache-Control': 'no-store' })
+            .send(require('./csv').toCsv([['date', 'التاريخ'], ['ref', 'المرجع'], ['description', 'البيان'], ['debit', 'مدين'], ['credit', 'دائن'], ['balance', 'الرصيد']], rows));
     });
     admin.post('/customers/:id/merge', (req, res) => {
         customerFor(req, req.params.id);
@@ -2117,6 +2274,41 @@ function createApp(db, { agentClient } = {}) {
         try { from = fieldtrack.coords(req.body || {}); } catch { from = null; }
         res.json({ trip: await fieldtrack.startTrip(db, req.user, { ...place, label: `${order.number} — ${order.customer_name || ''}`, order_id: order.id }, from) });
     }));
+    /* The work order's materials (3.86.0): the sales officer issues the pieces by hand (item, length, count) and takes
+       back what was not used or an offcut; the technician sees what was issued (no costs) */
+    admin.get('/work-orders/:id(\\d+)/stock', (req, res) => { const o = orderFor(req, req.params.id); res.json(inventory.forWorkOrder(db, o.id)); });
+    const stockNote = (req, o, d, verb) => {
+        if (d.replayed) return;
+        const list = d.moves.map((m) => `${Math.abs(m.qty)}${m.length_cm ? ` × ${(m.length_cm / 100).toFixed(2)} م` : ''} ${m.name}${m.type ? ` ${m.type}` : ''}`).join('، ');
+        db.prepare('INSERT INTO work_order_events (order_id, author, text) VALUES (?, ?, ?)').run(o.id, staffName(req), `${verb} (${d.number} — ${d.warehouse}): ${list}`);
+    };
+    /* The materials list (3.87.0): suggested from the gate in its invoice / quote, frozen once, compared with what
+       was issued and brought back. It only fills the issue form — the sales officer still confirms by hand. */
+    admin.get('/work-orders/:id(\\d+)/materials', (req, res) => { const o = orderFor(req, req.params.id); res.json(materials.compare(db, o)); });
+    admin.post('/work-orders/:id(\\d+)/materials/freeze', (req, res) => {
+        officeOnly(req);
+        const o = orderFor(req, req.params.id);
+        const p = materials.freeze(db, o, req.body || {}, stockActor(req));
+        db.prepare('INSERT INTO work_order_events (order_id, author, text) VALUES (?, ?, ?)').run(o.id, staffName(req), `ثُبّتت قائمة المواد (${p.source || ''}): ${p.lines.length} بنود`);
+        res.json(materials.compare(db, o));
+    });
+    admin.post('/work-orders/:id(\\d+)/stock', (req, res) => {
+        officeOnly(req);
+        const o = orderFor(req, req.params.id);
+        if (o.status === 'cancelled') throw httpError(400, 'أمر العمل ملغى');
+        const d = inventory.issue(db, { ...(req.body || {}), work_order_id: o.id }, stockActor(req));
+        stockNote(req, o, d, 'صُرف من المخزون');
+        // The first issue freezes the suggested list (3.87.0): a later change to the invoice does not move the plan
+        if (!d.replayed && !materials.plan(db, o).frozen) { try { materials.freeze(db, o, {}, stockActor(req)); } catch { /* nothing to suggest: no list */ } }
+        res.status(d.replayed ? 200 : 201).json(d);
+    });
+    admin.post('/work-orders/:id(\\d+)/stock/return', (req, res) => {
+        officeOnly(req);
+        const o = orderFor(req, req.params.id);
+        const d = inventory.jobReturn(db, { ...(req.body || {}), work_order_id: o.id }, stockActor(req));
+        stockNote(req, o, d, 'أُرجع إلى المخزون');
+        res.status(d.replayed ? 200 : 201).json(d);
+    });
     admin.post('/work-orders/:id/notes', (req, res) => {
         orderFor(req, req.params.id);
         res.status(201).json(workorders.addNote(db, req.params.id, (req.body || {}).text, req.user));

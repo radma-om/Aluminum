@@ -24,6 +24,7 @@ const SECTIONS = {
     weight: 'حاسبة الوزن',
     products: 'المنتجات والأسعار',
     purchases: 'أسعار الشراء',
+    inventory: 'المخزون والمستودعات',
     doors: 'بوابات الشتر',
     overhead: 'بوابات الأوفرهيد',
     motors: 'مكائن البوابات',
@@ -349,8 +350,17 @@ function sectionsFor(method, path) {
         [/^\/quotes\/accepted$/, ['quotes', 'invoices']],
         // Deleting a payment or cancelling an invoice: managers only
         [/^\/invoices\/\d+\/(payments\/\d+|cancel)$/, method === 'GET' ? ['invoices'] : 'manager'],
+        // Credit notes (returns) and cash refunds: managers (3.84.0)
+        [/^\/invoices\/\d+\/(credit-notes|refunds)$/, method === 'GET' ? ['invoices'] : 'manager'],
+        [/^\/credit-notes(\/|$)/, 'manager'],
         [/^\/invoices(\/|$)/, ['invoices']],
+        // A work order's materials (3.86.0): the sales officer issues and takes back by hand; the technician sees them (orderFor)
         [/^\/work-orders(\/|$)/, ['work_orders']],
+        // The balances: whoever follows the inventory or the work orders (the sales officer issues from them)
+        [/^\/stock\/(options|balances)$/, method === 'GET' ? ['inventory', 'work_orders', 'purchases'] : ['inventory']],
+        [/^\/stock(\/|$)/, ['inventory']],
+        // Project profitability and the ERP summary (3.88.0): costs, margins and commissions — managers only
+        [/^\/profitability(\/|$)/, 'manager'],
         [/^\/service-requests(\/|$)/, ['work_orders']],
         // Importing customers (Daftra): managers only — it touches many records at once
         [/^\/customers\/import(\/|$)/, 'manager'],
@@ -360,6 +370,8 @@ function sectionsFor(method, path) {
         [/^\/products$/, method === 'GET' ? ['products', 'purchases'] : ['products']],
         [/^\/(products|price-list\.txt)(\/|$)/, ['products']],
         [/^\/purchases(\/|$)/, ['purchases']],
+        // Suppliers, orders, receipts, supplier bills and payments (3.85.0): the same section; posting and paying are for managers in src/purchasing.js
+        [/^\/(suppliers|purchase-orders|goods-receipts|supplier-bills|supplier-payments)(\/|$)/, ['purchases']],
         [/^\/regions\/\d+$/, method === 'PUT' ? 'regions' : ['doors']],
         [/^\/(configurator|shutter-types|accessory-groups|regions|governorates)(\/|$)/, ['doors']],
         [/^\/overhead(\/|$)/, ['overhead']],

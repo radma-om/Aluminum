@@ -97,9 +97,13 @@ function renderWorkOrders() {
             ${o.invoice_number ? `<div class="wo-line"><i class="fas fa-receipt"></i> الفاتورة ${esc(o.invoice_number)}</div>` : ''}
             <div class="wo-actions">
                 ${techActions}${officeActions}${!isTech() && o.status === 'done' ? `<button class="btn btn-outline btn-sm" onclick="woService(${o.id})">إضافة خدمة</button>` : ''}
+                ${!isTech() && o.status !== 'cancelled' ? `<button class="btn btn-outline btn-sm" onclick="woStockForm(${o.id}, '${esc(o.number)}')"><i class="fas fa-dolly"></i> صرف من المخزون</button>
+                    <button class="btn btn-outline btn-sm" onclick="woStockForm(${o.id}, '${esc(o.number)}', 'return')">إرجاع</button>` : ''}
+                <button class="btn btn-outline btn-sm" onclick="woMaterials(${o.id}, this)"><i class="fas fa-boxes-stacked"></i> المواد</button>
                 <button class="btn btn-outline btn-sm" onclick="woNote(${o.id})">ملاحظة</button>
                 <button class="btn btn-outline btn-sm" onclick="woHistory(${o.id}, this)">السجل</button>
             </div>
+            <div class="wo-events" id="woStock${o.id}" hidden></div>
             <div class="wo-events" id="woEvents${o.id}" hidden></div>
         </div>`;
     }).join('') || `<div class="empty-chart" style="padding:30px 10px">${isTech() ? 'لا توجد أعمال مسندة إليك الآن 👍' : 'لا توجد أوامر عمل بهذا التصنيف'}</div>`;
