@@ -393,3 +393,8 @@ td.money, th.money { text-align: end; font-variant-numeric: tabular-nums; white-
 }
 #purDetail .form-grid > .form-group { min-width: 0; }
 #purDetail select, #purDetail input { max-width: 100%; min-width: 0; box-sizing: border-box; }
+
+/* 3.89.0: a free line has its cost price (required) */
+.qb-line.qb-free { grid-template-columns: 2fr 0.7fr 0.8fr 0.9fr 0.9fr 0.8fr 0.8fr 0.9fr auto; }
+.req { color: #a93226; }
+@media (max-width: 700px) { .qb-line.qb-free { grid-template-columns: 1fr 1fr; } }

@@ -527,7 +527,8 @@ async function loadAcceptedQuotes() {
         <td data-label="الفاتورة">${q.invoice
             ? `<button class="btn btn-outline btn-sm" onclick="openInvoice(${Number(q.invoice.id)})">${esc(q.invoice.number)}</button><br><small>أصدرها ${esc(q.invoice.by || '—')}</small>`
             : q.status !== 'accepted' ? `<small>${esc(STATUS_NAMES[q.status] || q.status)}</small>`
-                : canSee('invoices') ? `<button class="btn btn-primary btn-sm" onclick="newInvoice(${Number(q.id)})">إصدار فاتورة</button>` : '<small>بانتظار الفاتورة</small>'}</td></tr>`).join('');
+                : canSee('invoices') ? `<button class="btn btn-primary btn-sm" onclick="newInvoice(${Number(q.id)})">إصدار فاتورة</button>` : '<small>بانتظار الفاتورة</small>'}
+            ${q.can_cancel ? `<button class="btn btn-outline btn-sm" style="color:#a93226;border-color:#a93226;margin-top:4px" onclick="cancelQuote(${Number(q.id)}, { fromList: true })"><i class="fas fa-ban"></i> إلغاء</button>` : ''}</td></tr>`).join('');
 }
 
 async function loadQuotes() {
@@ -675,6 +676,7 @@ async function viewQuote(id) {
         <div class="form-buttons">
             <button class="btn btn-outline" onclick="openQuotePdf(${q.id})"><i class="fas fa-file-pdf"></i> تحميل PDF</button>
             ${canEdit ? `<button class="btn btn-outline" onclick="viewQuoteEdit(${q.id})"><i class="fas fa-pen"></i> تعديل البنود</button>` : ''}
+            ${canSee('quotes') ? `<button class="btn btn-outline" onclick="viewQuoteCopy()" title="عرض جديد بنفس البنود — عدّل ما تريد ثم احفظ"><i class="fas fa-copy"></i> نسخ العرض</button>` : ''}
             ${q.invoice ? (canSee('invoices') ? `<button class="btn btn-outline" onclick="closeSheet('quoteSheet'); openInvoice(${q.invoice.id})">${esc(q.invoice.number)}</button>` : '')
                 : canSee('invoices') && q.status !== 'rejected' && !cancelled ? `<button class="btn btn-primary" onclick="closeSheet('quoteSheet'); newInvoice(${q.id})">إصدار فاتورة</button>` : ''}
             ${canCancel ? `<button class="btn btn-outline" style="color:#a93226;border-color:#a93226" onclick="cancelQuote(${q.id})"><i class="fas fa-ban"></i> إلغاء العرض</button>` : ''}
@@ -687,18 +689,22 @@ async function viewQuote(id) {
 let viewedQuote = null;
 
 /* Cancel the quote (its maker or a manager): a reason is required; it stays in the list as «ملغى» */
-async function cancelQuote(id) {
+async function cancelQuote(id, { fromList = false } = {}) {
     const reason = await askText('سبب إلغاء العرض (يُحفظ مع العرض):', '', { placeholder: 'مثال: العميل طلب مقاساً آخر / عرض مكرر' });
     if (reason === null) return;
     if (reason.trim().length < 3) return tell('اكتب سبب الإلغاء');
     try {
         await api('POST', `/api/admin/quotes/${id}/cancel`, { reason: reason.trim() });
         await tell('أُلغي العرض ✓ — يبقى في القائمة بحالة «ملغى»، ولا يُحسب في الإحصاءات، وصفحته للعميل تقول إنه لم يعد متاحاً.');
+        // From «وافق العميل»: the list is refreshed (a cancelled quote leaves it)
+        if (fromList) { loadAcceptedQuotes(); if (document.querySelector('#tab-quotes.active')) loadQuotes().catch(() => {}); return; }
         viewQuote(id);
         if (document.querySelector('#tab-quotes.active')) loadQuotes().catch(() => {});
     } catch (err) { tell(err.message); }
 }
 function viewQuoteEdit() { closeSheet('quoteSheet'); openQuoteBuilder({ quote: viewedQuote }); }
+/* «نسخ العرض» (3.89.0): a new quote with the same lines; the original is not touched */
+function viewQuoteCopy() { closeSheet('quoteSheet'); openQuoteBuilder({ quote: viewedQuote, copy: true }); }
 
 /* The admin PDF needs the auth header, so fetch it as a blob and download it */
 async function openQuotePdf(id) {

@@ -27,10 +27,18 @@ const qbMoney = (n) => Number(n || 0).toFixed(3);
 const QB_CALCS = { rolling_shutter: 'بوابة رول شتر', overhead: 'بوابة أوفرهيد', motors: 'مكينة بوابة' };
 const QB_ICONS = { rolling_shutter: 'fa-warehouse', overhead: 'fa-door-closed', motors: 'fa-cogs' };
 
-async function openQuoteBuilder({ customer = null, quote = null, costOnly = false, invoice = null } = {}) {
+async function openQuoteBuilder({ customer = null, quote = null, costOnly = false, invoice = null, copy = false } = {}) {
+    let freeCosts = [];
     try {
         qbCatalog = await api('GET', '/api/admin/quotes/catalog');
+        // The costs typed with its free lines (kept apart from the quote: never on its page or PDF)
+        if (quote && !invoice) freeCosts = (await api('GET', `/api/admin/quotes/${quote.id}/free-costs`).catch(() => ({ costs: [] }))).costs || [];
     } catch (err) { return alert(err.message); }
+    const costOf = (i) => {
+        const same = freeCosts.filter((c) => c.name === String(i.name || ''));
+        const hit = same.length > 1 ? same.find((c) => Math.abs(c.unit_price - Number(i.unit_price)) < 0.0005) || same[0] : same[0];
+        return hit ? hit.unit_cost : '';
+    };
     qbInvoice = invoice;
     qbRebuiltMissing = [];
     // An invoice is opened like a quote: its gates can be re-sized, its other lines keep the invoiced price
@@ -38,7 +46,7 @@ async function openQuoteBuilder({ customer = null, quote = null, costOnly = fals
     qbEditing = quote;
     qbCustomer = customer;
     qbCostOnly = costOnly && qbCatalog.sees_cost;
-    $id('qbTitle').textContent = qbCostOnly ? 'حاسبة التكلفة والربح' : invoice ? `تعديل الفاتورة ${invoice.number}` : quote ? `تعديل بنود العرض ${quote.ref}` : 'عرض سعر جديد';
+    $id('qbTitle').textContent = qbCostOnly ? 'حاسبة التكلفة والربح' : invoice ? `تعديل الفاتورة ${invoice.number}` : copy ? `عرض جديد — نسخة من ${quote.ref}` : quote ? `تعديل بنود العرض ${quote.ref}` : 'عرض سعر جديد';
     qbApplyMode();
     $id('qbExtraCost').value = '';
     const fixed = quote || customer;
@@ -78,6 +86,7 @@ async function openQuoteBuilder({ customer = null, quote = null, costOnly = fals
                 product_id: i.product_id || '', name: i.name, type: i.type || '', unit: i.unit, quantity: i.quantity,
                 unit_price: i.unit_price, disc_type: i.discount ? i.discount.type : '', disc_value: i.discount ? i.discount.value : '',
                 description: i.description || '', catalog: Boolean(i.product_id) && !invoice, part: i.part || '',
+                ...(!invoice && !i.product_id && i.part !== 'service' ? { unit_cost: costOf(i) } : {}),
                 ...(i.work_order_id ? { work_order_id: i.work_order_id } : {}),
                 // On an invoice the line keeps what was invoiced (not today's list price)
                 // (its product kept as cost_product_id: the minimum margin still counts its cost)
@@ -92,6 +101,17 @@ async function openQuoteBuilder({ customer = null, quote = null, costOnly = fals
         $id('qbNotes').value = quote.notes || '';
     } else {
         qbLines = [];
+    }
+    // «نسخ العرض» (3.89.0): the same lines as a NEW quote — the customer and the validity can be changed; the original stays as it is
+    if (copy && quote) {
+        qbEditing = null;
+        qbAnchor = null;
+        $id('qbCustFields').hidden = false;
+        $id('qbCustFixed').hidden = true;
+        $id('qbPhone').value = String(quote.customer_phone || '');
+        $id('qbName').value = quote.customer_name || '';
+        $id('qbCity').value = quote.customer_city || '';
+        $id('qbValidity').disabled = false;
     }
     if (invoice) qbApplyMode(); // the note names what could not be matched
     qbFillRegions(quote ? (quote.details || {}).region_id : null,
@@ -359,13 +379,14 @@ function renderQbLines() {
         if (l.calc) return renderQbCalc(l, i);
         const free = !l.product_id && !l.catalog;
         const service = free && l.part === 'service';
-        return `<div class="qb-line${service ? ' qb-service' : ''}" data-i="${i}">
+        return `<div class="qb-line${service ? ' qb-service' : ''}${free && !service && !qbInvoice ? ' qb-free' : ''}" data-i="${i}">
             ${service ? `<div class="qb-prod"><label><i class="fas fa-screwdriver-wrench"></i> خدمة</label><input type="text" data-k="name" maxlength="120" placeholder="اسم الخدمة (مثلاً: صيانة محرك، تغيير ريموت)" value="${esc(l.name)}"></div>`
             : free ? `<div class="qb-prod"><label>بند حر</label><input type="text" data-k="name" maxlength="200" placeholder="اسم البند (مثلاً: صيانة محرك، قطعة خاصة)" value="${esc(l.name)}"></div>`
                 : `<div class="qb-prod"><label>قطعة من المنتجات</label><select data-k="product_id"><option value="">— اختر —</option>${productOptions}</select></div>`}
             <div><label>الكمية</label><input type="number" data-k="quantity" min="0" step="0.01" value="${esc(l.quantity)}"></div>
             <div><label>الوحدة</label><select data-k="unit" ${free ? '' : 'disabled'}>${Object.entries(QB_UNITS).map(([k, v]) => `<option value="${k}" ${k === l.unit ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
             <div><label>سعر الوحدة</label><input type="number" data-k="unit_price" min="0" step="0.01" value="${esc(l.unit_price)}" ${free ? '' : 'readonly title="السعر من قائمة المنتجات — للتخفيض استخدم الخصم"'}></div>
+            ${free && !service && !qbInvoice ? `<div><label>سعر التكلفة <span class="req">*</span></label><input type="number" data-k="unit_cost" min="0" step="0.001" required value="${esc(l.unit_cost ?? '')}" placeholder="مطلوب" title="تكلفة الوحدة عليك — لا تظهر للعميل"></div>` : ''}
             <div><label>خصم البند</label><select data-k="disc_type"><option value="">بدون</option><option value="amount" ${l.disc_type === 'amount' ? 'selected' : ''}>مبلغ</option><option value="percent" ${l.disc_type === 'percent' ? 'selected' : ''}>%</option></select></div>
             <div><label>قيمته</label><input type="number" data-k="disc_value" min="0" step="0.01" value="${esc(l.disc_value)}" ${l.disc_type ? '' : 'disabled'}></div>
             <div><label>المجموع</label><div class="qb-total" id="qbLineTotal${i}">—</div></div>
@@ -501,7 +522,8 @@ function qbPayload(all = false) {
             : l.product_id ? { product_id: Number(l.product_id), quantity: Number(l.quantity) }
                 : { name: l.name, unit: l.unit, unit_price: l.unit_price === '' ? '' : Number(l.unit_price), quantity: Number(l.quantity),
                     ...(l.type ? { type: l.type } : {}), ...(l.part ? { part: l.part } : {}), ...(l.work_order_id ? { work_order_id: l.work_order_id } : {}),
-                    ...(l.cost_product_id ? { cost_product_id: Number(l.cost_product_id) } : {}) }),
+                    ...(l.cost_product_id ? { cost_product_id: Number(l.cost_product_id) } : {}),
+                    ...(!qbInvoice && l.part !== 'service' ? { unit_cost: l.unit_cost === '' || l.unit_cost == null ? '' : Number(l.unit_cost) } : {}) }),
         ...(!l.calc && String(l.description || '').trim() ? { description: String(l.description).trim() } : {}),
         ...(l.disc_type && l.disc_value !== '' ? { discount: { type: l.disc_type, value: Number(l.disc_value) } } : {})
     }));
@@ -608,6 +630,9 @@ function renderQbCost(c) {
 
 async function saveBuiltQuote() {
     if (qbLines.some((l) => l.part === 'service' && !l.calc && !l.product_id && !String(l.description || '').trim())) return alert('اكتب وصف الخدمة');
+    // A free line needs its cost (3.89.0): the margin and the profit are never computed on an unknown cost
+    const noCost = !qbInvoice && qbLines.find((l) => !l.calc && !l.product_id && !l.catalog && l.part !== 'service' && qbUsed(l) && (l.unit_cost === '' || l.unit_cost == null || Number(l.unit_cost) < 0));
+    if (noCost) return alert(`اكتب سعر التكلفة للبند الحر «${noCost.name || 'بدون اسم'}» — يلزم لحساب الربح والهامش، ولا يظهر للعميل`);
     const body = { ...qbPayload(true), notes: $id('qbNotes').value.trim() };
     try {
         let q;

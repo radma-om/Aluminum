@@ -243,13 +243,31 @@ function checkServices(input) {
     if (lines.some((l) => !String(l.description || '').trim())) throw err(400, 'اكتب وصف الخدمة');
 }
 
+/* The cost of each free line (3.89.0): typed with it, required on a quote, so the margin and the profit
+   are never computed on a line of unknown cost. It is kept apart from the quote's lines (free_line_costs):
+   those lines go to the customer's page, the PDF and the «quote.created» event — a cost never does. */
+const freeOf = (input) => (Array.isArray(input && input.items) ? input.items : []).filter((l) => l && !l.calc && !l.product_id && l.part !== 'service');
+function freeCosts(input) {
+    return freeOf(input).map((l) => ({ name: clip(l.name, 200), unit_price: round2(num(l.unit_price)), unit_cost: Math.round(num(l.unit_cost) * 1000) / 1000 }))
+        .filter((c) => c.name && Number.isFinite(c.unit_cost) && c.unit_cost >= 0);
+}
+function checkFreeCosts(input) {
+    for (const l of freeOf(input)) {
+        const c = num(l.unit_cost);
+        if (!Number.isFinite(c) || c < 0) throw err(400, `اكتب سعر التكلفة للبند الحر «${clip(l.name, 60) || 'بدون اسم'}» — يلزم لحساب الربح والهامش`);
+        if (c > 1e6) throw err(400, `سعر التكلفة غير صالح («${clip(l.name, 60)}»)`);
+    }
+}
+
 /* Free lines are the manager's to allow: when switched off, only managers add them to a quote
    (an invoice being edited keeps its own lines at the invoiced price) */
 function checkFreeLines(user, settings, input) {
     checkServices(input);
     const n = freeLines(input);
-    if (!n || settings.staff_free_lines !== false || limitFor(user, settings) === null) return;
-    throw err(400, 'البنود الحرة (بسعر يُكتب يدوياً) للمديرين فقط — اختر البند من المنتجات أو الحاسبات، أو اطلب من المدير');
+    if (n && settings.staff_free_lines === false && limitFor(user, settings) !== null) {
+        throw err(400, 'البنود الحرة (بسعر يُكتب يدوياً) للمديرين فقط — اختر البند من المنتجات أو الحاسبات، أو اطلب من المدير');
+    }
+    checkFreeCosts(input);
 }
 
 /* The employee's limit in % (null = no limit: managers and the general manager) */
@@ -277,4 +295,4 @@ function checkLimit(user, settings, percent) {
     return limit;
 }
 
-module.exports = { price, discountOf, limitFor, checkLimit, checkFreeLines, freeLines, limitBase, UNITS, CALCS };
+module.exports = { price, discountOf, limitFor, checkLimit, checkFreeLines, checkFreeCosts, freeCosts, freeLines, limitBase, UNITS, CALCS };

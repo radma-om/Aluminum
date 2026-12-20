@@ -126,7 +126,7 @@ test('the AI assistant knows the offer and its prices already include it; employ
     assert.ok(off.from > range.from, 'with the offer the AI quotes lower prices');
 
     saveSettings(db, ON);
-    const q = (await call('POST', '/api/admin/quotes', { customer_phone: '96891111111', customer_name: 'x', items: [{ name: 'بوابة', unit: 'piece', quantity: 1, unit_price: 100 }] })).body;
+    const q = (await call('POST', '/api/admin/quotes', { customer_phone: '96891111111', customer_name: 'x', items: [{ unit_cost: 1, name: 'بوابة', unit: 'piece', quantity: 1, unit_price: 100 }] })).body;
     assert.equal(q.subtotal, 100, 'an employee quote keeps its own discounts only');
 });
 

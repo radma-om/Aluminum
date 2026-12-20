@@ -62,10 +62,40 @@ function lineCost(db, line, pricedItems, settings) {
     } else if (line.product_id) {
         const it = pricedItems[0];
         productCost(line.product_id, it.quantity, it.unit, it.name);
+    } else if (line.unit_cost !== '' && line.unit_cost !== null && line.unit_cost !== undefined && Number.isFinite(Number(line.unit_cost)) && Number(line.unit_cost) >= 0) {
+        // A free line with the cost typed with it (3.89.0)
+        cost += Number(line.unit_cost) * Number((pricedItems[0] || line).quantity || 0);
     } else {
         missing.push(String(line.name || 'بند حر'));
     }
     return { cost: round2(cost), missing };
+}
+
+/* The costs typed with the free lines of a quote (3.89.0), kept apart from its lines */
+function ensureTable(db) {
+    db.exec(`CREATE TABLE IF NOT EXISTS free_line_costs (
+        quote_id   INTEGER PRIMARY KEY REFERENCES quotes(id) ON DELETE CASCADE,
+        costs_json TEXT NOT NULL DEFAULT '[]',
+        updated_by TEXT,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`);
+}
+function saveFreeCosts(db, quoteId, list, by) {
+    ensureTable(db);
+    db.prepare(`INSERT INTO free_line_costs (quote_id, costs_json, updated_by) VALUES (?, ?, ?)
+        ON CONFLICT(quote_id) DO UPDATE SET costs_json = excluded.costs_json, updated_by = excluded.updated_by, updated_at = datetime('now')`).run(Number(quoteId), JSON.stringify(list || []), by || null);
+}
+function freeCostsOf(db, quoteId) {
+    if (!quoteId) return [];
+    ensureTable(db);
+    const r = db.prepare('SELECT costs_json FROM free_line_costs WHERE quote_id = ?').get(Number(quoteId));
+    return r ? JSON.parse(r.costs_json || '[]') : [];
+}
+/* The cost of a saved free line: by its name (and price, when the name repeats) */
+function freeCostFor(list, item) {
+    const same = list.filter((c) => c.name === String(item.name || ''));
+    const hit = same.length > 1 ? same.find((c) => Math.abs(c.unit_price - Number(item.unit_price)) < 0.0005) || same[0] : same[0];
+    return hit ? hit.unit_cost : null;
 }
 
 /**
@@ -145,6 +175,9 @@ function recordCost(db, record, settings) {
     const seen = new Set();
     let cost = 0;
     const missing = [];
+    let freeList = null;
+    // A quote (it has a ref): its own costs; an invoice: those of the quote it came from (none: none)
+    const free = () => (freeList = freeList || freeCostsOf(db, record.ref ? record.id : record.quote_id));
     for (const i of record.items || []) {
         if (i.gift) continue;
         let r;
@@ -155,7 +188,9 @@ function recordCost(db, record, settings) {
         } else if (i.product_id) {
             r = lineCost(db, { product_id: i.product_id }, [i], settings);
         } else {
-            r = { cost: 0, missing: [String(i.name || 'بند حر')] };
+            // A free line: the cost typed with it on the quote (an invoice: on the quote it came from)
+            const c = freeCostFor(free(), i);
+            r = c != null && i.part !== 'service' ? { cost: c * Number(i.quantity || 0), missing: [] } : { cost: 0, missing: [String(i.name || 'بند حر')] };
         }
         cost += r.cost;
         missing.push(...r.missing);
@@ -177,4 +212,4 @@ function marginCheck(cost, subtotal, vatPercent, settings) {
     return { min, margin, min_subtotal: roundMoney(minSubtotal), min_total: roundMoney(minSubtotal + roundMoney(minSubtotal * vat / 100)) };
 }
 
-module.exports = { quoteCost, lineCost, recordCost, marginCheck };
+module.exports = { quoteCost, lineCost, recordCost, marginCheck, ensureTable, saveFreeCosts, freeCostsOf, freeCostFor };

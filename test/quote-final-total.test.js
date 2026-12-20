@@ -31,7 +31,7 @@ async function start(t) {
 // One line of 533.900 → 560.600 with 5% VAT
 const quote = (discount, extra = {}) => ({
     customer_phone: '91234567', customer_name: 'خالد',
-    items: [{ name: 'بوابة رول شتر', unit: 'piece', quantity: 1, unit_price: 533.9 }],
+    items: [{ unit_cost: 1, name: 'بوابة رول شتر', unit: 'piece', quantity: 1, unit_price: 533.9 }],
     ...(discount ? { discount } : {}), ...extra
 });
 
@@ -58,7 +58,7 @@ test('refused: above the quote\'s price, a total that cannot be reached, nothing
     let r = await call('POST', '/api/admin/quotes', quote({ type: 'total', value: 600 }));
     assert.equal(r.status, 400);
     assert.match(r.body.error, /أعلى من سعر العرض 560\.600/);
-    r = await call('POST', '/api/admin/quotes/preview', { ...quote({ type: 'total', value: 3.1 }), items: [{ name: 'قطعة', unit: 'piece', quantity: 1, unit_price: 10 }] });
+    r = await call('POST', '/api/admin/quotes/preview', { ...quote({ type: 'total', value: 3.1 }), items: [{ unit_cost: 1, name: 'قطعة', unit: 'piece', quantity: 1, unit_price: 10 }] });
     assert.equal(r.status, 400);
     assert.match(r.body.error, /اكتب 3\.000 أو 3\.200/);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM quotes').get().n, 0);
@@ -81,7 +81,7 @@ test('«تعديل البنود» keeps the required total: the discount follows
     const made = (await call('POST', '/api/admin/quotes', quote({ type: 'total', value: 550 }))).body;
     // A second line is added; the customer still pays 550.000
     const edited = await call('PUT', `/api/admin/quotes/${made.id}`, quote({ type: 'total', value: 550 }, {
-        items: [{ name: 'بوابة رول شتر', unit: 'piece', quantity: 1, unit_price: 533.9 }, { name: 'ريموت إضافي', unit: 'piece', quantity: 1, unit_price: 10 }]
+        items: [{ unit_cost: 1, name: 'بوابة رول شتر', unit: 'piece', quantity: 1, unit_price: 533.9 }, { unit_cost: 1, name: 'ريموت إضافي', unit: 'piece', quantity: 1, unit_price: 10 }]
     }));
     assert.equal(edited.status, 200, JSON.stringify(edited.body));
     assert.equal(edited.body.total, 550);
@@ -95,7 +95,7 @@ test('a required total equal to the price (no discount yet) is kept, and a later
     assert.equal(made.total, 560.6);
     assert.deepEqual(made.details.quote_discount, { type: 'total', value: 560.6, amount: 0 });
     const edited = await call('PUT', `/api/admin/quotes/${made.id}`, quote(made.details.quote_discount, {
-        items: [{ name: 'بوابة رول شتر', unit: 'piece', quantity: 1, unit_price: 533.9 }, { name: 'ريموت إضافي', unit: 'piece', quantity: 1, unit_price: 10 }]
+        items: [{ unit_cost: 1, name: 'بوابة رول شتر', unit: 'piece', quantity: 1, unit_price: 533.9 }, { unit_cost: 1, name: 'ريموت إضافي', unit: 'piece', quantity: 1, unit_price: 10 }]
     }));
     assert.equal(edited.status, 200, JSON.stringify(edited.body));
     assert.equal(edited.body.total, 560.6);
