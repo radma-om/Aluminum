@@ -243,7 +243,7 @@ function aging(db, { today = leads.localToday(), visible = () => true } = {}) {
 
 const SORTS = { number: 'id', issue_date: 'issue_date', due_date: "IFNULL(due_date, '9999')", customer: 'customer_name', total: 'total', balance: 'owed' };
 
-function listPage(db, { q = '', state = '', from = '', to = '', overdue = false, page = 1, size = 20, sort = 'number', dir = 'desc', mineOf = null, today = leads.localToday() } = {}) {
+function listPage(db, { q = '', state = '', from = '', to = '', overdue = false, issuedOnly = false, page = 1, size = 20, sort = 'number', dir = 'desc', mineOf = null, today = leads.localToday() } = {}) {
     const where = [];
     const args = [];
     if (q) {
@@ -263,6 +263,7 @@ function listPage(db, { q = '', state = '', from = '', to = '', overdue = false,
     const outer = [];
     const oargs = [];
     if (state && invoices.PAY_STATES[state]) { outer.push(`${stateSql} = ?`); oargs.push(state); }
+    if (issuedOnly) outer.push("i.status = 'issued'"); // the dashboard's «أحدث الفواتير» (3.92.0): before the page is cut
     if (overdue) { outer.push(`i.status = 'issued' AND i.due_date IS NOT NULL AND i.due_date < ? AND owed > ${EPS}`); oargs.push(today); }
     const base = `WITH x AS (SELECT i.*,
             IFNULL((SELECT SUM(py.amount) FROM payments py WHERE py.invoice_id = i.id), 0) AS paid,

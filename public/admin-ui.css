@@ -432,3 +432,44 @@ body.sb-collapsed .nav-sec + .nav-sec { border-top: 1px solid rgba(255, 255, 255
 #pageTitle .crumb { color: var(--text-light, #6b7a89); font-weight: 600; }
 #pageTitle .crumb-sep::before { content: '‹'; margin: 0 8px; color: var(--text-light, #9aa6b2); font-weight: 400; }
 html.lang-en #pageTitle .crumb-sep::before { content: '›'; }
+
+/* ---- «المبيعات» on the dashboard (3.92.0, admin-sales-dash.js), as in Daftra ---- */
+.sales-dash { margin: 16px 0; padding: 0; overflow: hidden; }
+.sales-dash .sd-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; background: #f6f8fb; border-bottom: 1px solid var(--hairline); }
+.sales-dash .sd-head h3 { font-size: 1.05rem; color: var(--ink-2); margin: 0; margin-inline-end: auto; }
+.sd-tabs { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--hairline); border-radius: 6px; background: #fff; overflow: hidden; }
+.sd-tabs button { border: 0; border-inline-start: 1px solid var(--hairline); background: none; padding: 8px 14px; font-family: inherit; font-size: 0.86rem; color: var(--ink-2); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.sd-tabs button:first-child { border-inline-start: 0; }
+.sd-tabs button.on { background: #eef0fd; color: #4a55c9; font-weight: 700; }
+.sd-tabs button[hidden] { display: none; }
+.sd-count { background: #e53935; color: #fff; border-radius: 999px; padding: 0 7px; font-size: 0.75rem; font-weight: 700; line-height: 1.5; }
+.sd-pane { padding: 14px 16px 16px; }
+.sd-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.sd-title h4 { margin: 0; font-size: 1.05rem; color: var(--ink); }
+.sd-title .seg { margin-inline-start: auto; }
+.sd-sub { font-size: 0.8rem; color: var(--ink-muted); margin-bottom: 4px; }
+.sd-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.8rem; color: var(--ink-2); margin: 4px 0; }
+.sd-legend.center { justify-content: center; }
+.sd-legend .sw, .sales-dash .tooltip .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-inline-end: 5px; vertical-align: -1px; }
+.sd-split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 18px; align-items: start; }
+.sd-main { position: relative; min-width: 0; }
+.sd-main .chart-wrap { position: relative; }
+.sd-side { text-align: center; }
+.sd-donut { width: 100%; max-width: 210px; display: block; margin: 0 auto; }
+.sd-donut-pct { fill: #fff; font-size: 12px; font-weight: 700; }
+.sd-donut-figs { display: flex; flex-direction: column; gap: 3px; font-size: 0.82rem; color: var(--ink-2); margin-top: 6px; }
+.sd-donut-figs b { font-variant-numeric: tabular-nums; color: var(--ink); }
+.sd-totals { margin-top: 10px; }
+.sd-totals summary { cursor: pointer; font-weight: 600; color: var(--ink-2); font-size: 0.9rem; }
+.sd-totals td.neg { color: #c0392b; }
+.sd-totals tr.sum td { font-weight: 700; border-top: 2px solid var(--hairline); }
+table.sd-list { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+table.sd-list th { background: #f6f8fb; color: var(--ink-muted); font-weight: 600; padding: 8px 10px; text-align: start; }
+table.sd-list td { padding: 10px; border-bottom: 1px solid var(--grid); vertical-align: middle; }
+table.sd-list td .muted { font-size: 0.8rem; }
+table.sd-list td .badge { margin-top: 4px; display: inline-flex; gap: 4px; align-items: center; }
+.sd-more { text-align: center; margin-top: 8px; }
+@media (max-width: 900px) {
+    .sd-split { grid-template-columns: 1fr; }
+    .sd-tabs button { padding: 7px 10px; font-size: 0.8rem; }
+}

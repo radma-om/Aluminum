@@ -59,6 +59,7 @@ const autoreply = require('./autoreply');
 const customers = require('./customers');
 const customerImport = require('./customer-import');
 const sales = require('./sales');
+const salesDashboard = require('./sales-dashboard');
 const purchasing = require('./purchasing');
 const inventory = require('./inventory');
 const materials = require('./materials');
@@ -2379,6 +2380,8 @@ function createApp(db, { agentClient } = {}) {
         // ⚠️ The occasions of the coming week, so the managers get an offer or a greeting ready
         occasions: req.user.role === 'manager' ? occasions.upcoming(getSettings(db)) : []
     }));
+    /* «المبيعات» on the dashboard (3.92.0): invoices per day, profit and loss (managers), latest and overdue invoices */
+    admin.get('/dashboard/sales', (req, res) => res.json(salesDashboard.build(db, { days: req.query.days, user: req.user })));
     /* Employees' performance between two dates (managers only: the route is not mapped to a section) */
     admin.get('/team', (req, res) => res.json(team.report(db, {
         from: String(req.query.from || ''), to: String(req.query.to || ''), employee: String(req.query.employee || '')
