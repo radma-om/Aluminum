@@ -867,27 +867,7 @@
             <!-- 3.90.0: quick tiles as in Daftra (admin-nav.js: only what this account may open) -->
             <div class="quick-tiles" id="quickTiles"></div>
             <div id="dashBody">
-                <section id="pulse" class="pulse" hidden aria-label="نبض اليوم"></section>
-                <section id="bonusPulse" class="my-bonus" hidden aria-label="العمولات هذا الشهر"></section>
-                <section id="occasionAlert" class="occasion-alert" hidden aria-label="مناسبات قريبة"></section>
-                <div class="kpi-grid" id="kpiGrid"></div>
-                <div class="origin-grid" id="originGrid"></div>
-                <div class="attention" id="attention"></div>
-                <div class="dash-grid" id="pulseCharts" hidden style="margin-bottom:16px">
-                    <div class="card span-4">
-                        <div class="chart-head"><h3>مؤشرات الأداء</h3><span class="sub" id="ratesSub"></span></div>
-                        <div class="rings" id="rateRings"></div>
-                    </div>
-                    <div class="card span-4">
-                        <div class="chart-head"><h3>مسار المبيعات</h3><span class="sub">من العرض إلى السداد خلال الفترة</span></div>
-                        <div class="funnel" id="salesFunnel"></div>
-                    </div>
-                    <div class="card span-4">
-                        <div class="chart-head"><h3><span class="live-dot"></span> آخر الأحداث</h3><span class="sub">تتحدث كل 30 ثانية</span></div>
-                        <div class="feed" id="activityFeed"></div>
-                    </div>
-                </div>
-                <!-- 3.92.0: «المبيعات» as in Daftra — admin-sales-dash.js (whoever may open the invoices) -->
+                <!-- 3.92.0: «المبيعات» as in Daftra (3.92.1: at the top of the dashboard, above «مباشر») — admin-sales-dash.js (whoever may open the invoices) -->
                 <section class="card sales-dash" id="salesDash" hidden aria-label="المبيعات">
                     <div class="sd-head">
                         <h3>المبيعات</h3>
@@ -916,6 +896,26 @@
                     <div class="sd-pane" data-pane="latest" hidden><div id="sdLatest"></div></div>
                     <div class="sd-pane" data-pane="overdue" hidden><div id="sdOverdue"></div></div>
                 </section>
+                <section id="pulse" class="pulse" hidden aria-label="نبض اليوم"></section>
+                <section id="bonusPulse" class="my-bonus" hidden aria-label="العمولات هذا الشهر"></section>
+                <section id="occasionAlert" class="occasion-alert" hidden aria-label="مناسبات قريبة"></section>
+                <div class="kpi-grid" id="kpiGrid"></div>
+                <div class="origin-grid" id="originGrid"></div>
+                <div class="attention" id="attention"></div>
+                <div class="dash-grid" id="pulseCharts" hidden style="margin-bottom:16px">
+                    <div class="card span-4">
+                        <div class="chart-head"><h3>مؤشرات الأداء</h3><span class="sub" id="ratesSub"></span></div>
+                        <div class="rings" id="rateRings"></div>
+                    </div>
+                    <div class="card span-4">
+                        <div class="chart-head"><h3>مسار المبيعات</h3><span class="sub">من العرض إلى السداد خلال الفترة</span></div>
+                        <div class="funnel" id="salesFunnel"></div>
+                    </div>
+                    <div class="card span-4">
+                        <div class="chart-head"><h3><span class="live-dot"></span> آخر الأحداث</h3><span class="sub">تتحدث كل 30 ثانية</span></div>
+                        <div class="feed" id="activityFeed"></div>
+                    </div>
+                </div>
                 <div id="dashboardNotifications" class="card" hidden style="margin:16px 0; border:2px solid #e74c3c; background:#fff8f7"></div>
                 <div class="dash-grid">
                     <div class="card span-8">
