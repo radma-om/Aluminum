@@ -21,6 +21,13 @@ module.exports = [
             'Shortcuts in the menu («New quote», «New work order») and quick tiles on the dashboard — only for what you may open']
     },
     {
+        version: '3.89.2', date: '2026-12-21',
+        ar: ['الربحية: القطعة المُرجعة من أمر عمل تُحسب بمتوسط تكلفة ما بقي مصروفاً عليه فعلاً، فلا تُشوّه دورةُ صرف وإرجاع سابقة قبل تغيّر السعر تكلفةَ المواد (كان يبقى على المشروع مبلغ رغم إرجاع كل القطع)',
+            'ملخص الفترة: «المبيعات» صافية بعد الإشعارات الدائنة الصادرة، كما يحسبها تقرير المشاريع'],
+        en: ['Profitability: a piece brought back from a work order is valued at the average cost of what is still out on that order, so an earlier issue-and-return cycle before a price change no longer leaves a cost on the project after everything came back',
+            'Period summary: «Sales» are net of the issued credit notes, as the project report counts revenue']
+    },
+    {
         version: '3.89.1', date: '2026-12-20',
         ar: ['إصلاح: عرض السعر الملغى يظهر «ملغى» (مع اسم من ألغاه وسببه) في ملف العميل وفي المتابعة، لا حالته السابقة مثل «مقبول»',
             'زر «نسخ» مباشرة في قائمة عروض الأسعار وفي ملف العميل، دون فتح العرض'],
