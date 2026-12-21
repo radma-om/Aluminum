@@ -737,7 +737,7 @@ async function extendQuote(id, current) {
 /* The customer discount (promotion): the calculators it covers and, in each, the parts */
 const PROMO_KINDS = {
     rolling_shutter: { name: 'بوابات الرول شتر', parts: { slats: 'الشرائح', accessories: 'الإكسسوارات', motor: 'المحرك', installation: 'التركيب', delivery: 'التوصيل' } },
-    overhead: { name: 'بوابات الأوفرهيد', parts: { gate: 'البوابة', motor: 'المحرك', installation: 'التركيب' } },
+    overhead: { name: 'بوابات الأوفرهيد', parts: { gate: 'البوابة', motor: 'المحرك', installation: 'التركيب', delivery: 'التوصيل' } },
     motors: { name: 'مكائن البوابات', parts: { kit: 'المكينة (الطقم)', parts: 'القطع الإضافية', installation: 'التركيب', delivery: 'التوصيل' } }
 };
 const localDay = () => new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 10);
