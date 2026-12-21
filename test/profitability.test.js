@@ -169,3 +169,39 @@ test('Codex #295: an approved collection commission stays in the project after i
     require('../src/invoices').deletePayment(db, inv, pay);
     assert.equal(PR.project(db, inv).commissions, 1);
 });
+
+test('Codex #296: a later return is valued at what is still out on the order — earlier return cycles do not distort it', () => {
+    const { db, starter, main, invoice, order } = base();
+    const inv = invoice(100);
+    const wo = order(inv);
+    db.prepare('UPDATE products SET purchase_price = 1 WHERE id = ?').run(starter);
+    I.issue(db, { warehouse_id: main, work_order_id: wo, lines: [{ product_id: starter, qty: 1 }] }, SALES);
+    I.jobReturn(db, { warehouse_id: main, work_order_id: wo, lines: [{ product_id: starter, qty: 1 }] }, SALES);
+    db.prepare('UPDATE products SET purchase_price = 9 WHERE id = ?').run(starter);
+    I.issue(db, { warehouse_id: main, work_order_id: wo, lines: [{ product_id: starter, qty: 1 }] }, SALES);
+    I.jobReturn(db, { warehouse_id: main, work_order_id: wo, lines: [{ product_id: starter, qty: 1 }] }, SALES);
+    // Every piece came back: nothing remains on the project
+    assert.equal(PR.project(db, inv).materials, 0);
+    // A reversed return puts its piece back out at the cost it was returned at
+    const last = db.prepare("SELECT id FROM stock_docs WHERE kind = 'job_return' ORDER BY id DESC LIMIT 1").get().id;
+    I.reverse(db, last, 'خطأ', M);
+    assert.equal(PR.project(db, inv).materials, 9);
+    I.jobReturn(db, { warehouse_id: main, work_order_id: wo, lines: [{ product_id: starter, qty: 1 }] }, SALES);
+    assert.equal(PR.project(db, inv).materials, 0);
+});
+
+test('Codex #296: the period summary\'s sales are net of the issued credit notes, as the project report', () => {
+    const { db, invoice } = base();
+    const a = invoice(100, '2026-12-05');
+    invoice(40, '2026-12-06');
+    db.exec('PRAGMA foreign_keys = OFF');
+    const cn = db.prepare(`INSERT INTO credit_notes (number, invoice_id, customer_phone, issue_date, kind, lines_json, subtotal, vat, total, reason, status) VALUES (?, ?, '96890000001', '2026-12-07', 'adjustment', '[]', ?, ?, ?, 'مرتجع', ?)`);
+    cn.run('CN-A', a, 100, 5, 105, 'issued');
+    cn.run('CN-B', a, 10, 0.5, 10.5, 'cancelled');     // cancelled: not deducted
+    const s = PR.summary(db, { from: '2026-12-01', to: '2026-12-31' });
+    const r = PR.report(db, { from: '2026-12-01', to: '2026-12-31' });
+    assert.equal(s.sales.count, 2);
+    assert.equal(s.sales.net, 40);
+    assert.equal(s.sales.total, 42);
+    assert.equal(s.sales.net, r.totals.revenue);
+});

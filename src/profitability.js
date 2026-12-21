@@ -123,7 +123,11 @@ function summary(db, { from = '', to = '' } = {}) {
         return [w.length ? ` AND ${w.join(' AND ')}` : '', a];
     };
     const [wi, ai] = range('issue_date');
-    const sales = db.prepare(`SELECT COUNT(*) AS n, IFNULL(SUM(subtotal), 0) AS net, IFNULL(SUM(total), 0) AS total FROM invoices WHERE status = 'issued'${wi}`).get(...ai);
+    // Net of the issued credit notes of those invoices, as the project report counts revenue (Codex #296)
+    const credited = (col) => `IFNULL((SELECT SUM(cn.${col}) FROM credit_notes cn WHERE cn.invoice_id = invoices.id AND cn.status = 'issued'), 0)`;
+    const sales = has(db, 'credit_notes')
+        ? db.prepare(`SELECT COUNT(*) AS n, IFNULL(SUM(subtotal - ${credited('subtotal')}), 0) AS net, IFNULL(SUM(total - ${credited('total')}), 0) AS total FROM invoices WHERE status = 'issued'${wi}`).get(...ai)
+        : db.prepare(`SELECT COUNT(*) AS n, IFNULL(SUM(subtotal), 0) AS net, IFNULL(SUM(total), 0) AS total FROM invoices WHERE status = 'issued'${wi}`).get(...ai);
     const [wp, ap] = range('paid_on');
     const collected = db.prepare(`SELECT IFNULL(SUM(amount), 0) AS s FROM payments WHERE 1 = 1${wp}`).get(...ap).s;
     let purchases = 0;
