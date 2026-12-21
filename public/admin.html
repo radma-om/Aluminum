@@ -1964,12 +1964,12 @@
                 </div>
                 <div class="filter-row">
                     <label for="mtProfit" style="font-weight:700">نسبة الربح الافتراضية %</label>
-                    <input type="number" id="mtProfit" min="0" step="0.5" style="width:110px">
+                    <input type="number" id="mtProfit" min="0" step="0.5" style="width:110px" oninput="refreshAllMtSell()">
                     <select id="mtSectionFilter" onchange="filterMtRows()"><option value="">كل الأقسام</option></select>
                 </div>
                 <div class="table-wrapper"><table>
                     <thead><tr><th>القسم</th><th>النوع</th><th>الاسم</th><th>الوصف / المحتويات</th><th>الوحدة</th><th class="mt-cost">التكلفة (ر.ع)</th><th>الربح %</th><th>سعر بيع ثابت</th><th>سعر البيع</th><th>مفعّل</th><th>رابط المنتج</th><th></th></tr></thead>
-                    <tbody id="mtRows"></tbody>
+                    <tbody id="mtRows" oninput="if (event.target.closest('tr')) refreshMtSell(event.target.closest('tr'))"></tbody>
                 </table></div>
                 <button class="btn btn-outline btn-sm" style="margin-top:8px" onclick="addMtRow()">+ بند</button>
 

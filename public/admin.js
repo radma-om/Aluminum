@@ -1764,7 +1764,36 @@ function addMtRow(m = {}) {
          <td><input class="i-active" type="checkbox" ${m.active === 0 ? '' : 'checked'}></td>` +
         cell('i-link', m.link, 'url', 160) +
         `<td><button class="btn btn-outline btn-sm" onclick="this.closest('tr').remove()">حذف</button></td>`;
+    if (motorsData.sees_cost === false && m.price == null && m.sell_price != null) {
+        tr.dataset.base = String(Number(m.sell_price) / (1 + Number(m.effective_profit ?? motorsData.profit_percent ?? 0) / 100));
+    }
     $id('mtRows').appendChild(tr);
+}
+
+/* The server's sellPrice (src/motors.js) in the browser: fixed price if set, else cost + profit (the item's, else
+   the default); null = no price yet. Lets «سعر البيع» follow the profit % and the fixed price as they are typed. */
+const mtNum = (v) => (v === '' || v == null || !Number.isFinite(Number(v)) ? null : Number(v));
+const mtRound2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+function mtSellPrice({ cost, profit, price, defaultProfit }) {
+    if (mtNum(price) != null) return mtRound2(mtNum(price));
+    if (mtNum(cost) == null) return null;
+    const p = mtNum(profit) ?? mtNum(defaultProfit) ?? 0;
+    return mtRound2(mtNum(cost) * (1 + p / 100));
+}
+
+function refreshMtSell(tr) {
+    const val = (cls) => { const el = tr.querySelector('.' + cls); return el ? el.value : null; };
+    const sell = mtSellPrice({ cost: tr.querySelector('.i-cost') ? val('i-cost') : tr.dataset.base, profit: val('i-profit'),
+        price: val('i-price'), defaultProfit: $id('mtProfit').value });
+    tr.querySelector('.i-sell').textContent = sell != null ? sell.toFixed(3) : '—';
+}
+
+function refreshAllMtSell() {
+    const def = $id('mtProfit').value;
+    for (const tr of $id('mtRows').children) {
+        tr.querySelector('.i-profit').placeholder = def;
+        refreshMtSell(tr);
+    }
 }
 
 /* Show one section's items; hidden rows are still saved */
