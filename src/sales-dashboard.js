@@ -6,7 +6,7 @@
                    accrual: revenue = invoices before VAT − their credit notes (by invoice date);
                             expenses = materials + approved commissions (src/profitability.js, by invoice date)
                    cash:    revenue = payments received − refunds (by payment date);
-                            expenses = payments to suppliers (by payment date)
+                            expenses = payments to suppliers (by payment date; a reversed one is not counted)
                  An estimate: labour and overheads are not loaded yet (see src/profitability.js).
      latest    — the 10 newest invoices
      overdue   — invoices past their due date with a balance (same rule as «الفواتير» → متأخرة), and their count
@@ -85,7 +85,7 @@ function profitAndLoss(db, today) {
     };
     add("SELECT substr(paid_on, 1, 7) AS mo, SUM(amount) AS s FROM payments WHERE paid_on >= ? AND paid_on <= ? GROUP BY mo", 'revenue', 1);
     if (has(db, 'invoice_refunds')) add("SELECT substr(paid_on, 1, 7) AS mo, SUM(amount) AS s FROM invoice_refunds WHERE paid_on >= ? AND paid_on <= ? GROUP BY mo", 'revenue', -1);
-    if (has(db, 'supplier_payments')) add("SELECT substr(paid_on, 1, 7) AS mo, SUM(amount_bz) / 1000.0 AS s FROM supplier_payments WHERE paid_on >= ? AND paid_on <= ? GROUP BY mo", 'expenses', 1);
+    if (has(db, 'supplier_payments')) add("SELECT substr(paid_on, 1, 7) AS mo, SUM(amount_bz) / 1000.0 AS s FROM supplier_payments WHERE status = 'posted' AND paid_on >= ? AND paid_on <= ? GROUP BY mo", 'expenses', 1);
     const out = (map) => {
         const list = months.map((mo) => ({ month: mo, revenue: r3(map[mo].revenue), expenses: r3(map[mo].expenses), profit: r3(map[mo].revenue - map[mo].expenses) }));
         const t = (k) => r3(list.reduce((s, x) => s + x[k], 0));
@@ -98,14 +98,14 @@ function build(db, { days = 30, user, today = leads.localToday() } = {}) {
     const n = Math.max(1, Math.min(365, parseInt(days, 10) || 30));
     const visible = (inv) => staff.seesQuote(db, user, inv);
     const mineOf = user && user.leads_scope === 'mine' ? user.display_name : null;
-    const latest = sales.listPage(db, { size: 20, sort: 'number', dir: 'desc', mineOf, today });
+    const latest = sales.listPage(db, { issuedOnly: true, size: 20, sort: 'number', dir: 'desc', mineOf, today });
     const overdue = sales.listPage(db, { overdue: true, size: 20, sort: 'issue_date', dir: 'desc', mineOf, today });
     return {
         days: n,
         currency: 'OMR',
         invoices: invoicesByDay(db, { from: dayAdd(today, -(n - 1)), to: today, visible }),
         profit: user && user.role === 'manager' ? profitAndLoss(db, today) : null,
-        latest: latest.invoices.filter(visible).filter((i) => i.status === 'issued').slice(0, 10).map(brief),
+        latest: latest.invoices.filter(visible).slice(0, 10).map(brief),
         overdue: { count: overdue.total, items: overdue.invoices.filter(visible).slice(0, 10).map(brief) }
     };
 }

@@ -65,6 +65,8 @@ test('profit and loss: 12 months on both bases; a manager sees it, an employee d
     pay(a, 200, '2026-12-02');
     db.prepare("INSERT INTO suppliers (code, name) VALUES ('S-1', 'مورد')").run();
     db.prepare("INSERT INTO supplier_payments (number, supplier_id, amount_bz, paid_on, method) VALUES ('SP-1', 1, 50000, '2026-12-03', 'cash')").run();
+    // A reversed supplier payment is no expense (Codex #309)
+    db.prepare("INSERT INTO supplier_payments (number, supplier_id, amount_bz, paid_on, method, status) VALUES ('SP-2', 1, 70000, '2026-12-04', 'cash', 'reversed')").run();
     const pl = SD.build(db, { user: MANAGER, today: TODAY }).profit;
     assert.equal(pl.accrual.months.length, 12);
     assert.equal(pl.accrual.months[0].month, '2026-01');
@@ -102,4 +104,14 @@ test('GET /api/admin/dashboard/sales: whoever may open the invoices; the others 
     assert.equal(seller.status, 200);
     assert.equal(seller.body.profit, null, 'profit and loss: managers only');
     assert.equal((await call('/api/admin/dashboard/sales', await login('follow', ['dashboard', 'leads']))).status, 403);
+});
+
+test('latest invoices: ten issued ones even when many newer ones were cancelled (Codex #309)', () => {
+    const { db, invoice } = seed();
+    for (let k = 0; k < 12; k++) invoice(10 + k, '2026-12-01');
+    for (let k = 0; k < 25; k++) db.prepare("UPDATE invoices SET status = 'cancelled' WHERE id = ?").run(invoice(5, '2026-12-02'));
+    const r = SD.build(db, { user: MANAGER, today: TODAY });
+    assert.equal(r.latest.length, 10);
+    assert.ok(r.latest.every((i) => i.state !== 'cancelled'));
+    assert.equal(r.latest[0].number, 'INV-T-12');
 });
