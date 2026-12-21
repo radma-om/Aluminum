@@ -7,8 +7,8 @@
 module.exports = [
     {
         version: '3.90.1', date: '2026-12-21',
-        ar: ['المكائن والإكسسوارات: «سعر البيع» يتغيّر فوراً عند تغيير نسبة الربح % أو «سعر بيع ثابت» أو التكلفة أو نسبة الربح الافتراضية، قبل الحفظ (كان لا يتغيّر إلا بعد الحفظ)'],
-        en: ['Gate motors & accessories: «Sale price» changes as soon as the profit %, the «fixed sale price», the cost or the default profit % is changed, before saving (it only changed after saving)']
+        ar: ['المكائن والإكسسوارات: «سعر البيع» يتغيّر فوراً عند تغيير نسبة الربح % أو «سعر بيع ثابت» أو التكلفة أو نسبة الربح الافتراضية، قبل الحفظ (كان لا يتغيّر إلا بعد الحفظ)؛ ومن لا يرى التكلفة يظهر له «عند الحفظ» حين يتغيّر الربح لأن السعر يحسبه الخادم'],
+        en: ['Gate motors & accessories: «Sale price» changes as soon as the profit %, the «fixed sale price», the cost or the default profit % is changed, before saving (it only changed after saving); staff who do not see the cost see «On save» when the profit changes, as the server computes it']
     },
     {
         version: '3.90.0', date: '2026-12-21',

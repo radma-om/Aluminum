@@ -1764,9 +1764,9 @@ function addMtRow(m = {}) {
          <td><input class="i-active" type="checkbox" ${m.active === 0 ? '' : 'checked'}></td>` +
         cell('i-link', m.link, 'url', 160) +
         `<td><button class="btn btn-outline btn-sm" onclick="this.closest('tr').remove()">حذف</button></td>`;
-    if (motorsData.sees_cost === false && m.price == null && m.sell_price != null) {
-        tr.dataset.base = String(Number(m.sell_price) / (1 + Number(m.effective_profit ?? motorsData.profit_percent ?? 0) / 100));
-    }
+    // Without the cost column the browser can't compute cost + profit: it keeps the server's price while the
+    // profit and the fixed price are as loaded, and says «عند الحفظ» once they change (the server computes it)
+    tr.dataset.loaded = JSON.stringify([m.profit_percent ?? '', m.price ?? '', m.sell_price ?? null, motorsData.profit_percent ?? '']);
     $id('mtRows').appendChild(tr);
 }
 
@@ -1782,10 +1782,19 @@ function mtSellPrice({ cost, profit, price, defaultProfit }) {
 }
 
 function refreshMtSell(tr) {
-    const val = (cls) => { const el = tr.querySelector('.' + cls); return el ? el.value : null; };
-    const sell = mtSellPrice({ cost: tr.querySelector('.i-cost') ? val('i-cost') : tr.dataset.base, profit: val('i-profit'),
-        price: val('i-price'), defaultProfit: $id('mtProfit').value });
-    tr.querySelector('.i-sell').textContent = sell != null ? sell.toFixed(3) : '—';
+    const val = (cls) => tr.querySelector('.' + cls).value;
+    const out = tr.querySelector('.i-sell');
+    const show = (n) => { out.textContent = n != null ? Number(n).toFixed(3) : '—'; };
+    if (tr.querySelector('.i-cost') || mtNum(val('i-price')) != null) {
+        show(mtSellPrice({ cost: tr.querySelector('.i-cost') ? val('i-cost') : '', profit: val('i-profit'),
+            price: val('i-price'), defaultProfit: $id('mtProfit').value }));
+        return;
+    }
+    const [profit, price, sell, def] = JSON.parse(tr.dataset.loaded || '[]');
+    const unchanged = String(profit) === val('i-profit') && String(price) === val('i-price') &&
+        (val('i-profit') !== '' || String(def) === $id('mtProfit').value);
+    if (unchanged) show(sell);
+    else out.textContent = 'عند الحفظ';
 }
 
 function refreshAllMtSell() {

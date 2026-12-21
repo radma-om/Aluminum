@@ -52,3 +52,45 @@ test('the page recomputes the sale price on every edit of a row and of the defau
     assert.match(html, /<tbody id="mtRows" oninput="[^"]*refreshMtSell\(/);
     assert.match(src, /function refreshMtSell\(tr\)/);
 });
+
+/* A row as the page builds it, for refreshMtSell (no DOM in the tests) */
+function fakeRow({ cost, profit, price, loaded }) {
+    const el = (value) => ({ value: String(value) });
+    const parts = { 'i-profit': el(profit), 'i-price': el(price), 'i-sell': { textContent: '' } };
+    if (cost !== undefined) parts['i-cost'] = el(cost);
+    return { dataset: { loaded: JSON.stringify(loaded) }, querySelector: (sel) => parts[sel.slice(1)] || null, sell: parts['i-sell'] };
+}
+
+function browserRefresh(defaultProfit) {
+    const from = src.indexOf('const mtNum = ');
+    const to = src.indexOf('\nfunction refreshAllMtSell');
+    const ctx = { $id: () => ({ value: String(defaultProfit) }) };
+    vm.runInNewContext(src.slice(from, to) + '; this.refreshMtSell = refreshMtSell;', ctx);
+    return ctx.refreshMtSell;
+}
+
+test('staff who do not see the cost: no guessed price from a rounded sale price (Codex review on #307)', () => {
+    const refresh = browserRefresh(30);
+    // cost 100 hidden, profit 30% → 130, fixed price 200 → 200
+    let tr = fakeRow({ profit: '30', price: '', loaded: ['30', '', 130, '30'] });
+    refresh(tr);
+    assert.equal(tr.sell.textContent, '130.000', 'as loaded: the server\'s price');
+    tr = fakeRow({ profit: '50', price: '', loaded: ['30', '', 130, '30'] });
+    refresh(tr);
+    assert.equal(tr.sell.textContent, 'عند الحفظ', 'a new profit: the server computes it on save');
+    tr = fakeRow({ profit: '30', price: '', loaded: ['30', 200, 200, '30'] });
+    refresh(tr);
+    assert.equal(tr.sell.textContent, 'عند الحفظ', 'the fixed price cleared: not «—» (the cost is still stored)');
+    tr = fakeRow({ profit: '30', price: '250', loaded: ['30', 200, 200, '30'] });
+    refresh(tr);
+    assert.equal(tr.sell.textContent, '250.000', 'a fixed price is known without the cost');
+    tr = fakeRow({ profit: '', price: '', loaded: ['', '', 130, '30'] });
+    browserRefresh(40)(tr);
+    assert.equal(tr.sell.textContent, 'عند الحفظ', 'the default % changed for an item that uses it');
+});
+
+test('staff who see the cost: computed as typed', () => {
+    const tr = fakeRow({ cost: '100', profit: '50', price: '', loaded: ['30', '', 130, '30'] });
+    browserRefresh(30)(tr);
+    assert.equal(tr.sell.textContent, '150.000');
+});
