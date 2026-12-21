@@ -272,18 +272,26 @@ function unitCostBz(db, productId, lengthCm) {
 }
 
 /* What a piece brought back from a work order is worth: what it cost when it was issued to that order (Codex #295) —
-   the same length: the average cost of its issues; an offcut: its share by length of what that item cost per cm;
-   nothing issued to the order: today's cost */
+   the same length: the average cost of what is STILL OUT on the order (issued − brought back, reversals included,
+   each at the cost kept on its move), so an earlier issue-and-return cycle never distorts a later return (Codex #296);
+   an offcut: its share by length of what is still out per cm; nothing out on the order: today's cost */
 function returnCostBz(db, workOrderId, productId, lengthCm) {
     if (workOrderId) {
-        const issued = db.prepare(`SELECT m.length_cm, -m.qty AS q, m.cost_bz FROM stock_moves m JOIN stock_docs d ON d.id = m.doc_id
-            WHERE d.work_order_id = ? AND d.kind = 'issue' AND m.kind = 'issue' AND d.status = 'posted' AND m.product_id = ? AND m.cost_bz IS NOT NULL`).all(Number(workOrderId), Number(productId));
-        const same = issued.filter((r) => (r.length_cm ?? null) === (lengthCm ?? null));
-        const qty = same.reduce((s, r) => s + r.q, 0);
-        if (qty > 0) return Math.round(same.reduce((s, r) => s + r.q * r.cost_bz, 0) / qty);
-        const byLen = issued.filter((r) => r.length_cm != null);
-        const cm = byLen.reduce((s, r) => s + r.q * r.length_cm, 0);
-        if (lengthCm != null && cm > 0) return Math.round((byLen.reduce((s, r) => s + r.q * r.cost_bz, 0) / cm) * lengthCm);
+        const moved = db.prepare(`SELECT m.length_cm, -m.qty AS q, m.cost_bz FROM stock_moves m JOIN stock_docs d ON d.id = m.doc_id
+            WHERE d.work_order_id = ? AND d.kind IN ('issue', 'job_return') AND m.product_id = ? AND m.cost_bz IS NOT NULL`).all(Number(workOrderId), Number(productId));
+        const out = new Map();
+        for (const r of moved) {
+            const k = r.length_cm ?? null;
+            const o = out.get(k) || { length_cm: k, q: 0, v: 0 };
+            o.q += r.q;
+            o.v += r.q * r.cost_bz;
+            out.set(k, o);
+        }
+        const same = out.get(lengthCm ?? null);
+        if (same && same.q > EPS && same.v > 0) return Math.round(same.v / same.q);
+        const byLen = [...out.values()].filter((o) => o.length_cm != null && o.q > EPS && o.v > 0);
+        const cm = byLen.reduce((s, o) => s + o.q * o.length_cm, 0);
+        if (lengthCm != null && cm > 0) return Math.round((byLen.reduce((s, o) => s + o.v, 0) / cm) * lengthCm);
     }
     return unitCostBz(db, productId, lengthCm);
 }
