@@ -17,5 +17,5 @@ test('nodemailer builds the backup message: Arabic text and the attached file in
     assert.match(raw, /filename="?backup\.xlsx\.enc"?/);
     assert.match(raw, new RegExp(file.toString('base64')));
     assert.match(raw, /Subject: =\?UTF-8\?/);
-    assert.equal(require('nodemailer/package.json').version, '10.6.8', 'the version with the December 2026 advisories fixed');
+    assert.equal(require('nodemailer/package.json').version, '10.6.10', 'the version with the December 2026 advisories fixed (10.6.8 on Dec 19, address-parser fixes in 10.6.9 and 10.6.10 on Dec 21)');
 });
