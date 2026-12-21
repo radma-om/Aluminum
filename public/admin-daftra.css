@@ -1,0 +1,147 @@
+/* =============================================================
+   The panel's look as in Daftra (3.90.0) — loaded LAST, it only restyles: no page logic depends on it.
+   A light side menu (main sections with grey icons; sub-sections in a pale box, no icons), a blue top bar
+   with the page path in white, flat white cards with thin borders, the search filters in a «بحث» box,
+   results as white rows with separators, the «add» buttons green, quick tiles on the dashboard.
+   ============================================================= */
+:root {
+    --bg: #e6ebf2;
+    --radius: 6px;
+    --shadow: 0 1px 2px rgba(20, 40, 70, 0.05);
+    --dft-blue: #1565d8;
+    --dft-blue-dark: #0f53b5;
+    --dft-green: #19a463;
+    --dft-green-dark: #148a53;
+    --dft-ink: #273444;
+    --dft-muted: #7b8898;
+    --dft-line: #e3e8ef;
+    --dft-pale: #f4f6fa;
+}
+body { background: var(--bg); }
+
+/* ---------------- Side menu: light ---------------- */
+.sidebar {
+    background: #fff; border-inline-end: 1px solid var(--dft-line); box-shadow: 0 0 12px rgba(20, 40, 70, 0.06);
+}
+.sb-brand { background: #fff; border-bottom: 1px solid var(--dft-line); color: var(--dft-ink); }
+.sb-brand .t-label small { color: var(--dft-muted); }
+.sb-nav { padding: 0; scrollbar-color: rgba(0, 0, 0, 0.18) transparent; }
+/* Main sections (and the dashboard): a row with a grey icon, a separator under it */
+.sidebar .nav-head, .sidebar .sb-nav > .tab-btn {
+    border-radius: 0; min-height: 54px; padding: 0 18px; gap: 14px; color: var(--dft-ink); font-weight: 600; font-size: 0.95rem;
+    border-bottom: 1px solid var(--dft-line); background: #fff; box-shadow: none;
+}
+.sidebar .nav-head > i:first-child, .sidebar .sb-nav > .tab-btn i { color: #8f9cb0; opacity: 1; font-size: 1.05rem; }
+.sidebar .nav-head:hover, .sidebar .sb-nav > .tab-btn:hover { background: var(--dft-pale); }
+.sidebar .nav-caret { color: var(--dft-ink); opacity: 0.55; }
+.sidebar .nav-sec.open > .nav-head { background: #fff; box-shadow: 0 2px 6px rgba(20, 40, 70, 0.06); position: relative; z-index: 1; }
+.sidebar .nav-sec:has(.tab-btn.active) > .nav-head { color: var(--dft-blue); }
+.sidebar .nav-sec:has(.tab-btn.active) > .nav-head > i:first-child { color: var(--dft-blue); }
+/* Sub-sections: a pale box, text only, a separator between them */
+.sidebar .nav-sub { background: var(--dft-pale); margin: 0; padding: 0; border: 0; border-bottom: 1px solid var(--dft-line); }
+.sidebar .nav-sub .tab-btn, .sidebar .nav-act {
+    display: flex; align-items: center; width: 100%; border-radius: 0; margin: 0; padding: 12px 22px; min-height: 0;
+    color: #3a4757; font-size: 0.88rem; font-weight: 500; background: transparent; border: 0; border-bottom: 1px solid #e8ecf2;
+    box-shadow: none; cursor: pointer; text-align: start; font-family: inherit;
+}
+.sidebar .nav-sub .tab-btn:last-child { border-bottom: 0; }
+.sidebar .nav-sub .tab-btn > i:first-child, .sidebar .nav-act > i { display: none; }
+.sidebar .nav-sub .tab-btn:hover, .sidebar .nav-act:hover { background: #eaeef5; color: var(--dft-blue); }
+.sidebar .nav-sub .tab-btn.active, .sidebar .sb-nav > .tab-btn.active {
+    background: #e7f0fd; color: var(--dft-blue); font-weight: 700; box-shadow: none;
+}
+.sidebar .tab-btn.active::before { inset-block: 0; inset-inline-start: 0; width: 3px; border-radius: 0; background: var(--dft-blue); }
+.sidebar .sb-nav > .tab-btn.active i { color: var(--dft-blue); }
+.sidebar .tab-btn .count { box-shadow: none; }
+/* «إنشاء عرض سعر», «أمر عمل جديد»: an action in a section, as in Daftra; shown only with the section's own tab */
+.nav-act { display: none; }
+.sidebar .nav-act { display: flex; }
+.nav-sub:has(.tab-btn[data-tab="quotes"][hidden]) .nav-act[data-for="quotes"],
+.nav-sub:has(.tab-btn[data-tab="work_orders"][hidden]) .nav-act[data-for="work_orders"] { display: none; }
+.sb-version, .sb-fold { color: var(--dft-muted); background: var(--dft-pale); border-color: var(--dft-line); }
+.sb-fold:hover, .sb-version:hover { color: var(--dft-blue); }
+/* Folded to icons: grey icons, the chosen one blue on a pale blue */
+body.sb-collapsed .sidebar .nav-sub { background: #fff; border-bottom: 1px solid var(--dft-line); }
+body.sb-collapsed .sidebar .nav-sub .tab-btn { justify-content: center; padding: 12px 0; border-bottom: 0; }
+body.sb-collapsed .sidebar .nav-sub .tab-btn > i:first-child { display: inline-block; color: #8f9cb0; }
+body.sb-collapsed .sidebar .nav-sub .tab-btn.active > i:first-child { color: var(--dft-blue); }
+body.sb-collapsed .sidebar .nav-act { display: none; }
+body.sb-collapsed .sidebar .sb-nav > .tab-btn { justify-content: center; padding: 0; }
+@media (max-width: 900px) {
+    body.sb-collapsed .sidebar .nav-sub .tab-btn { justify-content: flex-start; padding: 12px 22px; border-bottom: 1px solid #e8ecf2; }
+    body.sb-collapsed .sidebar .nav-sub .tab-btn > i:first-child { display: none; }
+    body.sb-collapsed .sidebar .nav-act { display: flex; }
+}
+
+/* ---------------- Top bar: blue, the page path in white ---------------- */
+.app-header { background: var(--dft-blue); backdrop-filter: none; box-shadow: 0 1px 0 rgba(0, 0, 0, 0.08); color: #fff; }
+.app-header h1, #pageTitle { color: #fff; }
+#pageTitle .crumb { color: rgba(255, 255, 255, 0.78); font-weight: 500; }
+#pageTitle .crumb-sep::before { color: rgba(255, 255, 255, 0.7); }
+.app-header .user-chip, .app-header .me-picker { background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.22); color: #fff; }
+.app-header .user-chip .role { background: rgba(255, 255, 255, 0.2); color: #fff; }
+.app-header .user-chip button, .app-header .hdr-icon, .app-header .logout-btn, .app-header .sb-toggle {
+    background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.22); color: #fff;
+}
+.app-header .logout-btn:hover, .app-header .hdr-icon:hover, .app-header .sb-toggle:hover { background: rgba(255, 255, 255, 0.24); color: #fff; }
+
+/* ---------------- Cards: flat, white, thin borders ---------------- */
+.card { border-radius: var(--radius); box-shadow: var(--shadow); border: 1px solid #dbe2ec; }
+.card-title { color: var(--dft-ink); border-bottom-color: var(--dft-line); }
+.card-title .icon { background: #e9f1fd; color: var(--dft-blue); border-radius: 6px; }
+/* The page's tool bar: title, then its actions; the «add» action green */
+.list-bar { border-bottom: 1px solid var(--dft-line); padding-bottom: 12px; margin-bottom: 14px; }
+.list-bar .card-title { border-bottom: 0; padding-bottom: 0; }
+.list-bar .btn-primary, .btn.btn-add { background: var(--dft-green); border-color: var(--dft-green); box-shadow: none; }
+.list-bar .btn-primary:hover, .btn.btn-add:hover { background: var(--dft-green-dark); }
+.btn { border-radius: 5px; }
+.btn-sm { border-radius: 5px; }
+.btn-primary { box-shadow: none; }
+.btn-outline { border-radius: 5px; }
+
+/* ---------------- The search filters: a «بحث» box ---------------- */
+.list-filters {
+    background: #fff; border: 1px solid var(--dft-line); border-radius: var(--radius); padding: 0 14px 14px; gap: 10px; margin-bottom: 14px;
+}
+.list-filters::before {
+    content: 'بحث'; flex: 0 0 calc(100% + 28px); margin: 0 -14px 4px; padding: 11px 16px; background: var(--dft-pale);
+    border-bottom: 1px solid var(--dft-line); font-weight: 700; color: var(--dft-ink); border-start-start-radius: var(--radius); border-start-end-radius: var(--radius);
+}
+html.lang-en .list-filters::before { content: 'Search'; }
+.list-filters input[type="search"], .list-filters select, .list-filters input[type="date"] { border: 1px solid #ccd5e1; border-radius: 4px; min-height: 40px; background: #fff; }
+.list-filters input[type="search"]:focus, .list-filters select:focus { border-color: var(--dft-blue); box-shadow: 0 0 0 3px rgba(21, 101, 216, 0.12); }
+
+/* ---------------- Results: «النتائج» and white rows with separators ---------------- */
+.chips .chip { border-radius: 4px; }
+.chips .chip.on { background: var(--dft-blue); border-color: var(--dft-blue); color: #fff; }
+.list-totals { background: var(--dft-pale); border: 1px solid var(--dft-line); border-radius: var(--radius); padding: 8px 14px; }
+.table-wrapper { border-radius: var(--radius); border-color: var(--dft-line); }
+thead { background: var(--dft-pale); }
+thead th { color: #6a788a; font-weight: 600; padding-block: 13px; border-bottom: 1px solid var(--dft-line); }
+tbody tr { border-bottom: 1px solid #edf1f6; }
+tbody td { padding-block: 14px; }
+tbody tr:hover { background: #f8fafd; }
+.pill.ok, .badge.ok { background: #e3f6ec; color: #13874f; }
+.pill.warn { background: #fff2e0; color: #b9650b; }
+.pill.bad { background: #fde8e7; color: #c0392b; }
+
+/* ---------------- Dashboard: quick tiles, as in Daftra ---------------- */
+.quick-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-bottom: 18px; }
+.quick-tile {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 130px; padding: 18px 10px;
+    background: #fff; border: 1px solid #dbe2ec; border-radius: var(--radius); box-shadow: var(--shadow); cursor: pointer;
+    color: var(--dft-ink); font-size: 1rem; font-weight: 700; font-family: inherit; transition: transform 0.12s, box-shadow 0.12s;
+}
+.quick-tile i { font-size: 2rem; }
+.quick-tile:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(20, 40, 70, 0.1); }
+.quick-tile.t-green i { color: var(--dft-green); }
+.quick-tile.t-blue i { color: var(--dft-blue); }
+.quick-tile.t-teal i { color: #1aa3a3; }
+.quick-tile.t-violet i { color: #6b4fd8; }
+.quick-tile.t-orange i { color: #e08a1e; }
+.quick-tile.t-red i { color: #d24b4b; }
+@media (max-width: 640px) { .quick-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .quick-tile { min-height: 104px; } }
+.sidebar .nav-act[hidden] { display: none; }
+.list-totals:empty { display: none; }
+/* A phone: the page's own name only (the section is in the menu) */
+@media (max-width: 640px) { #pageTitle .crumb, #pageTitle .crumb-sep { display: none; } }
