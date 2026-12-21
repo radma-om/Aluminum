@@ -10,11 +10,15 @@ module.exports = [
         ar: ['القائمة الجانبية كما في دفترة: أقسام رئيسية تنطوي وتنفتح (المبيعات، التركيب والصيانة، المشتريات، المخزون والمنتجات، الحاسبات والتسعير، الموظفون، التقارير، الإعدادات)، وبداخل كل منها أقسامه الفرعية',
             'قسم الصفحة المفتوحة ينفتح وحده، والأقسام التي فتحتها تبقى مفتوحة على جهازك؛ والقسم الذي لا صلاحية لك في أي من أقسامه الفرعية لا يظهر',
             'عنوان الصفحة يبيّن مكانك: «المبيعات ‹ الفواتير والمدفوعات»؛ وقسم مطويّ فيه تنبيه (متابعة، موارد بشرية، عهدة) تظهر عليه نقطة حمراء',
-            'القائمة المطوية للأيقونات والقائمة على الجوال تعملان كما كانتا'],
+            'القائمة المطوية للأيقونات والقائمة على الجوال تعملان كما كانتا',
+            'شكل اللوحة كما في دفترة: قائمة جانبية فاتحة (الأقسام الفرعية في صندوق رمادي بلا أيقونات)، شريط علوي أزرق بالمسار، بطاقات مسطحة، صندوق «بحث» للفلاتر، أزرار «إضافة» خضراء، وصفوف نتائج بفواصل',
+            'اختصارات في القائمة («إنشاء عرض سعر»، «أمر عمل جديد») ومربعات اختصار سريعة في لوحة المؤشرات — لما يحق لك فتحه فقط'],
         en: ['The side menu as in Daftra: main sections that fold open (Sales, Installation & maintenance, Purchasing, Inventory & products, Calculators & pricing, Staff, Reports, Settings), each holding its sub-sections',
             'The section of the page on screen opens by itself, and the sections you open stay open on your device; a section with none of its sub-sections open to you is not shown',
             'The page title shows where you are: «Sales › Invoices & payments»; a folded section with something waiting (follow-up, HR, petty cash) shows a red dot',
-            'The menu folded to icons and the menu on phones work as before']
+            'The menu folded to icons and the menu on phones work as before',
+            'The look as in Daftra: a light side menu (sub-sections in a grey box, no icons), a blue top bar with the path, flat cards, a «Search» box for the filters, green «add» buttons and result rows with separators',
+            'Shortcuts in the menu («New quote», «New work order») and quick tiles on the dashboard — only for what you may open']
     },
     {
         version: '3.89.1', date: '2026-12-20',

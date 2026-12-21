@@ -715,6 +715,8 @@
     </style>
     <link rel="stylesheet" href="admin-ui.css">
     <link rel="stylesheet" href="admin-theme.css">
+    <!-- 3.90.0: the look as in Daftra (last: it only restyles) -->
+    <link rel="stylesheet" href="admin-daftra.css">
     <meta name="theme-color" content="#111b26">
 </head>
 <body>
@@ -735,6 +737,7 @@
                     <button class="tab-btn" data-tab="leads" onclick="switchTab('leads')" title="متابعة العملاء"><i class="fas fa-headset"></i><span class="t-label">متابعة العملاء</span><span class="count" id="leadsBadge" hidden></span></button>
                     <button class="tab-btn" data-tab="customers" onclick="switchTab('customers')" title="العملاء"><i class="fas fa-address-book"></i><span class="t-label">العملاء</span></button>
                     <button class="tab-btn" data-tab="quotes" onclick="switchTab('quotes')" title="طلبات العروض"><i class="fas fa-file-invoice-dollar"></i><span class="t-label">طلبات العروض</span></button>
+                    <button type="button" class="nav-act" data-for="quotes" onclick="openQuoteBuilder()" title="إنشاء عرض سعر"><i class="fas fa-plus"></i><span class="t-label">إنشاء عرض سعر</span></button>
                     <button class="tab-btn" data-tab="invoices" onclick="switchTab('invoices')" title="الفواتير والمدفوعات"><i class="fas fa-receipt"></i><span class="t-label">الفواتير والمدفوعات</span></button>
                     <button class="tab-btn" data-tab="offers" onclick="switchTab('offers')" title="العروض والهدايا" hidden><i class="fas fa-tags"></i><span class="t-label">العروض والهدايا</span></button>
                 </div>
@@ -743,6 +746,7 @@
                 <button type="button" class="nav-head" onclick="navToggle('ops')" aria-expanded="false" title="التركيب والصيانة"><i class="fas fa-screwdriver-wrench"></i><span class="t-label">التركيب والصيانة</span><i class="fas fa-chevron-down nav-caret" aria-hidden="true"></i></button>
                 <div class="nav-sub">
                     <button class="tab-btn" data-tab="work_orders" onclick="switchTab('work_orders')" title="أوامر العمل"><i class="fas fa-screwdriver-wrench"></i><span class="t-label">أوامر العمل</span></button>
+                    <button type="button" class="nav-act" data-for="work_orders" onclick="navNewWorkOrder()" title="أمر عمل جديد"><i class="fas fa-plus"></i><span class="t-label">أمر عمل جديد</span></button>
                     <button class="tab-btn" data-tab="tracking" onclick="switchTab('tracking')" title="تتبع الفريق" hidden><i class="fas fa-location-dot"></i><span class="t-label">تتبع الفريق</span></button>
                 </div>
             </div>
@@ -860,6 +864,8 @@
                 <button class="btn btn-outline btn-sm" onclick="loadDashboard()"><i class="fas fa-rotate"></i> تحديث</button>
                 <span class="muted" id="dashUpdated"></span>
             </div>
+            <!-- 3.90.0: quick tiles as in Daftra (admin-nav.js: only what this account may open) -->
+            <div class="quick-tiles" id="quickTiles"></div>
             <div id="dashBody">
                 <section id="pulse" class="pulse" hidden aria-label="نبض اليوم"></section>
                 <section id="bonusPulse" class="my-bonus" hidden aria-label="العمولات هذا الشهر"></section>
@@ -1593,7 +1599,7 @@
                     </table></div>
                 </div>
                 <div id="stk_stocktakes" hidden>
-                    <div class="form-buttons" style="justify-content:flex-start"><button class="btn btn-primary btn-sm" onclick="stkNewStocktake()"><i class="fas fa-plus"></i> جرد جديد</button></div>
+                    <div class="form-buttons" style="justify-content:flex-start"><button class="btn btn-primary btn-add btn-sm" onclick="stkNewStocktake()"><i class="fas fa-plus"></i> جرد جديد</button></div>
                     <div class="table-wrapper"><table class="stack-table">
                         <thead><tr><th>الرقم</th><th>المكان</th><th>الحالة</th><th>التاريخ</th><th></th></tr></thead>
                         <tbody id="stkStBody"></tbody>
@@ -1622,7 +1628,7 @@
             <div class="card">
                 <div class="list-bar">
                     <div class="card-title"><span class="icon"><i class="fas fa-truck-field"></i></span> الموردون والمشتريات</div>
-                    <button class="btn btn-primary btn-sm" id="purNewBtn" onclick="purNew()"><i class="fas fa-plus"></i> <span id="purNewLabel">مورد جديد</span></button>
+                    <button class="btn btn-primary btn-add btn-sm" id="purNewBtn" onclick="purNew()"><i class="fas fa-plus"></i> <span id="purNewLabel">مورد جديد</span></button>
                 </div>
                 <p class="status-text" style="margin:0 0 10px">أمر شراء ← استلام (جزئي أو كامل) ← فاتورة المورد ← الدفع. ترحيل فاتورة المورد يسجّل تكلفة كل صنف في «أسعار الشراء» مرة واحدة (مع الشحن والمصروفات الموزعة، بلا الضريبة)، ولا يغيّر تسعير الشرائح بـ LME.</p>
                 <div class="chips" id="purViews" style="margin-bottom:10px">
@@ -2210,7 +2216,7 @@
                         <option value="cancelled">ملغى</option>
                     </select>
                     <button class="btn btn-outline btn-sm" onclick="loadQuotes()">تحديث</button>
-                    <button class="btn btn-primary btn-sm" onclick="openQuoteBuilder()"><i class="fas fa-plus"></i> عرض سعر جديد</button>
+                    <button class="btn btn-primary btn-add btn-sm" onclick="openQuoteBuilder()"><i class="fas fa-plus"></i> عرض سعر جديد</button>
                     <button class="btn btn-outline btn-sm" id="qbCostBtn" hidden onclick="openQuoteBuilder({ costOnly: true })"><i class="fas fa-calculator"></i> حاسبة التكلفة والربح</button>
                     <a class="btn btn-accent btn-sm" href="calculator.html" target="_blank">فتح حاسبة العملاء</a>
                     <span class="manager-only status-text" style="margin-inline-start:auto">صلاحية العروض الجديدة
@@ -2248,7 +2254,7 @@
             <div class="card">
                 <div class="list-bar">
                     <div class="card-title"><span class="icon"><i class="fas fa-address-book"></i></span> العملاء <span class="list-total" id="custListCount" aria-live="polite"></span></div>
-                    <button class="btn btn-primary btn-sm" onclick="editCustomer(null)"><i class="fas fa-plus"></i> عميل جديد</button>
+                    <button class="btn btn-primary btn-add btn-sm" onclick="editCustomer(null)"><i class="fas fa-plus"></i> عميل جديد</button>
                     <details class="list-more" id="custMore">
                         <summary class="btn btn-outline btn-sm">المزيد <i class="fas fa-chevron-down"></i></summary>
                         <div class="menu">

@@ -2952,6 +2952,7 @@ window.I18N_EN = {
     "🤖 المساعد الذكي ·": "🤖 AI assistant ·",
     "🧾 فاتورة": "🧾 Invoice",
     // 3.90.0 — the side menu's main sections
+    'إنشاء عرض سعر': 'New quote',
     'التركيب والصيانة': 'Installation & maintenance',
     'المشتريات': 'Purchasing',
     'المخزون والمنتجات': 'Inventory & products',

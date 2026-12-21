@@ -53,3 +53,36 @@ window.switchTab = function (tabId) {
     const active = document.querySelector('.tab-btn.active');
     if (active) navShow(active.dataset.tab);
 })();
+
+/* «أمر عمل جديد» from the menu: the work orders page, then the new order window (the office only) */
+function navNewWorkOrder() {
+    switchTab('work_orders');
+    if (typeof newWorkOrder === 'function') newWorkOrder();
+}
+
+/* Quick tiles on the dashboard, as in Daftra: only what this account may open (its tab is shown) */
+const NAV_TILES = [
+    { tab: 'quotes', label: 'إنشاء عرض سعر', icon: 'fa-plus', cls: 't-blue', run: () => openQuoteBuilder() },
+    { tab: 'quotes', label: 'عروض الأسعار', icon: 'fa-file-invoice-dollar', cls: 't-violet' },
+    { tab: 'invoices', label: 'الفواتير', icon: 'fa-receipt', cls: 't-teal' },
+    { tab: 'customers', label: 'العملاء', icon: 'fa-users', cls: 't-green' },
+    { tab: 'work_orders', label: 'أوامر العمل', icon: 'fa-screwdriver-wrench', cls: 't-orange' },
+    { tab: 'inventory', label: 'المخزون', icon: 'fa-boxes-stacked', cls: 't-red' }
+];
+function navTiles() {
+    const box = $id('quickTiles');
+    if (!box) return;
+    const shown = (tab) => { const b = document.querySelector(`.tab-btn[data-tab="${tab}"]`); return b && !b.hidden; };
+    const tiles = NAV_TILES.filter((t) => shown(t.tab));
+    box.innerHTML = tiles.map((t, i) => `<button type="button" class="quick-tile ${t.cls}" data-i="${NAV_TILES.indexOf(t)}"><i class="fas ${t.icon}"></i><span>${esc(t.label)}</span></button>`).join('');
+    box.hidden = !tiles.length;
+    box.querySelectorAll('.quick-tile').forEach((b) => b.addEventListener('click', () => { const t = NAV_TILES[Number(b.dataset.i)]; if (t.run) t.run(); else switchTab(t.tab); }));
+    // A technician does not open new work orders: the menu's action follows
+    const act = document.querySelector('.nav-act[data-for="work_orders"]');
+    if (act) act.hidden = typeof ME !== 'undefined' && ME && ME.role === 'technician';
+}
+const switchTabBeforeTiles = window.switchTab;
+window.switchTab = function (tabId) {
+    switchTabBeforeTiles(tabId);
+    if (tabId === 'dashboard') navTiles();
+};
