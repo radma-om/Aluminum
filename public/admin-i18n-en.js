@@ -2951,6 +2951,12 @@ window.I18N_EN = {
     "🙋 عميل يطلب التواصل مع فريق المبيعات": "🙋 A customer asks to talk to the sales team",
     "🤖 المساعد الذكي ·": "🤖 AI assistant ·",
     "🧾 فاتورة": "🧾 Invoice",
+    // 3.90.0 — the side menu's main sections
+    'التركيب والصيانة': 'Installation & maintenance',
+    'المشتريات': 'Purchasing',
+    'المخزون والمنتجات': 'Inventory & products',
+    'الحاسبات والتسعير': 'Calculators & pricing',
+    'التقارير': 'Reports',
     // 3.88.0 — profitability
     'الربحية': 'Profitability',
     'لكل فاتورة: الإيراد قبل الضريبة بعد الإشعارات الدائنة، ناقص المواد المصروفة لأوامر عملها بتكلفتها يوم الصرف (أو التكلفة التقديرية قبل الصرف)، ناقص العمولات المعتمدة. العمالة والمصاريف العامة غير محمّلة بعد، فهذا ربح إجمالي.': 'Per invoice: revenue before VAT after credit notes, less the materials issued to its work orders at their cost on the day of issue (or the estimated cost before anything is issued), less the approved commissions. Labour and overheads are not loaded yet, so this is a gross profit.',

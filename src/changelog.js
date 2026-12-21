@@ -6,6 +6,17 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.90.0', date: '2026-12-21',
+        ar: ['القائمة الجانبية كما في دفترة: أقسام رئيسية تنطوي وتنفتح (المبيعات، التركيب والصيانة، المشتريات، المخزون والمنتجات، الحاسبات والتسعير، الموظفون، التقارير، الإعدادات)، وبداخل كل منها أقسامه الفرعية',
+            'قسم الصفحة المفتوحة ينفتح وحده، والأقسام التي فتحتها تبقى مفتوحة على جهازك؛ والقسم الذي لا صلاحية لك في أي من أقسامه الفرعية لا يظهر',
+            'عنوان الصفحة يبيّن مكانك: «المبيعات ‹ الفواتير والمدفوعات»؛ وقسم مطويّ فيه تنبيه (متابعة، موارد بشرية، عهدة) تظهر عليه نقطة حمراء',
+            'القائمة المطوية للأيقونات والقائمة على الجوال تعملان كما كانتا'],
+        en: ['The side menu as in Daftra: main sections that fold open (Sales, Installation & maintenance, Purchasing, Inventory & products, Calculators & pricing, Staff, Reports, Settings), each holding its sub-sections',
+            'The section of the page on screen opens by itself, and the sections you open stay open on your device; a section with none of its sub-sections open to you is not shown',
+            'The page title shows where you are: «Sales › Invoices & payments»; a folded section with something waiting (follow-up, HR, petty cash) shows a red dot',
+            'The menu folded to icons and the menu on phones work as before']
+    },
+    {
         version: '3.89.1', date: '2026-12-20',
         ar: ['إصلاح: عرض السعر الملغى يظهر «ملغى» (مع اسم من ألغاه وسببه) في ملف العميل وفي المتابعة، لا حالته السابقة مثل «مقبول»',
             'زر «نسخ» مباشرة في قائمة عروض الأسعار وفي ملف العميل، دون فتح العرض'],

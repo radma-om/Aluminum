@@ -398,3 +398,37 @@ td.money, th.money { text-align: end; font-variant-numeric: tabular-nums; white-
 .qb-line.qb-free { grid-template-columns: 2fr 0.7fr 0.8fr 0.9fr 0.9fr 0.8fr 0.8fr 0.9fr auto; }
 .req { color: #a93226; }
 @media (max-width: 700px) { .qb-line.qb-free { grid-template-columns: 1fr 1fr; } }
+
+/* ---------------- 3.90.0: the side menu as in Daftra — main sections that fold open ---------------- */
+.nav-sec { margin-top: 2px; }
+.nav-head {
+    display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 0; border-radius: 9px;
+    background: transparent; color: rgba(255, 255, 255, 0.86); font-size: 0.92rem; font-weight: 600; cursor: pointer; text-align: start;
+}
+.nav-head > i:first-child { width: 20px; text-align: center; opacity: 0.85; }
+.nav-head .t-label { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-head:hover { background: rgba(255, 255, 255, 0.07); }
+.nav-caret { font-size: 0.7rem; opacity: 0.6; transition: transform 0.2s; }
+.nav-sec.open .nav-caret { transform: rotate(180deg); }
+.nav-sub { display: none; padding-inline-start: 14px; margin-inline-start: 18px; border-inline-start: 1px solid rgba(255, 255, 255, 0.12); }
+.nav-sec.open .nav-sub { display: block; }
+.nav-sub .tab-btn { font-size: 0.86rem; padding-block: 8px; }
+/* The section holding the page on screen */
+.nav-sec:has(.tab-btn.active) > .nav-head { color: #fff; }
+/* A closed section with a waiting count inside (follow-up, HR, petty cash): a dot on it */
+.nav-sec:not(.open):has(.count:not([hidden])) > .nav-head::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--brand-red, #c0392b); }
+/* A section none of whose sub-sections this account may open */
+.nav-sec:not(:has(.tab-btn:not([hidden]))) { display: none; }
+/* Folded to icons: no sections, the sub-sections as icons */
+body.sb-collapsed .nav-head { display: none; }
+body.sb-collapsed .nav-sub { display: block; padding: 0; margin: 0; border: 0; }
+body.sb-collapsed .nav-sec + .nav-sec { border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 4px; margin-top: 4px; }
+@media (max-width: 900px) {
+    body.sb-collapsed .nav-head { display: flex; }
+    body.sb-collapsed .nav-sub { display: none; padding-inline-start: 14px; margin-inline-start: 18px; border-inline-start: 1px solid rgba(255, 255, 255, 0.12); }
+    body.sb-collapsed .nav-sec.open .nav-sub { display: block; }
+}
+/* The page title with its section: «المبيعات ‹ الفواتير» */
+#pageTitle .crumb { color: var(--text-light, #6b7a89); font-weight: 600; }
+#pageTitle .crumb-sep::before { content: '‹'; margin: 0 8px; color: var(--text-light, #9aa6b2); font-weight: 400; }
+html.lang-en #pageTitle .crumb-sep::before { content: '›'; }
