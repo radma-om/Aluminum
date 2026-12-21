@@ -1765,7 +1765,45 @@ function addMtRow(m = {}) {
          <td><input class="i-active" type="checkbox" ${m.active === 0 ? '' : 'checked'}></td>` +
         cell('i-link', m.link, 'url', 160) +
         `<td><button class="btn btn-outline btn-sm" onclick="this.closest('tr').remove()">حذف</button></td>`;
+    // Without the cost column the browser can't compute cost + profit: it keeps the server's price while the
+    // profit and the fixed price are as loaded, and says «عند الحفظ» once they change (the server computes it)
+    tr.dataset.loaded = JSON.stringify([m.profit_percent ?? '', m.price ?? '', m.sell_price ?? null, motorsData.profit_percent ?? '']);
     $id('mtRows').appendChild(tr);
+}
+
+/* The server's sellPrice (src/motors.js) in the browser: fixed price if set, else cost + profit (the item's, else
+   the default); null = no price yet. Lets «سعر البيع» follow the profit % and the fixed price as they are typed. */
+const mtNum = (v) => (v === '' || v == null || !Number.isFinite(Number(v)) ? null : Number(v));
+const mtRound2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+function mtSellPrice({ cost, profit, price, defaultProfit }) {
+    if (mtNum(price) != null) return mtRound2(mtNum(price));
+    if (mtNum(cost) == null) return null;
+    const p = mtNum(profit) ?? mtNum(defaultProfit) ?? 0;
+    return mtRound2(mtNum(cost) * (1 + p / 100));
+}
+
+function refreshMtSell(tr) {
+    const val = (cls) => tr.querySelector('.' + cls).value;
+    const out = tr.querySelector('.i-sell');
+    const show = (n) => { out.textContent = n != null ? Number(n).toFixed(3) : '—'; };
+    if (tr.querySelector('.i-cost') || mtNum(val('i-price')) != null) {
+        show(mtSellPrice({ cost: tr.querySelector('.i-cost') ? val('i-cost') : '', profit: val('i-profit'),
+            price: val('i-price'), defaultProfit: $id('mtProfit').value }));
+        return;
+    }
+    const [profit, price, sell, def] = JSON.parse(tr.dataset.loaded || '[]');
+    const unchanged = String(profit) === val('i-profit') && String(price) === val('i-price') &&
+        (val('i-profit') !== '' || String(def) === $id('mtProfit').value);
+    if (unchanged) show(sell);
+    else out.textContent = 'عند الحفظ';
+}
+
+function refreshAllMtSell() {
+    const def = $id('mtProfit').value;
+    for (const tr of $id('mtRows').children) {
+        tr.querySelector('.i-profit').placeholder = def;
+        refreshMtSell(tr);
+    }
 }
 
 /* Show one section's items; hidden rows are still saved */

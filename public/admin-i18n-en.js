@@ -1748,6 +1748,7 @@ window.I18N_EN = {
     "تم التنزيل ✓": "Downloaded ✓",
     "تم التواصل": "Contacted",
     "تم الحفظ ✓": "Saved ✓",
+    "عند الحفظ": "On save",
     "تم الحفظ ✓ لكن لم تصل رسالة واتساب للعميل:": "Saved ✓ but the WhatsApp message did not reach the customer:",
     "تم الحفظ ✓ — تُطبَّق على العروض الجديدة": "Saved ✓ — applies to new quotes",
     "تم الرد": "Replied",
