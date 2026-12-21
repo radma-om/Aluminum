@@ -775,6 +775,13 @@ function migrate(db) {
              WHERE external_ref IS NOT NULL AND external_ref != ''`);
     // Gate motors have their own installation fee per wilayah (NULL = set after a site visit)
     addColumns('regions', { motor_installation_fee: 'REAL' });
+    // 3.91.0: overhead gates and gate motors have their own delivery fee per wilayah (NULL = no delivery line).
+    // The motors used the shutter delivery fee until now: it is copied once so their prices do not change.
+    {
+        const had = db.prepare('PRAGMA table_info(regions)').all().some((c) => c.name === 'motor_delivery_fee');
+        addColumns('regions', { overhead_delivery_fee: 'REAL', motor_delivery_fee: 'REAL' });
+        if (!had) db.exec('UPDATE regions SET motor_delivery_fee = delivery_fee WHERE delivery_fee > 0');
+    }
     // MazBot webhook requests: the signature check result (verified / bad / missing / unchecked in local compatibility mode)
     addColumns('inbound_events', { signature: 'TEXT' });
     // The agent's current business in a conversation (RADMA / PANORAMA) when Panorama's tools are on

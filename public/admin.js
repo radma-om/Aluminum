@@ -737,7 +737,7 @@ async function extendQuote(id, current) {
 /* The customer discount (promotion): the calculators it covers and, in each, the parts */
 const PROMO_KINDS = {
     rolling_shutter: { name: 'بوابات الرول شتر', parts: { slats: 'الشرائح', accessories: 'الإكسسوارات', motor: 'المحرك', installation: 'التركيب', delivery: 'التوصيل' } },
-    overhead: { name: 'بوابات الأوفرهيد', parts: { gate: 'البوابة', motor: 'المحرك', installation: 'التركيب' } },
+    overhead: { name: 'بوابات الأوفرهيد', parts: { gate: 'البوابة', motor: 'المحرك', installation: 'التركيب', delivery: 'التوصيل' } },
     motors: { name: 'مكائن البوابات', parts: { kit: 'المكينة (الطقم)', parts: 'القطع الإضافية', installation: 'التركيب', delivery: 'التوصيل' } }
 };
 const localDay = () => new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 10);
@@ -1682,15 +1682,16 @@ function renderOhRegions() {
             <td>${esc(r.name)}</td>
             <td>${r.active ? '✓' : '—'}</td>
             <td><input type="number" min="0" step="0.5" id="oi${r.id}" value="${r.overhead_installation_fee ?? ''}" placeholder="غير متاح" style="width:110px"></td>
+            <td><input type="number" min="0" step="0.5" id="od${r.id}" value="${r.overhead_delivery_fee ?? ''}" placeholder="بدون" style="width:90px"></td>
             <td><button class="btn btn-outline btn-sm" onclick="saveOhRegion(${r.id}, this)">حفظ</button></td>
         </tr>`).join('');
 }
 
 async function saveOhRegion(id, btn) {
     try {
-        const r = await api('PUT', `/api/admin/regions/${id}`, { overhead_installation_fee: $id('oi' + id).value });
+        const r = await api('PUT', `/api/admin/regions/${id}`, { overhead_installation_fee: $id('oi' + id).value, overhead_delivery_fee: $id('od' + id).value });
         const i = overheadData.regions.findIndex((x) => x.id === id);
-        overheadData.regions[i] = { ...overheadData.regions[i], overhead_installation_fee: r.overhead_installation_fee };
+        overheadData.regions[i] = { ...overheadData.regions[i], overhead_installation_fee: r.overhead_installation_fee, overhead_delivery_fee: r.overhead_delivery_fee };
         btn.textContent = '✓';
         setTimeout(() => { btn.textContent = 'حفظ'; }, 1500);
     } catch (err) {
@@ -1853,15 +1854,16 @@ function renderMtRegions() {
             <td>${esc(r.name)}</td>
             <td>${r.active ? '✓' : '—'}</td>
             <td><input type="number" min="0" step="0.5" id="mi${r.id}" value="${r.motor_installation_fee ?? ''}" placeholder="بعد المعاينة" style="width:110px"></td>
+            <td><input type="number" min="0" step="0.5" id="md${r.id}" value="${r.motor_delivery_fee ?? ''}" placeholder="بدون" style="width:90px"></td>
             <td><button class="btn btn-outline btn-sm" onclick="saveMtRegion(${r.id}, this)">حفظ</button></td>
         </tr>`).join('');
 }
 
 async function saveMtRegion(id, btn) {
     try {
-        const r = await api('PUT', `/api/admin/regions/${id}`, { motor_installation_fee: $id('mi' + id).value });
+        const r = await api('PUT', `/api/admin/regions/${id}`, { motor_installation_fee: $id('mi' + id).value, motor_delivery_fee: $id('md' + id).value });
         const i = motorsData.regions.findIndex((x) => x.id === id);
-        motorsData.regions[i] = { ...motorsData.regions[i], motor_installation_fee: r.motor_installation_fee };
+        motorsData.regions[i] = { ...motorsData.regions[i], motor_installation_fee: r.motor_installation_fee, motor_delivery_fee: r.motor_delivery_fee };
         btn.textContent = '✓';
         setTimeout(() => { btn.textContent = 'حفظ'; }, 1500);
     } catch (err) {

@@ -410,11 +410,12 @@ function allowedSettings(user, body) {
     return out;
 }
 
-/* A wilayah's fees: shutter staff change all of them; overhead / motors staff only their own fee */
+/* A wilayah's fees: shutter staff change all of them; overhead / motors staff only their own fees (installation, delivery) */
 function allowedRegionFields(user, body) {
     if (can(user, 'doors')) return true;
     const keys = Object.keys(body || {});
-    const mine = [...(can(user, 'overhead') ? ['overhead_installation_fee'] : []), ...(can(user, 'motors') ? ['motor_installation_fee'] : [])];
+    const mine = [...(can(user, 'overhead') ? ['overhead_installation_fee', 'overhead_delivery_fee'] : []),
+        ...(can(user, 'motors') ? ['motor_installation_fee', 'motor_delivery_fee'] : [])];
     return keys.length > 0 && keys.every((k) => mine.includes(k));
 }
 

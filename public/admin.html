@@ -1916,15 +1916,15 @@
             <div class="card">
                 <div class="card-title">
                     <span class="icon">M</span>
-                    سعر تركيب الأوفرهيد لكل ولاية
+                    سعر تركيب وتوصيل الأوفرهيد لكل ولاية
                 </div>
-                <p class="status-text" style="margin: 0 0 10px;">تظهر الولاية في حاسبة الأوفرهيد إذا كان لها سعر تركيب، وكانت هي ومحافظتها مفعّلتين (التفعيل من تبويب «بوابات الشتر»). اترك السعر فارغاً لإخفائها من حاسبة الأوفرهيد فقط.</p>
+                <p class="status-text" style="margin: 0 0 10px;">تظهر الولاية في حاسبة الأوفرهيد إذا كان لها سعر تركيب، وكانت هي ومحافظتها مفعّلتين (التفعيل من تبويب «بوابات الشتر»). اترك السعر فارغاً لإخفائها من حاسبة الأوفرهيد فقط. التوصيل يُضاف مرة واحدة لكل طلب، واتركه فارغاً إذا لم يكن هناك رسوم توصيل.</p>
                 <div class="filter-row">
                     <select id="ohGovFilter" onchange="renderOhRegions()"><option value="">كل المحافظات</option></select>
                 </div>
                 <div class="table-wrapper">
                     <table>
-                        <thead><tr><th>المحافظة</th><th>الولاية</th><th>مفعّلة</th><th>تركيب الأوفرهيد (ر.ع)</th><th></th></tr></thead>
+                        <thead><tr><th>المحافظة</th><th>الولاية</th><th>مفعّلة</th><th>تركيب الأوفرهيد (ر.ع)</th><th>التوصيل (ر.ع)</th><th></th></tr></thead>
                         <tbody id="ohRegionsBody"></tbody>
                     </table>
                 </div>
@@ -1988,9 +1988,9 @@
             <div class="card">
                 <div class="card-title">
                     <span class="icon">M</span>
-                    سعر التركيب الأساسي للمكائن لكل ولاية
+                    سعر التركيب الأساسي والتوصيل للمكائن لكل ولاية
                 </div>
-                <p class="status-text" style="margin: 0 0 10px;">هذا هو السعر الأساسي لتركيب مكينة واحدة في الولاية، وتُضاف إليه «إضافة على التركيب» الخاصة بالقسم. إذا تركت السعر فارغاً لولاية فيُكتب للعميل «رسوم التركيب تُحدد بعد المعاينة». التوصيل يُؤخذ من سعر توصيل الولاية في تبويب «بوابات الشتر».</p>
+                <p class="status-text" style="margin: 0 0 10px;">هذا هو السعر الأساسي لتركيب مكينة واحدة في الولاية، وتُضاف إليه «إضافة على التركيب» الخاصة بالقسم. إذا تركت السعر فارغاً لولاية فيُكتب للعميل «رسوم التركيب تُحدد بعد المعاينة». التوصيل يُضاف مرة واحدة لكل طلب، واتركه فارغاً إذا لم يكن هناك رسوم توصيل.</p>
                 <div class="filter-row">
                     <select id="mtGovFilter" onchange="renderMtRegions()"><option value="">كل المحافظات</option></select>
                     <button class="btn btn-outline btn-sm" onclick="copyMtInstallation('overhead')">نسخ أسعار تركيب الأوفرهيد للفارغ</button>
@@ -1999,7 +1999,7 @@
                 </div>
                 <div class="table-wrapper">
                     <table>
-                        <thead><tr><th>المحافظة</th><th>الولاية</th><th>مفعّلة</th><th>التركيب الأساسي (ر.ع)</th><th></th></tr></thead>
+                        <thead><tr><th>المحافظة</th><th>الولاية</th><th>مفعّلة</th><th>التركيب الأساسي (ر.ع)</th><th>التوصيل (ر.ع)</th><th></th></tr></thead>
                         <tbody id="mtRegionsBody"></tbody>
                     </table>
                 </div>
