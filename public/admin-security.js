@@ -93,6 +93,7 @@ const AUDIT_FIELD_NAMES = {
     company_whatsapp: 'واتساب الشركة', mazbot_recipients: 'أرقام تنبيهات المبيعات', public_base_url: 'الرابط العام',
     motors_profit_percent: 'نسبة ربح المكائن', name: 'الاسم', price: 'السعر', price_per_m2: 'سعر المتر المربع',
     installation_fee: 'رسوم التركيب', overhead_installation_fee: 'تركيب الأوفرهيد', motor_installation_fee: 'تركيب المكائن',
+    overhead_delivery_fee: 'توصيل الأوفرهيد', motor_delivery_fee: 'توصيل المكائن',
     status: 'الحالة', role: 'الدور', permissions_json: 'الأقسام', active: 'مفعّل', display_name: 'الاسم الظاهر',
     username: 'اسم المستخدم', assigned_to: 'الموظف المتابع', leads_scope: 'نطاق العملاء', url: 'الرابط', events: 'الأحداث'
 };

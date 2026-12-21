@@ -3,8 +3,9 @@
    site's overhead calculator: the customer picks a type and the
    nearest larger standard size, a motor and the wilayah; the price is
    a range (it depends on the color):
-       from = size price from + motor + installation
-       to   = size price to   + motor + installation
+       from = size price from + motor + installation (+ delivery)
+       to   = size price to   + motor + installation (+ delivery)
+   Delivery: the wilayah's overhead delivery fee, once per order.
    Site prices exclude VAT, so VAT is added on top (as for the shutters).
    ============================================================= */
 const { getSettings } = require('./db');
@@ -74,8 +75,8 @@ function overheadPrice(db, { gateType, heightCm, widthCm, motorId, regionId }) {
     const motor = motors.find((m) => m.id === Number(motorId));
     if (!motor) throw err400('اختر المحرك');
     const region = getRegion(db, regionId);
-    const install = region && db.prepare('SELECT overhead_installation_fee AS fee FROM regions WHERE id = ?').get(region.id).fee;
     if (!region) throw err400('اختر المحافظة والولاية');
+    const { install, delivery } = db.prepare('SELECT overhead_installation_fee AS install, overhead_delivery_fee AS delivery FROM regions WHERE id = ?').get(region.id);
     if (install == null) throw err400(`تركيب بوابات الأوفرهيد غير متاح حالياً في ولاية ${region.name} — يحتاج تواصل فريق المبيعات`);
 
     const vatPercent = Number(getSettings(db).vat_percent) || 0;
@@ -84,6 +85,8 @@ function overheadPrice(db, { gateType, heightCm, widthCm, motorId, regionId }) {
         { ...service('المحرك', motor.name, motor.price), part: 'motor', ...described(motor.description) },
         { ...service('التركيب', region.name, install), part: 'installation' }
     ];
+    // Delivery: the wilayah's overhead delivery fee, once per order (empty / 0 = no delivery line)
+    if (Number(delivery) > 0) items.push({ ...service('التوصيل', region.name, delivery), part: 'delivery' });
     const subtotal = roundMoney(items.reduce((sum, i) => sum + i.line_total, 0));
     const subtotalTo = roundMoney(items.reduce((sum, i) => sum + (i.line_total_to ?? i.line_total), 0));
     const vat = roundMoney(subtotal * vatPercent / 100);
@@ -99,7 +102,7 @@ function overheadPrice(db, { gateType, heightCm, widthCm, motorId, regionId }) {
             ['المقاس', `العرض ${size.width_cm} سم — الارتفاع ${size.height_cm} سم`],
             ['المحرك', motor.name]
         ],
-        delivery_installation: 'شامل التركيب والملحقات الأساسية — اختلاف السعر ضمن النطاق حسب اللون',
+        delivery_installation: `شامل التركيب${Number(delivery) > 0 ? ' والتوصيل' : ''} والملحقات الأساسية — اختلاف السعر ضمن النطاق حسب اللون`,
         gate: { gate_type: size.gate_type, width_cm: size.width_cm, height_cm: size.height_cm, motor: motor.name, region: region.name },
         region
     }, 'overhead', { units: 1 });

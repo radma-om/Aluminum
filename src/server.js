@@ -3156,7 +3156,7 @@ function createApp(db, { agentClient } = {}) {
         const { sizes, motors, type_descriptions: typeDescriptions } = overhead.loadOverhead(db, { includeInactive: true });
         res.json({
             sizes: hideCost(sizes, req.user), motors: hideCost(motors, req.user), sees_cost: seesCost(req.user), type_descriptions: typeDescriptions,
-            regions: db.prepare(`SELECT id, name, governorate, active, overhead_installation_fee FROM regions
+            regions: db.prepare(`SELECT id, name, governorate, active, overhead_installation_fee, overhead_delivery_fee, delivery_fee FROM regions
                                  ORDER BY governorate, name`).all()
         });
     });
@@ -3231,7 +3231,7 @@ function createApp(db, { agentClient } = {}) {
             profit_percent: motors.profitPercent(getSettings(db)),
             sees_cost: seesCost(user),
             kinds: motors.KINDS, units: motors.UNITS,
-            regions: db.prepare(`SELECT id, name, governorate, active, motor_installation_fee, overhead_installation_fee, installation_fee
+            regions: db.prepare(`SELECT id, name, governorate, active, motor_installation_fee, motor_delivery_fee, overhead_installation_fee, installation_fee, delivery_fee
                                  FROM regions ORDER BY governorate, name`).all()
         };
     };
@@ -3369,8 +3369,9 @@ function createApp(db, { agentClient } = {}) {
         // Only fields that were sent change (saving fees must not re-enable a disabled wilayah)
         const keep = (key) => (b[key] === undefined ? current[key] : fee(b[key]));
         const info = db.prepare(`UPDATE regions SET delivery_fee = ?, installation_fee = ?, overhead_installation_fee = ?,
-                                 motor_installation_fee = ?, active = ? WHERE id = ?`)
+                                 motor_installation_fee = ?, overhead_delivery_fee = ?, motor_delivery_fee = ?, active = ? WHERE id = ?`)
             .run(keep('delivery_fee'), keep('installation_fee'), keep('overhead_installation_fee'), keep('motor_installation_fee'),
+                keep('overhead_delivery_fee'), keep('motor_delivery_fee'),
                 b.active === undefined ? current.active : (b.active ? 1 : 0), id);
         if (!info.changes) throw httpError(404, 'الولاية غير موجودة');
         res.json(db.prepare('SELECT * FROM regions WHERE id = ?').get(Number(req.params.id)));

@@ -19,7 +19,7 @@ const KINDS = { rolling_shutter: 'بوابات الرول شتر', overhead: 'ب
 /* What each calculator's lines are made of (engines tag every line with one of these) */
 const PARTS = {
     rolling_shutter: { slats: 'الشرائح', accessories: 'الإكسسوارات', motor: 'المحرك', installation: 'التركيب', delivery: 'التوصيل' },
-    overhead: { gate: 'البوابة', motor: 'المحرك', installation: 'التركيب' },
+    overhead: { gate: 'البوابة', motor: 'المحرك', installation: 'التركيب', delivery: 'التوصيل' },
     motors: { kit: 'المكينة (الطقم)', parts: 'القطع الإضافية', installation: 'التركيب', delivery: 'التوصيل' }
 };
 const MAX_PERCENT = 50;

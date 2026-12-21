@@ -282,3 +282,39 @@ test('a payment recorded late, dated in a month already closed: counted in the f
     assert.equal(bonuses.statement(db, last).people.find((p) => p.user_id === ahmed.id).base, 3000);
     assert.equal(bonuses.statement(db, month).people.find((p) => p.user_id === ahmed.id).base, 0);
 });
+
+test('a technician on an overhead / motors order: the commission is on the installation only, never the delivery', () => {
+    const db = openDatabase(':memory:');
+    const { overheadPrice } = require('../src/overhead');
+    const { motorPrice } = require('../src/motors');
+    const tech = staff.create(db, { username: 'tech2', display_name: 'ناصر الفني', password: 'pass-12345', role: 'technician' });
+    bonuses.setPlan(db, tech.id, { target: 0, percent: 10 });
+    const t = { role: 'technician', id: tech.id, display_name: 'ناصر الفني' };
+    const nizwa = db.prepare("SELECT id FROM regions WHERE name = 'نزوى'").get().id;
+    db.prepare('UPDATE regions SET overhead_delivery_fee = 15, motor_installation_fee = 25, motor_delivery_fee = 10 WHERE id = ?').run(nizwa);
+    db.prepare('UPDATE motor_items SET cost = 100 WHERE cost IS NULL OR cost = 0').run();
+
+    const motor = db.prepare('SELECT id FROM overhead_motors ORDER BY sort_order, id LIMIT 1').get().id;
+    const section = db.prepare('SELECT id FROM motor_sections ORDER BY id LIMIT 1').get().id;
+    const kit = db.prepare("SELECT id FROM motor_items WHERE kind = 'kit' AND section_id = ? ORDER BY id LIMIT 1").get(section).id;
+    const orders = [
+        overheadPrice(db, { gateType: 'Type A', heightCm: 250, widthCm: 415, motorId: motor, regionId: nizwa }),
+        motorPrice(db, { sectionId: section, kitId: kit, kitCount: 1, regionId: nizwa })
+    ];
+    let installation = 0;
+    for (const priced of orders) {
+        const fee = (part) => priced.items.filter((i) => i.part === part).reduce((s, i) => s + i.line_total, 0);
+        assert.ok(fee('delivery') > 0, 'the order has a delivery line');
+        assert.ok(priced.items.filter((i) => i.part === 'delivery').every((i) => bonuses.isDelivery(i) && !bonuses.isInstallation(i)));
+        installation += fee('installation');
+        const q = saveQuote(db, { customer_name: 'عميل', customer_phone: '9689' + Math.floor(1e7 + Math.random() * 8e7), source: 'staff',
+            priced, details: { staff_quote: true, created_by: 'المكتب' } });
+        const row = db.prepare('SELECT * FROM quotes WHERE id = ?').get(q.id);
+        const inv = invoices.createFromQuote(db, { ...row, items: JSON.parse(row.items_json), details: JSON.parse(row.details_json) }, { issue_date: today }, 'المكتب');
+        const o = workorders.create(db, { kind: 'installation', customer_name: 'عميل', customer_phone: inv.customer_phone, description: 'تركيب', scheduled_date: today, technician_id: tech.id }, 'المكتب', { source: { invoice: invoices.get(db, inv.id) } });
+        workorders.setStatus(db, o.id, 'done', 'تم', t);
+    }
+    const me = bonuses.statement(db, month).people.find((p) => p.user_id === tech.id);
+    assert.equal(me.base, installation, 'installation 80 (overhead) + 25 (motor), without the delivery 15 + 10');
+    assert.equal(me.base, 105);
+});
