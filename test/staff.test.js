@@ -161,6 +161,11 @@ test('wilayah fees: overhead / motors staff change only their own fee', async (t
     assert.strictEqual((await call('PUT', `/api/admin/regions/${id}`, { installation_fee: 1 }, token)).status, 403);
     assert.strictEqual((await call('PUT', `/api/admin/regions/${id}`, { motor_installation_fee: 1 }, token)).status, 403);
     assert.strictEqual(db.prepare('SELECT overhead_installation_fee AS f FROM regions WHERE id = ?').get(id).f, 70);
+    // The overhead delivery fee is theirs too; the motors and shutter delivery fees are not
+    assert.strictEqual((await call('PUT', `/api/admin/regions/${id}`, { overhead_installation_fee: 70, overhead_delivery_fee: 12 }, token)).status, 200);
+    assert.strictEqual((await call('PUT', `/api/admin/regions/${id}`, { motor_delivery_fee: 1 }, token)).status, 403);
+    assert.strictEqual((await call('PUT', `/api/admin/regions/${id}`, { delivery_fee: 1 }, token)).status, 403);
+    assert.strictEqual(db.prepare('SELECT overhead_delivery_fee AS f FROM regions WHERE id = ?').get(id).f, 12);
 });
 
 test('follow-up: notes carry the account name; "own customers" employees never see the others\'', async (t) => {

@@ -1,6 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { openDatabase } = require('../src/db');
 const { createApp } = require('../src/server');
 const { executeTool } = require('../src/agent');
@@ -57,7 +60,7 @@ test('kit price = cost + profit, installation per kit by wilayah, delivery once,
 
     const { body: conf } = await call('GET', '/api/public/motors', null, '');
     const nizwa = wilayah(conf, 'نزوى');
-    db.prepare('UPDATE regions SET motor_installation_fee = 25, delivery_fee = 10 WHERE id = ?').run(nizwa.id);
+    db.prepare('UPDATE regions SET motor_installation_fee = 25, motor_delivery_fee = 10 WHERE id = ?').run(nizwa.id);
     const kit = conf.sections[0].kits.find((k) => k.name.includes('600'));
     const rack = conf.sections[0].parts.find((p) => p.name.includes('Rail rack'));
     assert.strictEqual(rack.unit, 'قطعة');
@@ -92,7 +95,7 @@ test('kit price = cost + profit, installation per kit by wilayah, delivery once,
     assert.deepStrictEqual(partsOnly.body.items.map((i) => i.name), ['مسننات (Rail rack)', 'التوصيل']);
     assert.strictEqual(partsOnly.body.details.extra_fees_note, null); // no installation, no installation fees
     const ibri = wilayah(conf, 'عبري');
-    db.prepare('UPDATE regions SET motor_installation_fee = NULL, delivery_fee = 0 WHERE id = ?').run(ibri.id);
+    db.prepare('UPDATE regions SET motor_installation_fee = NULL, motor_delivery_fee = 0 WHERE id = ?').run(ibri.id);
     // Old pages may still send the section key ('sliding')
     const visit = await call('POST', '/api/public/motor-quotes', { ...customer, section: 'sliding', kit_id: kit.id, kit_count: 1, region_id: ibri.id }, '');
     assert.strictEqual(visit.body.total, 138.9); // kit line 132.3 + VAT 6.6 (6.615 → nearest 100 baisa)
@@ -102,6 +105,43 @@ test('kit price = cost + profit, installation per kit by wilayah, delivery once,
     assert.strictEqual((await call('POST', '/api/public/motor-quotes', { ...customer, section: 'sliding', region_id: nizwa.id }, '')).status, 400);
     assert.strictEqual((await call('POST', '/api/public/motor-quotes', { ...customer, section: 'swing', kit_id: kit.id, region_id: nizwa.id }, '')).status, 400);
     assert.strictEqual((await call('POST', '/api/public/motor-quotes', { ...customer, section_id: 999, kit_id: kit.id, region_id: nizwa.id }, '')).status, 400);
+});
+
+test('motors delivery: its own fee per wilayah, set from the motors tab; an old database keeps the shutter fee it used', async (t) => {
+    const { db, server, call } = await start();
+    t.after(() => server.close());
+    const nizwa = db.prepare("SELECT id FROM regions WHERE name = 'نزوى'").get().id;
+    db.prepare('UPDATE regions SET motor_installation_fee = 25, motor_delivery_fee = NULL, delivery_fee = 40 WHERE id = ?').run(nizwa);
+    const saved = await call('PUT', `/api/admin/regions/${nizwa}`, { motor_installation_fee: 25, motor_delivery_fee: 8 });
+    assert.strictEqual(saved.status, 200);
+    const { body: admin } = await call('GET', '/api/admin/motors');
+    assert.strictEqual(admin.regions.find((r) => r.id === nizwa).motor_delivery_fee, 8);
+
+    const { motorPrice } = require('../src/motors');
+    const section = db.prepare('SELECT id FROM motor_sections ORDER BY id LIMIT 1').get().id;
+    const kit = db.prepare("SELECT id FROM motor_items WHERE kind = 'kit' AND section_id = ? ORDER BY id LIMIT 1").get(section).id;
+    const order = { sectionId: section, kitId: kit, kitCount: 1, regionId: nizwa };
+    const delivery = (p) => p.items.filter((i) => i.part === 'delivery').map((i) => i.line_total);
+    assert.deepStrictEqual(delivery(motorPrice(db, order)), [8]);   // the motors fee, not the shutter's 40
+    db.prepare('UPDATE regions SET motor_delivery_fee = NULL WHERE id = ?').run(nizwa);
+    assert.deepStrictEqual(delivery(motorPrice(db, order)), []);
+
+    // A database from before 3.91.0: the motors fee starts as the shutter delivery fee, once
+    const file = path.join(os.tmpdir(), `motors-delivery-${process.pid}-${Date.now()}.db`);
+    t.after(() => { for (const f of [file, `${file}-wal`, `${file}-shm`]) fs.rmSync(f, { force: true }); });
+    const old = openDatabase(file);
+    old.exec('ALTER TABLE regions DROP COLUMN motor_delivery_fee; ALTER TABLE regions DROP COLUMN overhead_delivery_fee');
+    old.prepare("UPDATE regions SET delivery_fee = 12 WHERE name = 'نزوى'").run();
+    old.close();
+    const reopened = openDatabase(file);
+    const r = reopened.prepare("SELECT motor_delivery_fee AS m, overhead_delivery_fee AS o FROM regions WHERE name = 'نزوى'").get();
+    assert.deepStrictEqual([r.m, r.o], [12, null]);
+    // Opening it again does not copy over a fee the admin changed
+    reopened.prepare("UPDATE regions SET motor_delivery_fee = 3 WHERE name = 'نزوى'").run();
+    reopened.close();
+    const third = openDatabase(file);
+    assert.strictEqual(third.prepare("SELECT motor_delivery_fee AS m FROM regions WHERE name = 'نزوى'").get().m, 3);
+    third.close();
 });
 
 test('admin: sections with a description and an installation extra; profit % per item', async (t) => {
@@ -150,7 +190,7 @@ test('admin: sections with a description and an installation extra; profit % per
 
     // Installation: the wilayah's base fee + the section's extra (Nizwa 30 → sliding 30, swing 50, parking 80)
     const nizwa = db.prepare("SELECT id FROM regions WHERE name = 'نزوى'").get().id;
-    db.prepare('UPDATE regions SET motor_installation_fee = 30, delivery_fee = 0 WHERE id = ?').run(nizwa);
+    db.prepare('UPDATE regions SET motor_installation_fee = 30, motor_delivery_fee = 0 WHERE id = ?').run(nizwa);
     const install = async (section, kit) => {
         const r = await call('POST', '/api/public/motor-quotes', { ...customer, section_id: section.id, kit_id: kit.id, kit_count: 1, region_id: nizwa }, '');
         assert.ok([200, 201].includes(r.status), JSON.stringify(r.body)); // 200 = the same request again
@@ -224,7 +264,7 @@ test('a database of version 3.0.0 (fixed sections) moves its items into the sect
 test('the AI agent lists, prices and quotes gate motors', async (t) => {
     const db = openDatabase(':memory:');
     const nizwa = db.prepare("SELECT id FROM regions WHERE name = 'نزوى'").get().id;
-    db.prepare('UPDATE regions SET motor_installation_fee = 20, delivery_fee = 0 WHERE id = ?').run(nizwa);
+    db.prepare('UPDATE regions SET motor_installation_fee = 20, motor_delivery_fee = 0 WHERE id = ?').run(nizwa);
     const quotes = [];
     const ctx = { db, phone: '96899123456', channel: 'whatsapp', events: [], createQuote: (q) => { quotes.push(q); return { ref: 'Q-1', total: q.priced.total }; } };
 

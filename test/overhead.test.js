@@ -64,6 +64,38 @@ test('overhead price = size range + motor + installation, plus VAT (same method 
     assert.strictEqual((await call('POST', '/api/public/overhead-price', { ...req, region_id: null }, '')).status, 400);
 });
 
+test('overhead delivery: the wilayah\'s overhead delivery fee, once, on both ends of the range', async (t) => {
+    const { server, call } = await start();
+    t.after(() => server.close());
+    const { body: conf } = await call('GET', '/api/public/overhead', null, '');
+    const motor = conf.motors.find((m) => m.name === 'المكينة الإيطالية 1200N');
+    const nizwa = wilayah(conf, 'نزوى');
+    const req = { gate_type: 'Type A', width_cm: 415, height_cm: 250, motor_id: motor.id, region_id: nizwa.id };
+
+    // Set from the overhead tab (the shutter delivery fee is not used for overhead gates)
+    const saved = await call('PUT', `/api/admin/regions/${nizwa.id}`, { overhead_delivery_fee: 15, delivery_fee: 40 });
+    assert.strictEqual(saved.status, 200);
+    assert.strictEqual(saved.body.overhead_delivery_fee, 15);
+    const { body: admin } = await call('GET', '/api/admin/overhead');
+    assert.strictEqual(admin.regions.find((r) => r.id === nizwa.id).overhead_delivery_fee, 15);
+
+    const { body: p } = await call('POST', '/api/public/overhead-price', req, '');
+    // 355–375 + 145 + 80 + delivery 15 = 595–615 (before VAT)
+    const delivery = p.items.find((i) => i.part === 'delivery');
+    assert.deepStrictEqual([delivery.name, delivery.type, delivery.quantity, delivery.line_total], ['التوصيل', 'نزوى', 1, 15]);
+    assert.strictEqual(delivery.line_total_to, undefined);
+    assert.strictEqual(p.subtotal, 595);
+    assert.strictEqual(p.range.subtotal_to, 615);
+    assert.match(p.delivery_installation, /شامل التركيب والتوصيل/);
+
+    // Empty = no delivery line (as before)
+    await call('PUT', `/api/admin/regions/${nizwa.id}`, { overhead_delivery_fee: '' });
+    const { body: none } = await call('POST', '/api/public/overhead-price', req, '');
+    assert.ok(!none.items.some((i) => i.part === 'delivery'));
+    assert.strictEqual(none.subtotal, 580);
+    assert.doesNotMatch(none.delivery_installation, /التوصيل/);
+});
+
 test('overhead quote is saved with its price range and opens as a PDF', async (t) => {
     const { server, base, call } = await start();
     t.after(() => server.close());

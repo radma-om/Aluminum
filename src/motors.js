@@ -8,7 +8,7 @@
      price is set; VAT is added on top.
    - Installation per kit = the wilayah's base motor fee + the section's
      extra (e.g. Nizwa 30; swing +20 → 50; parking barrier +50 → 80).
-     Delivery: the wilayah delivery fee, once per order.
+     Delivery: the wilayah's motors delivery fee, once per order.
    - Possible extra fees (incomplete wiring, foundation...) are told to the
      customer; they are not added to the total.
    ============================================================= */
@@ -199,7 +199,7 @@ function motorPrice(db, { sectionId, kitId, kitCount = 1, parts = [], regionId, 
     if (!lines.length) throw err400('اختر مكينة أو قطعة واحدة على الأقل');
 
     // Installation per kit = the wilayah's base fee + the section's extra
-    const base = db.prepare('SELECT motor_installation_fee AS fee FROM regions WHERE id = ?').get(region.id).fee;
+    const { fee: base, delivery } = db.prepare('SELECT motor_installation_fee AS fee, motor_delivery_fee AS delivery FROM regions WHERE id = ?').get(region.id);
     let installNote = 'بدون تركيب (توريد فقط)';
     if (kit && installation) {
         if (base != null) {
@@ -210,7 +210,8 @@ function motorPrice(db, { sectionId, kitId, kitCount = 1, parts = [], regionId, 
             installNote = 'رسوم التركيب لهذه الولاية تُحدد بعد المعاينة';
         }
     }
-    if (region.delivery_fee > 0) lines.push({ ...line('التوصيل', region.name, 'service', 1, region.delivery_fee), category: 'service', part: 'delivery' });
+    // Delivery: the wilayah's motors delivery fee, once per order (empty / 0 = no delivery line)
+    if (Number(delivery) > 0) lines.push({ ...line('التوصيل', region.name, 'service', 1, Number(delivery)), category: 'service', part: 'delivery' });
 
     const settings = getSettings(db);
     const vatPercent = Number(settings.vat_percent) || 0;
