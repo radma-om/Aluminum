@@ -715,6 +715,8 @@
     </style>
     <link rel="stylesheet" href="admin-ui.css">
     <link rel="stylesheet" href="admin-theme.css">
+    <!-- 3.90.0: the look as in Daftra (last: it only restyles) -->
+    <link rel="stylesheet" href="admin-daftra.css">
     <meta name="theme-color" content="#111b26">
 </head>
 <body>
@@ -725,38 +727,78 @@
             <span class="header-icon"><img src="images/logo.png" alt=""></span>
             <span class="t-label">ردما للبوابات الإلكترونية<small>نظام التسعير والمبيعات</small></span>
         </div>
+        <!-- 3.90.0: main sections that fold open (as in Daftra), each with its sub-sections; a section none of whose
+             sub-sections this account may open is hidden (CSS :has), the open ones are remembered (admin-nav.js) -->
         <nav class="sb-nav">
-            <div class="nav-group">الرئيسية</div>
             <button class="tab-btn active" data-tab="dashboard" onclick="switchTab('dashboard')" title="لوحة المؤشرات"><i class="fas fa-chart-line"></i><span class="t-label">لوحة المؤشرات</span></button>
-            <button class="tab-btn" data-tab="team" onclick="switchTab('team')" title="أداء الموظفين" hidden><i class="fas fa-ranking-star"></i><span class="t-label">أداء الموظفين</span></button>
-            <button class="tab-btn" data-tab="tracking" onclick="switchTab('tracking')" title="تتبع الفريق" hidden><i class="fas fa-location-dot"></i><span class="t-label">تتبع الفريق</span></button>
-            <button class="tab-btn" data-tab="bonuses" onclick="switchTab('bonuses')" title="المكافآت والعمولات" hidden><i class="fas fa-sack-dollar"></i><span class="t-label">المكافآت والعمولات</span></button>
-            <button class="tab-btn" data-tab="leads" onclick="switchTab('leads')" title="متابعة العملاء"><i class="fas fa-headset"></i><span class="t-label">متابعة العملاء</span><span class="count" id="leadsBadge" hidden></span></button>
-            <button class="tab-btn" data-tab="customers" onclick="switchTab('customers')" title="العملاء"><i class="fas fa-address-book"></i><span class="t-label">العملاء</span></button>
-            <button class="tab-btn" data-tab="quotes" onclick="switchTab('quotes')" title="طلبات العروض"><i class="fas fa-file-invoice-dollar"></i><span class="t-label">طلبات العروض</span></button>
-            <button class="tab-btn" data-tab="offers" onclick="switchTab('offers')" title="العروض والهدايا" hidden><i class="fas fa-tags"></i><span class="t-label">العروض والهدايا</span></button>
-            <button class="tab-btn" data-tab="invoices" onclick="switchTab('invoices')" title="الفواتير والمدفوعات"><i class="fas fa-receipt"></i><span class="t-label">الفواتير والمدفوعات</span></button>
-            <button class="tab-btn" data-tab="work_orders" onclick="switchTab('work_orders')" title="أوامر العمل"><i class="fas fa-screwdriver-wrench"></i><span class="t-label">أوامر العمل</span></button>
-            <button class="tab-btn" data-tab="hr" onclick="switchTab('hr')" title="الموارد البشرية" hidden><i class="fas fa-id-card"></i><span class="t-label">الموارد البشرية</span><span class="count" id="hrBadge" hidden></span></button>
-            <button class="tab-btn" data-tab="wallet" onclick="switchTab('wallet')" title="العهدة والمصروفات"><i class="fas fa-wallet"></i><span class="t-label">العهدة</span><span class="count" id="walletBadge" hidden></span></button>
-            <div class="nav-group">الحاسبات</div>
-            <button class="tab-btn" data-tab="pricing" onclick="switchTab('pricing')" title="حاسبة التسعير"><i class="fas fa-calculator"></i><span class="t-label">حاسبة التسعير</span></button>
-            <button class="tab-btn" data-tab="weight" onclick="switchTab('weight')" title="حاسبة الوزن"><i class="fas fa-weight-hanging"></i><span class="t-label">حاسبة الوزن</span></button>
-            <div class="nav-group">المنتجات والأسعار</div>
-            <button class="tab-btn" data-tab="products" onclick="switchTab('products')" title="المنتجات والأسعار"><i class="fas fa-boxes-stacked"></i><span class="t-label">المنتجات والأسعار</span></button>
-            <button class="tab-btn" data-tab="purchases" onclick="switchTab('purchases')" title="أسعار الشراء"><i class="fas fa-cart-shopping"></i><span class="t-label">أسعار الشراء</span></button>
-            <button class="tab-btn" data-tab="suppliers" onclick="switchTab('suppliers')" title="الموردون والمشتريات" hidden><i class="fas fa-truck-field"></i><span class="t-label">الموردون والمشتريات</span></button>
-            <button class="tab-btn" data-tab="inventory" onclick="switchTab('inventory')" title="المخزون" hidden><i class="fas fa-boxes-stacked"></i><span class="t-label">المخزون</span></button>
-            <button class="tab-btn" data-tab="profit" onclick="switchTab('profit')" title="الربحية" hidden><i class="fas fa-chart-pie"></i><span class="t-label">الربحية</span></button>
-            <button class="tab-btn" data-tab="doors" onclick="switchTab('doors')" title="بوابات الشتر"><i class="fas fa-warehouse"></i><span class="t-label">بوابات الشتر</span></button>
-            <button class="tab-btn" data-tab="overhead" onclick="switchTab('overhead')" title="بوابات الأوفرهيد"><i class="fas fa-door-closed"></i><span class="t-label">بوابات الأوفرهيد</span></button>
-            <button class="tab-btn" data-tab="motors" onclick="switchTab('motors')" title="مكائن البوابات"><i class="fas fa-gears"></i><span class="t-label">مكائن البوابات</span></button>
-            <div class="nav-group">الإعدادات</div>
-            <button class="tab-btn" data-tab="agent" onclick="switchTab('agent')" title="المساعد الذكي"><i class="fas fa-robot"></i><span class="t-label">المساعد الذكي</span></button>
-            <button class="tab-btn" data-tab="integrations" onclick="switchTab('integrations')" title="الربط"><i class="fas fa-plug"></i><span class="t-label">الربط</span></button>
-            <button class="tab-btn" data-tab="users" onclick="switchTab('users')" title="المستخدمون والصلاحيات" hidden><i class="fas fa-user-shield"></i><span class="t-label">المستخدمون والصلاحيات</span></button>
-            <button class="tab-btn" data-tab="backup" onclick="switchTab('backup')" title="النسخ الاحتياطي" hidden><i class="fas fa-database"></i><span class="t-label">النسخ الاحتياطي</span></button>
-            <button class="tab-btn" data-tab="audit" onclick="switchTab('audit')" title="سجل النشاط" hidden><i class="fas fa-clock-rotate-left"></i><span class="t-label">سجل النشاط</span></button>
+            <div class="nav-sec" data-sec="sales">
+                <button type="button" class="nav-head" onclick="navToggle('sales')" aria-expanded="false" title="المبيعات"><i class="fas fa-cash-register"></i><span class="t-label">المبيعات</span><i class="fas fa-chevron-down nav-caret" aria-hidden="true"></i></button>
+                <div class="nav-sub">
+                    <button class="tab-btn" data-tab="leads" onclick="switchTab('leads')" title="متابعة العملاء"><i class="fas fa-headset"></i><span class="t-label">متابعة العملاء</span><span class="count" id="leadsBadge" hidden></span></button>
+                    <button class="tab-btn" data-tab="customers" onclick="switchTab('customers')" title="العملاء"><i class="fas fa-address-book"></i><span class="t-label">العملاء</span></button>
+                    <button class="tab-btn" data-tab="quotes" onclick="switchTab('quotes')" title="طلبات العروض"><i class="fas fa-file-invoice-dollar"></i><span class="t-label">طلبات العروض</span></button>
+                    <button type="button" class="nav-act" data-for="quotes" onclick="openQuoteBuilder()" title="إنشاء عرض سعر"><i class="fas fa-plus"></i><span class="t-label">إنشاء عرض سعر</span></button>
+                    <button class="tab-btn" data-tab="invoices" onclick="switchTab('invoices')" title="الفواتير والمدفوعات"><i class="fas fa-receipt"></i><span class="t-label">الفواتير والمدفوعات</span></button>
+                    <button class="tab-btn" data-tab="offers" onclick="switchTab('offers')" title="العروض والهدايا" hidden><i class="fas fa-tags"></i><span class="t-label">العروض والهدايا</span></button>
+                </div>
+            </div>
+            <div class="nav-sec" data-sec="ops">
+                <button type="button" class="nav-head" onclick="navToggle('ops')" aria-expanded="false" title="التركيب والصيانة"><i class="fas fa-screwdriver-wrench"></i><span class="t-label">التركيب والصيانة</span><i class="fas fa-chevron-down nav-caret" aria-hidden="true"></i></button>
+                <div class="nav-sub">
+                    <button class="tab-btn" data-tab="work_orders" onclick="switchTab('work_orders')" title="أوامر العمل"><i class="fas fa-screwdriver-wrench"></i><span class="t-label">أوامر العمل</span></button>
+                    <button type="button" class="nav-act" data-for="work_orders" onclick="navNewWorkOrder()" title="أمر عمل جديد"><i class="fas fa-plus"></i><span class="t-label">أمر عمل جديد</span></button>
+                    <button class="tab-btn" data-tab="tracking" onclick="switchTab('tracking')" title="تتبع الفريق" hidden><i class="fas fa-location-dot"></i><span class="t-label">تتبع الفريق</span></button>
+                </div>
+            </div>
+            <div class="nav-sec" data-sec="buy">
+                <button type="button" class="nav-head" onclick="navToggle('buy')" aria-expanded="false" title="المشتريات"><i class="fas fa-truck-field"></i><span class="t-label">المشتريات</span><i class="fas fa-chevron-down nav-caret" aria-hidden="true"></i></button>
+                <div class="nav-sub">
+                    <button class="tab-btn" data-tab="suppliers" onclick="switchTab('suppliers')" title="الموردون والمشتريات" hidden><i class="fas fa-truck-field"></i><span class="t-label">الموردون والمشتريات</span></button>
+                    <button class="tab-btn" data-tab="purchases" onclick="switchTab('purchases')" title="أسعار الشراء"><i class="fas fa-cart-shopping"></i><span class="t-label">أسعار الشراء</span></button>
+                </div>
+            </div>
+            <div class="nav-sec" data-sec="stock">
+                <button type="button" class="nav-head" onclick="navToggle('stock')" aria-expanded="false" title="المخزون والمنتجات"><i class="fas fa-boxes-stacked"></i><span class="t-label">المخزون والمنتجات</span><i class="fas fa-chevron-down nav-caret" aria-hidden="true"></i></button>
+                <div class="nav-sub">
+                    <button class="tab-btn" data-tab="inventory" onclick="switchTab('inventory')" title="المخزون" hidden><i class="fas fa-boxes-stacked"></i><span class="t-label">المخزون</span></button>
+                    <button class="tab-btn" data-tab="products" onclick="switchTab('products')" title="المنتجات والأسعار"><i class="fas fa-boxes-stacked"></i><span class="t-label">المنتجات والأسعار</span></button>
+                </div>
+            </div>
+            <div class="nav-sec" data-sec="calc">
+                <button type="button" class="nav-head" onclick="navToggle('calc')" aria-expanded="false" title="الحاسبات والتسعير"><i class="fas fa-calculator"></i><span class="t-label">الحاسبات والتسعير</span><i class="fas fa-chevron-down nav-caret" aria-hidden="true"></i></button>
+                <div class="nav-sub">
+                    <button class="tab-btn" data-tab="pricing" onclick="switchTab('pricing')" title="حاسبة التسعير"><i class="fas fa-calculator"></i><span class="t-label">حاسبة التسعير</span></button>
+                    <button class="tab-btn" data-tab="weight" onclick="switchTab('weight')" title="حاسبة الوزن"><i class="fas fa-weight-hanging"></i><span class="t-label">حاسبة الوزن</span></button>
+                    <button class="tab-btn" data-tab="doors" onclick="switchTab('doors')" title="بوابات الشتر"><i class="fas fa-warehouse"></i><span class="t-label">بوابات الشتر</span></button>
+                    <button class="tab-btn" data-tab="overhead" onclick="switchTab('overhead')" title="بوابات الأوفرهيد"><i class="fas fa-door-closed"></i><span class="t-label">بوابات الأوفرهيد</span></button>
+                    <button class="tab-btn" data-tab="motors" onclick="switchTab('motors')" title="مكائن البوابات"><i class="fas fa-gears"></i><span class="t-label">مكائن البوابات</span></button>
+                </div>
+            </div>
+            <div class="nav-sec" data-sec="staff">
+                <button type="button" class="nav-head" onclick="navToggle('staff')" aria-expanded="false" title="الموظفون"><i class="fas fa-users"></i><span class="t-label">الموظفون</span><i class="fas fa-chevron-down nav-caret" aria-hidden="true"></i></button>
+                <div class="nav-sub">
+                    <button class="tab-btn" data-tab="hr" onclick="switchTab('hr')" title="الموارد البشرية" hidden><i class="fas fa-id-card"></i><span class="t-label">الموارد البشرية</span><span class="count" id="hrBadge" hidden></span></button>
+                    <button class="tab-btn" data-tab="bonuses" onclick="switchTab('bonuses')" title="المكافآت والعمولات" hidden><i class="fas fa-sack-dollar"></i><span class="t-label">المكافآت والعمولات</span></button>
+                    <button class="tab-btn" data-tab="wallet" onclick="switchTab('wallet')" title="العهدة والمصروفات"><i class="fas fa-wallet"></i><span class="t-label">العهدة</span><span class="count" id="walletBadge" hidden></span></button>
+                </div>
+            </div>
+            <div class="nav-sec" data-sec="reports">
+                <button type="button" class="nav-head" onclick="navToggle('reports')" aria-expanded="false" title="التقارير"><i class="fas fa-chart-pie"></i><span class="t-label">التقارير</span><i class="fas fa-chevron-down nav-caret" aria-hidden="true"></i></button>
+                <div class="nav-sub">
+                    <button class="tab-btn" data-tab="profit" onclick="switchTab('profit')" title="الربحية" hidden><i class="fas fa-chart-pie"></i><span class="t-label">الربحية</span></button>
+                    <button class="tab-btn" data-tab="team" onclick="switchTab('team')" title="أداء الموظفين" hidden><i class="fas fa-ranking-star"></i><span class="t-label">أداء الموظفين</span></button>
+                </div>
+            </div>
+            <div class="nav-sec" data-sec="settings">
+                <button type="button" class="nav-head" onclick="navToggle('settings')" aria-expanded="false" title="الإعدادات"><i class="fas fa-gear"></i><span class="t-label">الإعدادات</span><i class="fas fa-chevron-down nav-caret" aria-hidden="true"></i></button>
+                <div class="nav-sub">
+                    <button class="tab-btn" data-tab="agent" onclick="switchTab('agent')" title="المساعد الذكي"><i class="fas fa-robot"></i><span class="t-label">المساعد الذكي</span></button>
+                    <button class="tab-btn" data-tab="integrations" onclick="switchTab('integrations')" title="الربط"><i class="fas fa-plug"></i><span class="t-label">الربط</span></button>
+                    <button class="tab-btn" data-tab="users" onclick="switchTab('users')" title="المستخدمون والصلاحيات" hidden><i class="fas fa-user-shield"></i><span class="t-label">المستخدمون والصلاحيات</span></button>
+                    <button class="tab-btn" data-tab="backup" onclick="switchTab('backup')" title="النسخ الاحتياطي" hidden><i class="fas fa-database"></i><span class="t-label">النسخ الاحتياطي</span></button>
+                    <button class="tab-btn" data-tab="audit" onclick="switchTab('audit')" title="سجل النشاط" hidden><i class="fas fa-clock-rotate-left"></i><span class="t-label">سجل النشاط</span></button>
+                </div>
+            </div>
         </nav>
         <button type="button" class="sb-version" onclick="openVersions()" title="الإصدارات"><i class="fas fa-code-branch"></i><span class="t-label">الإصدار <bdi id="sbVersion" dir="ltr"></bdi></span></button>
         <button type="button" class="sb-fold" onclick="toggleSidebar()" title="طي القائمة / فتحها">
@@ -822,6 +864,8 @@
                 <button class="btn btn-outline btn-sm" onclick="loadDashboard()"><i class="fas fa-rotate"></i> تحديث</button>
                 <span class="muted" id="dashUpdated"></span>
             </div>
+            <!-- 3.90.0: quick tiles as in Daftra (admin-nav.js: only what this account may open) -->
+            <div class="quick-tiles" id="quickTiles"></div>
             <div id="dashBody">
                 <section id="pulse" class="pulse" hidden aria-label="نبض اليوم"></section>
                 <section id="bonusPulse" class="my-bonus" hidden aria-label="العمولات هذا الشهر"></section>
@@ -1555,7 +1599,7 @@
                     </table></div>
                 </div>
                 <div id="stk_stocktakes" hidden>
-                    <div class="form-buttons" style="justify-content:flex-start"><button class="btn btn-primary btn-sm" onclick="stkNewStocktake()"><i class="fas fa-plus"></i> جرد جديد</button></div>
+                    <div class="form-buttons" style="justify-content:flex-start"><button class="btn btn-primary btn-add btn-sm" onclick="stkNewStocktake()"><i class="fas fa-plus"></i> جرد جديد</button></div>
                     <div class="table-wrapper"><table class="stack-table">
                         <thead><tr><th>الرقم</th><th>المكان</th><th>الحالة</th><th>التاريخ</th><th></th></tr></thead>
                         <tbody id="stkStBody"></tbody>
@@ -1584,7 +1628,7 @@
             <div class="card">
                 <div class="list-bar">
                     <div class="card-title"><span class="icon"><i class="fas fa-truck-field"></i></span> الموردون والمشتريات</div>
-                    <button class="btn btn-primary btn-sm" id="purNewBtn" onclick="purNew()"><i class="fas fa-plus"></i> <span id="purNewLabel">مورد جديد</span></button>
+                    <button class="btn btn-primary btn-add btn-sm" id="purNewBtn" onclick="purNew()"><i class="fas fa-plus"></i> <span id="purNewLabel">مورد جديد</span></button>
                 </div>
                 <p class="status-text" style="margin:0 0 10px">أمر شراء ← استلام (جزئي أو كامل) ← فاتورة المورد ← الدفع. ترحيل فاتورة المورد يسجّل تكلفة كل صنف في «أسعار الشراء» مرة واحدة (مع الشحن والمصروفات الموزعة، بلا الضريبة)، ولا يغيّر تسعير الشرائح بـ LME.</p>
                 <div class="chips" id="purViews" style="margin-bottom:10px">
@@ -2172,7 +2216,7 @@
                         <option value="cancelled">ملغى</option>
                     </select>
                     <button class="btn btn-outline btn-sm" onclick="loadQuotes()">تحديث</button>
-                    <button class="btn btn-primary btn-sm" onclick="openQuoteBuilder()"><i class="fas fa-plus"></i> عرض سعر جديد</button>
+                    <button class="btn btn-primary btn-add btn-sm" onclick="openQuoteBuilder()"><i class="fas fa-plus"></i> عرض سعر جديد</button>
                     <button class="btn btn-outline btn-sm" id="qbCostBtn" hidden onclick="openQuoteBuilder({ costOnly: true })"><i class="fas fa-calculator"></i> حاسبة التكلفة والربح</button>
                     <a class="btn btn-accent btn-sm" href="calculator.html" target="_blank">فتح حاسبة العملاء</a>
                     <span class="manager-only status-text" style="margin-inline-start:auto">صلاحية العروض الجديدة
@@ -2210,7 +2254,7 @@
             <div class="card">
                 <div class="list-bar">
                     <div class="card-title"><span class="icon"><i class="fas fa-address-book"></i></span> العملاء <span class="list-total" id="custListCount" aria-live="polite"></span></div>
-                    <button class="btn btn-primary btn-sm" onclick="editCustomer(null)"><i class="fas fa-plus"></i> عميل جديد</button>
+                    <button class="btn btn-primary btn-add btn-sm" onclick="editCustomer(null)"><i class="fas fa-plus"></i> عميل جديد</button>
                     <details class="list-more" id="custMore">
                         <summary class="btn btn-outline btn-sm">المزيد <i class="fas fa-chevron-down"></i></summary>
                         <div class="menu">
@@ -3701,5 +3745,7 @@ X-Aluminum-Signature: sha256=HMAC_SHA256(secret, body)
     <script src="admin-tracking.js"></script>
     <script src="admin-forms.js"></script>
     <script src="admin-panorama.js"></script>
+    <!-- Last: the main sections and the page title follow every other script's switchTab -->
+    <script src="admin-nav.js"></script>
 </body>
 </html>

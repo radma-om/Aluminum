@@ -103,7 +103,7 @@ test('5 → thanks with the Google link; 2 → asks why, managers told, the next
     assert.deepEqual({ ...row }, { rating: 2, comment: 'الريموت لا يعمل والفني تأخر ساعتين', status: 'commented' });
     assert.ok(logOf(db, b.id).some((l) => l.startsWith('💬 ملاحظة العميل')));
 
-    const st = ratings.status(db);
+    const st = ratings.status(db, now);
     assert.equal(st.last_30_days.rated, 2);
     assert.equal(st.last_30_days.low, 1);
 });

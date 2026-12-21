@@ -62,12 +62,13 @@ function ensureTable(db) {
 }
 
 /* What is ready, for «الربط» */
-function status(db) {
+/* nowMs: the moment the «last 30 days» end at — the server's clock (a test gives its own, so it never expires) */
+function status(db, nowMs = Date.now()) {
     ensureTable(db);
     const s = getSettings(db);
     const stats = db.prepare(`SELECT COUNT(*) AS sent, COUNT(rating) AS rated, ROUND(AVG(rating), 2) AS average,
                                      SUM(rating <= 3) AS low
-                              FROM rating_requests WHERE status != 'skipped' AND status != 'failed' AND sent_at >= datetime('now', '-30 days')`).get();
+                              FROM rating_requests WHERE status != 'skipped' AND status != 'failed' AND sent_at >= datetime(?, '-30 days')`).get(sqlTime(nowMs));
     return {
         enabled: s.wo_rating_requests !== false, template: Boolean(templateId()),
         login: mazbot.templatesAccount().client.hasLogin(), google: Boolean(String(s.google_review_url || '').trim()),
