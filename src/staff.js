@@ -337,6 +337,8 @@ function sectionsFor(method, path) {
         [/^\/wallet(\/|$)/, 'any'],
         [/^\/settings$/, method === 'GET' ? 'any' : 'settings'],
         [/^\/dashboard$/, ['dashboard']],
+        // «المبيعات» on the dashboard: invoice figures, so whoever may open the invoices (3.92.0)
+        [/^\/dashboard\/sales$/, ['invoices']],
         // Where the technicians and marketers are: whoever was given «تتبع الفريق»
         [/^\/tracking(\/|$)/, ['tracking']],
         [/^\/leads(\/|$)/, ['leads']],

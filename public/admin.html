@@ -790,7 +790,7 @@
                 </div>
             </div>
             <div class="nav-sec" data-sec="settings">
-                <button type="button" class="nav-head" onclick="navToggle('settings')" aria-expanded="false" title="الإعدادات"><i class="fas fa-gear"></i><span class="t-label">الإعدادات</span><i class="fas fa-chevron-down nav-caret" aria-hidden="true"></i></button>
+                <button type="button" class="nav-head" onclick="navToggle('settings')" aria-expanded="false" title="الإعدادات"><i class="fas fa-gears"></i><span class="t-label">الإعدادات</span><i class="fas fa-chevron-down nav-caret" aria-hidden="true"></i></button>
                 <div class="nav-sub">
                     <button class="tab-btn" data-tab="agent" onclick="switchTab('agent')" title="المساعد الذكي"><i class="fas fa-robot"></i><span class="t-label">المساعد الذكي</span></button>
                     <button class="tab-btn" data-tab="integrations" onclick="switchTab('integrations')" title="الربط"><i class="fas fa-plug"></i><span class="t-label">الربط</span></button>
@@ -887,6 +887,35 @@
                         <div class="feed" id="activityFeed"></div>
                     </div>
                 </div>
+                <!-- 3.92.0: «المبيعات» as in Daftra — admin-sales-dash.js (whoever may open the invoices) -->
+                <section class="card sales-dash" id="salesDash" hidden aria-label="المبيعات">
+                    <div class="sd-head">
+                        <h3>المبيعات</h3>
+                        <div class="sd-tabs" id="salesDashTabs" role="tablist" aria-label="المبيعات">
+                            <button type="button" role="tab" data-sd="invoices" class="on"><i class="fas fa-receipt"></i> الفواتير</button>
+                            <button type="button" role="tab" data-sd="profit" class="manager-only"><i class="fas fa-chart-line"></i> الربح والخسارة</button>
+                            <button type="button" role="tab" data-sd="latest"><i class="fas fa-file-invoice"></i> أحدث الفواتير</button>
+                            <button type="button" role="tab" data-sd="overdue"><i class="fas fa-triangle-exclamation"></i> فواتير متأخرة عن الدفع <span class="sd-count" id="sdOverdueCount" hidden></span></button>
+                        </div>
+                    </div>
+                    <div class="sd-pane" data-pane="invoices">
+                        <div class="sd-title"><h4 id="sdInvTitle">الفواتير</h4><button type="button" class="btn btn-primary btn-sm" onclick="switchTab('invoices')"><i class="fas fa-gears"></i> التفاصيل</button></div>
+                        <div class="sd-split">
+                            <div class="sd-main"><div class="sd-sub">تقرير يومي مختصر للفواتير (ر.ع)</div><div class="sd-legend" id="sdInvLegend"></div><div class="chart-wrap" id="sdInvChart"></div></div>
+                            <div class="sd-side"><div class="sd-sub">ملخص المدفوعات (ر.ع)</div><div id="sdInvDonut"></div></div>
+                        </div>
+                    </div>
+                    <div class="sd-pane" data-pane="profit" hidden>
+                        <div class="sd-title"><h4>تقرير الربح والخسارة للسنة الماضية</h4><button type="button" class="btn btn-primary btn-sm" onclick="switchTab('profit')"><i class="fas fa-gears"></i> التفاصيل</button>
+                            <div class="seg" id="sdBasis" role="group" aria-label="أساس الحساب"><button type="button" data-basis="accrual" class="on">مستحق</button><button type="button" data-basis="cash">نقدي</button></div></div>
+                        <div class="sd-sub" id="sdPlNote"></div>
+                        <div class="sd-legend" id="sdPlLegend"></div>
+                        <div class="chart-wrap" id="sdPlChart"></div>
+                        <div id="sdPlTotals" class="sd-totals"></div>
+                    </div>
+                    <div class="sd-pane" data-pane="latest" hidden><div id="sdLatest"></div></div>
+                    <div class="sd-pane" data-pane="overdue" hidden><div id="sdOverdue"></div></div>
+                </section>
                 <div id="dashboardNotifications" class="card" hidden style="margin:16px 0; border:2px solid #e74c3c; background:#fff8f7"></div>
                 <div class="dash-grid">
                     <div class="card span-8">
@@ -3734,6 +3763,7 @@ X-Aluminum-Signature: sha256=HMAC_SHA256(secret, body)
     <script src="admin-workorders.js"></script>
     <script src="admin-team.js"></script>
     <script src="admin-bonuses.js"></script>
+    <script src="admin-sales-dash.js"></script>
     <script src="admin-pwa.js"></script>
     <script src="admin-import.js"></script>
     <script src="admin-customers.js"></script>
