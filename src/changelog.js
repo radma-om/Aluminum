@@ -6,6 +6,15 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.91.0', date: '2026-12-21',
+        ar: ['بند «التوصيل» لبوابات الأوفرهيد: سعر توصيل لكل ولاية في تبويب «بوابات الأوفرهيد»، يُضاف مرة واحدة للطلب على طرفي نطاق السعر؛ اتركه فارغاً إذا لم يكن هناك توصيل',
+            'مكائن البوابات لها سعر توصيل خاص بها لكل ولاية في تبويب «مكائن البوابات» (كانت تأخذ سعر توصيل الشتر). بدأ بنفس سعر توصيل الشتر الحالي فلا تتغير الأسعار حتى تعدّله',
+            'موظف الأوفرهيد أو المكائن يعدّل التوصيل الخاص بقسمه فقط، وتُسجَّل التغييرات في سجل النشاط'],
+        en: ['A «Delivery» line for overhead gates: a delivery price per wilayah in «Overhead Gates», added once per order on both ends of the price range; leave it empty for no delivery',
+            'Gate motors have their own delivery price per wilayah in «Gate Motors» (they used the shutter delivery price). It starts as the current shutter delivery price, so prices do not change until you edit it',
+            'Overhead or motors staff edit only their own section\'s delivery fee, and the changes show in the activity log']
+    },
+    {
         version: '3.90.0', date: '2026-12-21',
         ar: ['القائمة الجانبية كما في دفترة: أقسام رئيسية تنطوي وتنفتح (المبيعات، التركيب والصيانة، المشتريات، المخزون والمنتجات، الحاسبات والتسعير، الموظفون، التقارير، الإعدادات)، وبداخل كل منها أقسامه الفرعية',
             'قسم الصفحة المفتوحة ينفتح وحده، والأقسام التي فتحتها تبقى مفتوحة على جهازك؛ والقسم الذي لا صلاحية لك في أي من أقسامه الفرعية لا يظهر',
