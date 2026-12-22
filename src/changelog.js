@@ -6,6 +6,11 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.92.2', date: '2026-12-22',
+        ar: ['بطاقة «المبيعات»: «عرض كل المتأخرة» يفتح الفواتير على «متأخرة السداد فقط» من الصفحة الأولى، و«الربح والخسارة» لا يتجمد حين تكون المبالغ صغيرة جداً'],
+        en: ['«Sales» card: «Show all overdue» opens the invoices on «Overdue only» from the first page, and «Profit & loss» no longer freezes when the amounts are very small']
+    },
+    {
         version: '3.92.1', date: '2026-12-21',
         ar: ['«المبيعات» في أعلى لوحة المؤشرات: تحت مربعات الاختصار مباشرة وفوق «مباشر» (كانت في أسفل الصفحة)'],
         en: ['«Sales» at the top of the dashboard: right under the quick tiles and above «Live» (it was at the bottom of the page)']

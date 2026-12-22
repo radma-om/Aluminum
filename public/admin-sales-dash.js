@@ -51,7 +51,19 @@ function showSalesTab(tab) {
     else if (tab === 'profit') renderSalesProfit();
     else if (tab === 'latest') $id('sdLatest').innerHTML = sdInvoiceList(salesDash.latest, 'لا توجد فواتير بعد');
     else if (tab === 'overdue') $id('sdOverdue').innerHTML = sdInvoiceList(salesDash.overdue.items, 'لا توجد فواتير متأخرة عن الدفع 👍')
-        + (salesDash.overdue.count > salesDash.overdue.items.length ? `<div class="sd-more"><button type="button" class="link-btn" onclick="switchTab('invoices')">عرض كل المتأخرة (${fmt.format(salesDash.overdue.count)})</button></div>` : '');
+        + (salesDash.overdue.count > salesDash.overdue.items.length ? `<div class="sd-more"><button type="button" class="link-btn" onclick="sdOpenOverdue()">عرض كل المتأخرة (${fmt.format(salesDash.overdue.count)})</button></div>` : '');
+}
+
+/* «عرض كل المتأخرة»: the invoices list filtered on overdue only, from its first page (Codex #310) */
+function sdOpenOverdue() {
+    if (typeof invList !== 'undefined') {
+        invRestored = true; // the saved filters must not replace this one
+        $id('invSearch').value = '';
+        $id('invState').value = '';
+        $id('invOverdue').checked = true;
+    }
+    switchTab('invoices');
+    if (typeof invList !== 'undefined') invList.refilter();
 }
 
 /* ---- الفواتير: one line per series over the period (RTL: the newest day on the left) + the paid/unpaid ring ---- */
@@ -146,8 +158,9 @@ function renderSalesProfit() {
     const ih = H - m.top - m.bottom;
     const hi = Math.max(0, ...data.flatMap((d) => [d.revenue, d.expenses, d.profit]));
     const lo = Math.min(0, ...data.map((d) => d.profit));
-    const top = niceScale(hi);
-    const step = top.ticks[1] - top.ticks[0];
+    // At least 1 OMR on the axis: niceScale rounds its ticks to 2 decimals, so a tiny maximum gave a zero step (Codex #310)
+    const top = niceScale(Math.max(hi, -lo, 1));
+    const step = Math.max(top.ticks[1] - top.ticks[0], 0.25);
     const bottom = lo < 0 ? -Math.ceil(-lo / step) * step : 0;
     const ticks = [];
     for (let v = bottom; v <= top.max + 1e-9; v += step) ticks.push(Math.round(v * 1000) / 1000);
