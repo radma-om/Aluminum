@@ -29,6 +29,8 @@ test('the greeting: off, on, ended, a new wording, the preview, and the limits',
     const rel = await get();
     assert.equal(rel.style, 'religious', 'a religious greeting (Isra & Mi\'raj): a crescent and calm stars');
     assert.notEqual(rel.id, on.id, 'a new style: shown again');
+    saveSettings(db, { greeting_style: 'isra' });
+    assert.equal((await get()).style, 'isra', 'Isra & Mi\'raj: the night scene with the Kaaba and the Dome of the Rock');
     assert.throws(() => saveSettings(db, { greeting_style: 'party' }), /شكل التهنئة/);
     saveSettings(db, { greeting_style: 'national' });
     assert.equal((await get()).id, on.id, 'national keeps the ids of the greetings already seen');
@@ -47,7 +49,12 @@ test('the greeting: off, on, ended, a new wording, the preview, and the limits',
     assert.match(js, /\/api\/public\/greeting/);
     assert.match(js, /prefers-reduced-motion/);
     assert.match(js, /religious/);
+    assert.match(js, /israScene/);
+    assert.match(js, /gTwinkle/);
+    assert.match(js, /g-bird/);
+    assert.match(js, /aref-ruqaa-arabic-700\.woff2/);
+    assert.equal((await fetch(`${base}/fonts/aref-ruqaa-arabic-700.woff2`)).status, 200, 'the calligraphy font is served with the app');
     // The calendar's «تهنئة» picks the religious style and wording for Isra & Mi'raj
     const admin = await (await fetch(`${base}/admin.js`)).text();
-    assert.match(admin, /الإسراء\|الاسراء\|المعراج[\s\S]*?style: 'religious'/);
+    assert.match(admin, /الإسراء\|الاسراء\|المعراج[\s\S]*?style: 'isra'/);
 });
