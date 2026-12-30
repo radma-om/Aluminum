@@ -343,7 +343,7 @@ async function calcSendQuote(url, body) {
                 const img = document.createElement('img');
                 img.src = g.image;
                 img.alt = '';
-                img.style.cssText = 'display:block;height:clamp(120px,22vh,250px);width:auto;max-width:76vw;object-fit:cover;border-radius:999px 999px 10px 10px;background:#0d1730';
+                img.style.cssText = 'display:block;height:clamp(120px,22vh,250px);width:auto;max-width:76vw;object-fit:contain;border-radius:999px 999px 10px 10px;background:radial-gradient(ellipse at 50% 38%,#33477f 0%,#16224a 60%,#0d1730 100%)';
                 frame.append(img);
                 card.prepend(frame);
                 // On a wide screen the portrait stands beside the text, so the fort and the landmarks stay clear below
