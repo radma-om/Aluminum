@@ -373,14 +373,29 @@ async function calcSendQuote(url, body) {
             // On a wide screen the portrait goes in the middle, under the buttons (the owner's choice): the title
             // takes one line, the portrait a little smaller and the fort lower, so the two never overlap
             const wide = Boolean(g.image) && window.matchMedia('(min-width: 900px)').matches;
+            let frame = null;
             if (wide) {
+                // The portrait stands on its own in the middle of the scene: its foot a little above the ground, its top just
+                // under the buttons (sized after the text is laid out), in front of the scene and never part of it
                 big.innerHTML = 'ذكرى تولّي جلالة السلطان مقاليد الحكم';
-                const frame = card.querySelector('.g-portrait');
-                frame.style.margin = '16px auto 0';
-                frame.querySelector('img').style.height = 'clamp(140px,21vh,240px)';
-                card.append(frame);
+                frame = card.querySelector('.g-portrait');
+                frame.style.cssText += ';position:absolute;left:50%;bottom:7vh;margin:0;z-index:3;opacity:0;transform:translate(-50%,24px);transition:opacity 1.4s ease .6s,transform 1.4s cubic-bezier(.2,.8,.2,1) .6s';
+                frame.querySelector('img').style.maxWidth = '40vw';
             }
             box.append(accessionScene(wide), canvas, card);
+            if (frame) {
+                box.insertBefore(frame, card);
+                const img = frame.querySelector('img');
+                const fit = (rising = 0) => {
+                    const row = card.querySelector('.g-sound') ? card.querySelector('.g-sound').parentElement : card.lastElementChild;
+                    const top = row.getBoundingClientRect().bottom - rising + 18;
+                    const room = window.innerHeight * 0.93 - top - 10;
+                    img.style.height = Math.max(180, Math.round(room)) + 'px';
+                };
+                requestAnimationFrame(() => { fit(14); frame.style.opacity = '1'; frame.style.transform = 'translate(-50%,0)'; });
+                setTimeout(() => fit(), 1300);   // after the card has risen into place
+                window.addEventListener('resize', () => fit());
+            }
         } else box.append(canvas, card);
         document.body.appendChild(box);
         requestAnimationFrame(() => {
@@ -586,11 +601,19 @@ async function calcSendQuote(url, body) {
                 <g fill="#0f2418">${[-15, 25, 65, 115, 155, 195].map((a) => `<path d="M34 42 Q18 28 2 38 Q18 35 34 45 Z" transform="rotate(${a} 34 42)"/>`).join('')}</g>
                 <g fill="#8a5a1e"><circle cx="31" cy="46" r="2.4"/><circle cx="36" cy="47" r="2.4"/></g></svg>`;
         const at = (left, bottom, html, z = 3) => `<div style="position:absolute;left:${left};bottom:${bottom};z-index:${z};line-height:0">${html}</div>`;
-        const fortW = compact ? 'clamp(240px,min(44vw,42vh),460px)' : 'clamp(260px,min(50vw,58vh),520px)';
-        const palms = at('1vw', '2%', palm('clamp(40px,8vw,90px)')) + at('21vw', '1%', palm('clamp(32px,6vw,66px)', true))
-            + at('88vw', '2%', palm('clamp(40px,8vw,90px)', true)) + at('72vw', '1%', palm('clamp(30px,5.5vw,62px)'));
+        const fortW = compact ? 'clamp(300px,min(34vw,62vh),640px)' : 'clamp(260px,min(50vw,58vh),520px)';
+        const fortAt = compact ? 'right:2vw' : `left:50%;margin-left:calc(${fortW} / -2)`;
+        // The palms stand in the gaps (on a computer with the portrait: between the mosque, the portrait and the fort)
+        const palms = compact
+            ? at('33vw', '3%', palm('clamp(40px,5vw,90px)')) + at('36vw', '2%', palm('clamp(30px,3.6vw,64px)', true))
+                + at('61vw', '2%', palm('clamp(36px,4.4vw,80px)', true))
+            : at('1vw', '2%', palm('clamp(40px,8vw,90px)')) + at('21vw', '1%', palm('clamp(32px,6vw,66px)', true))
+                + at('88vw', '2%', palm('clamp(40px,8vw,90px)', true)) + at('72vw', '1%', palm('clamp(30px,5.5vw,62px)'));
         // A famous landmark of Oman, an original drawing, fading in from the side: the Sultan Qaboos Grand Mosque (left)
-        const mosque = `<svg viewBox="0 0 300 220" style="width:clamp(130px,27vw,300px);height:auto">
+        // On a computer with the portrait (the owner's layout): the portrait in the middle, the mosque bigger on the
+        // left and the fort bigger on the right, all on the same ground
+        const mosqueW = compact ? 'clamp(260px,min(30vw,52vh),560px)' : 'clamp(130px,27vw,300px)';
+        const mosque = `<svg viewBox="0 0 300 220" style="width:${mosqueW};height:auto">
                 <defs><linearGradient id="aStone" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4ecdb"/><stop offset="1" stop-color="#cbbd9f"/></linearGradient>
                     <radialGradient id="aMDome" cx=".4" cy=".3" r=".8"><stop offset="0" stop-color="#fff7df"/><stop offset=".6" stop-color="#e6d8b8"/><stop offset="1" stop-color="#b9a57c"/></radialGradient></defs>
                 <!-- the main minaret -->
@@ -649,8 +672,8 @@ async function calcSendQuote(url, body) {
                 <!-- the ground -->
                 <path d="M0 238 Q250 222 500 232 Q760 242 1000 226 V300 H0 Z" fill="url(#aGround)"/>
             </svg>
-            <div class="g-in g-from-l" style="position:absolute;left:0;bottom:9%;z-index:1;line-height:0;animation-delay:1.2s">${mosque}</div>
-            <div class="g-in g-from-b" style="position:absolute;left:50%;bottom:4%;width:${fortW};margin-left:calc(${fortW} / -2);z-index:2;line-height:0;animation-delay:.2s">
+            <div class="g-in g-from-l" style="position:absolute;left:${compact ? '2vw' : '0'};bottom:${compact ? '6%' : '9%'};z-index:1;line-height:0;animation-delay:1.2s">${mosque}</div>
+            <div class="g-in g-from-b" style="position:absolute;${fortAt};bottom:4%;width:${fortW};z-index:2;line-height:0;animation-delay:.2s">
             <svg viewBox="0 0 460 300" style="width:100%;height:auto;overflow:visible">
                 <defs>
                     <linearGradient id="aWall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9a86a"/><stop offset="1" stop-color="#a8743f"/></linearGradient>
