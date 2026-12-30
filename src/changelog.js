@@ -6,6 +6,18 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.94.0', date: '2026-12-30',
+        ar: ['شكل جديد للتهنئة «الإسراء والمعراج»: مشهد ليلي مرسوم — الهلال والنجوم، الكعبة المشرفة (بالحزام الذهبي والباب والكسوة المرفوعة)  من جهة وقبة الصخرة من الجهة الأخرى، وطريق من نور بينهما، فوق صحراء بنخيل حول الكعبة وأرض فلسطين بأشجار الزيتون حول الأقصى، مع غيوم خفيفة — ونجوم تتلألأ وطيور تحلّق في السماء، و«الإسراء والمعراج» بخط الرقعة الذهبي (خط Aref Ruqaa، مرخّص OFL ومحفوظ مع التطبيق)، والنص في السماء فوقه. زر «تهنئة» بجانب الإسراء والمعراج في التقويم يختاره تلقائياً'],
+        en: ['A new «Isra & Mi\'raj» greeting style: a drawn night scene — the crescent and stars, the Kaaba on one side and the Dome of the Rock on the other, and a path of light between them, over a desert with palm trees by the Kaaba and the olive groves of Palestine by Al-Aqsa, with a few soft clouds — twinkling stars and birds gliding in the sky, with «Isra & Mi\'raj» in gold Ruqaa calligraphy (the Aref Ruqaa font, OFL, shipped with the app) and the text in the sky above. The «Greeting» button next to Isra & Mi\'raj in the calendar picks it']
+    },
+    {
+        version: '3.93.0', date: '2026-12-30',
+        ar: ['«تهنئة العملاء في الحاسبات»: «شكل التهنئة» وطنية (علم عُمان وألعاب نارية) أو دينية (هلال 🌙 ونجوم ذهبية هادئة دون ألعاب نارية) — تناسب الإسراء والمعراج ورمضان والعيدين',
+            'زر «تهنئة» في تقويم المناسبات يختار الشكل والنص المناسبين: للإسراء والمعراج «ردما للبوابات الإلكترونية تهنئكم بذكرى الإسراء والمعراج، أعادها الله علينا وعليكم بالخير واليُمن والبركات»'],
+        en: ['«Greeting customers in the calculators»: a «Greeting style», national (Oman\'s flag and fireworks) or religious (a crescent 🌙 and calm gold stars, no fireworks) — for Isra & Mi\'raj, Ramadan and the Eids',
+            'The «Greeting» button in the occasions calendar picks the matching style and wording: for Isra & Mi\'raj «Radma Electronic Gates congratulates you on the anniversary of Isra & Mi\'raj»']
+    },
+    {
         version: '3.92.1', date: '2026-12-21',
         ar: ['«المبيعات» في أعلى لوحة المؤشرات: تحت مربعات الاختصار مباشرة وفوق «مباشر» (كانت في أسفل الصفحة)'],
         en: ['«Sales» at the top of the dashboard: right under the quick tiles and above «Live» (it was at the bottom of the page)']

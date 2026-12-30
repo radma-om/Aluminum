@@ -837,13 +837,24 @@ function prepareOccasionOffer(btn) {
     $id('promoCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
     $id('promoPercent').focus({ preventScroll: true });
 }
+/* The greeting that suits an occasion: the religious ones (Isra & Mi'raj, Ramadan, the Eids, the Hijri new year,
+   the Prophet's birthday, Dhu al-Hijjah) get a crescent and calm stars and their own wording; the others the flag and fireworks */
+function occasionGreeting(name) {
+    const n = String(name || '');
+    if (/الإسراء|الاسراء|المعراج/.test(n)) return { style: 'isra', title: 'كل عام وأنتم بخير', text: 'ردما للبوابات الإلكترونية تهنئكم بذكرى الإسراء والمعراج، أعادها الله علينا وعليكم بالخير واليُمن والبركات' };
+    if (/رمضان/.test(n)) return { style: 'religious', title: 'رمضان كريم', text: 'ردما للبوابات الإلكترونية تهنئكم بحلول شهر رمضان المبارك، أعاده الله علينا وعليكم بالخير واليُمن والبركات' };
+    if (/عيد|الهجرية|المولد|ذي الحجة|ذو الحجة/.test(n)) return { style: 'religious', title: /عيد/.test(n) ? 'عيدكم مبارك' : 'كل عام وأنتم بخير', text: `ردما للبوابات الإلكترونية تهنئكم بمناسبة ${n}، أعاده الله علينا وعليكم بالخير واليُمن والبركات` };
+    return { style: 'national', title: /الوطني/.test(n) ? 'كل عام وعُمان بخير' : 'كل عام وأنتم بخير', text: `ردما للبوابات الإلكترونية تهنئكم بمناسبة ${n}` };
+}
 function prepareOccasionGreeting(btn) {
     const o = occasionOf(btn);
     if (!o.name || !o.date) return setStatus('occasionStatus', 'اكتب اسم المناسبة وتاريخها أولاً', 'err');
     const name = occasionShort(o.name);
     $id('greetingEnabled').checked = true;
-    $id('greetingTitle').value = /الوطني/.test(name) ? 'كل عام وعُمان بخير' : 'كل عام وأنتم بخير';
-    $id('greetingText').value = `ردما للبوابات الإلكترونية تهنئكم بمناسبة ${name}`.slice(0, 160);
+    const g = occasionGreeting(name);
+    $id('greetingTitle').value = g.title;
+    $id('greetingText').value = g.text.slice(0, 160);
+    $id('greetingStyle').value = g.style;
     $id('greetingFrom').value = o.date;
     $id('greetingUntil').value = o.date;
     setStatus('greetingStatus', 'عُبّئت من التقويم — راجع النص والأيام ثم اضغط «حفظ»', '');
@@ -857,6 +868,7 @@ function fillGreeting(st) {
     $id('greetingText').value = st.greeting_text || '';
     $id('greetingFrom').value = st.greeting_from || '';
     $id('greetingUntil').value = st.greeting_until || '';
+    $id('greetingStyle').value = ['religious', 'isra'].includes(st.greeting_style) ? st.greeting_style : 'national';
     const state = offerState(st.greeting_enabled, st.greeting_from, st.greeting_until);
     setStatus('greetingStatus', {
         off: 'متوقفة', ended: 'انتهت (مرّ آخر يوم)',
@@ -868,7 +880,8 @@ function fillGreeting(st) {
 const badDays = (from, until) => Boolean(from && until && from > until);
 async function saveGreeting() {
     const body = { greeting_enabled: $id('greetingEnabled').checked, greeting_title: $id('greetingTitle').value.trim(),
-        greeting_text: $id('greetingText').value.trim(), greeting_from: $id('greetingFrom').value, greeting_until: $id('greetingUntil').value };
+        greeting_text: $id('greetingText').value.trim(), greeting_from: $id('greetingFrom').value, greeting_until: $id('greetingUntil').value,
+        greeting_style: $id('greetingStyle').value };
     if (body.greeting_enabled && !body.greeting_title) return setStatus('greetingStatus', 'اكتب عنوان التهنئة', 'err');
     if (badDays(body.greeting_from, body.greeting_until)) return setStatus('greetingStatus', 'أول يوم بعد آخر يوم — صحّح التاريخين', 'err');
     try { fillGreeting(await api('PUT', '/api/admin/settings', body)); } catch (err) { setStatus('greetingStatus', err.message, 'err'); }

@@ -2173,13 +2173,17 @@
             </div>
             <div class="card" id="greetingCard">
                 <div class="card-title"><span class="icon"><i class="fas fa-gift"></i></span> تهنئة العملاء في الحاسبات</div>
-                <p class="status-text" style="margin:0 0 10px">رسالة تهنئة مع ألعاب نارية تظهر لزوار حاسبات العملاء (مثل اليوم الوطني)، مرة واحدة لكل زائر، وتُغلق بلمسة أو وحدها بعد ثوانٍ.</p>
+                <p class="status-text" style="margin:0 0 10px">رسالة تهنئة تظهر لزوار حاسبات العملاء، مرة واحدة لكل زائر، وتُغلق بلمسة أو وحدها بعد ثوانٍ: وطنية بألعاب نارية (مثل اليوم الوطني)، أو دينية بهلال ونجوم هادئة (مثل الإسراء والمعراج والعيدين).</p>
                 <div class="form-grid">
                     <div class="form-group" style="justify-content:flex-end"><label class="check-row" style="margin:0"><input type="checkbox" id="greetingEnabled"> تفعيل التهنئة</label></div>
                     <div class="form-group"><label>العنوان</label><input type="text" id="greetingTitle" maxlength="60" placeholder="كل عام وعُمان بخير"></div>
                     <div class="form-group" style="grid-column: span 2"><label>النص</label><input type="text" id="greetingText" maxlength="160" placeholder="ردما للبوابات الإلكترونية تهنئكم باليوم الوطني المجيد"></div>
                     <div class="form-group"><label>أول يوم <span class="unit">(اختياري)</span></label><input type="date" id="greetingFrom"></div>
                     <div class="form-group"><label>آخر يوم <span class="unit">(اختياري)</span></label><input type="date" id="greetingUntil"></div>
+                    <div class="form-group"><label>شكل التهنئة</label><select id="greetingStyle">
+                        <option value="national">وطنية: علم عُمان وألعاب نارية</option>
+                        <option value="religious">دينية: هلال ونجوم هادئة دون ألعاب نارية</option>
+                        <option value="isra">الإسراء والمعراج: الكعبة والأقصى في ليلة مقمرة</option></select></div>
                 </div>
                 <div class="form-buttons"><button class="btn btn-primary btn-sm" onclick="saveGreeting()">حفظ</button>
                     <button class="btn btn-outline btn-sm" onclick="window.open('/?greeting=preview', '_blank', 'noopener')"><i class="fas fa-eye"></i> معاينة</button>
