@@ -839,8 +839,16 @@ function prepareOccasionOffer(btn) {
 }
 /* The greeting that suits an occasion: the religious ones (Isra & Mi'raj, Ramadan, the Eids, the Hijri new year,
    the Prophet's birthday, Dhu al-Hijjah) get a crescent and calm stars and their own wording; the others the flag and fireworks */
-function occasionGreeting(name) {
+/* The Sultan's accession day (11 January 2020): «السابعة» in 2027, and so on */
+const ORDINALS = ['', 'الأولى', 'الثانية', 'الثالثة', 'الرابعة', 'الخامسة', 'السادسة', 'السابعة', 'الثامنة', 'التاسعة', 'العاشرة',
+    'الحادية عشرة', 'الثانية عشرة', 'الثالثة عشرة', 'الرابعة عشرة', 'الخامسة عشرة', 'السادسة عشرة', 'السابعة عشرة', 'الثامنة عشرة', 'التاسعة عشرة', 'العشرين'];
+function occasionGreeting(name, date) {
     const n = String(name || '');
+    if (/تولّي|تولي|مقاليد/.test(n)) {
+        const nth = ORDINALS[Number(String(date || '').slice(0, 4)) - 2020] || '';
+        return { style: 'accession', title: 'كل عام وعُمان بخير',
+            text: `ردما للبوابات الإلكترونية ترفع أسمى التهاني لجلالة السلطان هيثم بن طارق المعظم بمناسبة الذكرى ${nth ? nth + ' ' : ''}لتولّيه مقاليد الحكم، حفظه الله ورعاه`.replace('الذكرى لتولّيه', 'ذكرى تولّيه') };
+    }
     if (/الإسراء|الاسراء|المعراج/.test(n)) return { style: 'isra', title: 'كل عام وأنتم بخير', text: 'ردما للبوابات الإلكترونية تهنئكم بذكرى الإسراء والمعراج، أعادها الله علينا وعليكم بالخير واليُمن والبركات' };
     if (/رمضان/.test(n)) return { style: 'religious', title: 'رمضان كريم', text: 'ردما للبوابات الإلكترونية تهنئكم بحلول شهر رمضان المبارك، أعاده الله علينا وعليكم بالخير واليُمن والبركات' };
     if (/عيد|الهجرية|المولد|ذي الحجة|ذو الحجة/.test(n)) return { style: 'religious', title: /عيد/.test(n) ? 'عيدكم مبارك' : 'كل عام وأنتم بخير', text: `ردما للبوابات الإلكترونية تهنئكم بمناسبة ${n}، أعاده الله علينا وعليكم بالخير واليُمن والبركات` };
@@ -851,13 +859,13 @@ function prepareOccasionGreeting(btn) {
     if (!o.name || !o.date) return setStatus('occasionStatus', 'اكتب اسم المناسبة وتاريخها أولاً', 'err');
     const name = occasionShort(o.name);
     $id('greetingEnabled').checked = true;
-    const g = occasionGreeting(name);
+    const g = occasionGreeting(name, o.date);
     $id('greetingTitle').value = g.title;
     $id('greetingText').value = g.text.slice(0, 160);
     $id('greetingStyle').value = g.style;
     $id('greetingFrom').value = o.date;
     $id('greetingUntil').value = o.date;
-    setStatus('greetingStatus', 'عُبّئت من التقويم — راجع النص والأيام ثم اضغط «حفظ»', '');
+    setStatus('greetingStatus', 'عُبّئت من التقويم — راجع النص والأيام، ثم «حفظ» لتكون هي التهنئة، أو «جدولة» لتظهر في يومها وتبقى التهنئة الحالية', '');
     $id('greetingCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -868,7 +876,9 @@ function fillGreeting(st) {
     $id('greetingText').value = st.greeting_text || '';
     $id('greetingFrom').value = st.greeting_from || '';
     $id('greetingUntil').value = st.greeting_until || '';
-    $id('greetingStyle').value = ['religious', 'isra'].includes(st.greeting_style) ? st.greeting_style : 'national';
+    $id('greetingStyle').value = GREETING_STYLES[st.greeting_style] ? st.greeting_style : 'national';
+    fillGreetingSchedule(st);
+    loadGreetingMedia();
     const state = offerState(st.greeting_enabled, st.greeting_from, st.greeting_until);
     setStatus('greetingStatus', {
         off: 'متوقفة', ended: 'انتهت (مرّ آخر يوم)',
@@ -876,6 +886,52 @@ function fillGreeting(st) {
         on: `تظهر الآن لزوار الحاسبات${st.greeting_until ? ` حتى ${st.greeting_until}` : ''}`
     }[state], state === 'on' || state === 'scheduled' ? 'ok' : '');
 }
+const GREETING_STYLES = { national: 'وطنية', religious: 'دينية', isra: 'الإسراء والمعراج', accession: 'يوم تولّي السلطان' };
+/* «تهاني مجدولة»: greetings saved ahead with their own days, each shown on its days when the main one does not run */
+let greetingSchedule = [];
+function fillGreetingSchedule(st) {
+    greetingSchedule = Array.isArray(st.greeting_schedule) ? st.greeting_schedule : [];
+    const today = new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 10);
+    $id('greetingScheduleRows').innerHTML = greetingSchedule.map((g, i) => `<tr class="${g.until < today ? 'past' : ''}">
+        <td data-label="الأيام">${esc(g.from === g.until ? g.from : `${g.from} ← ${g.until}`)}${g.until < today ? ' <span class="muted">انتهت</span>' : g.from <= today ? ' <span class="badge ok">في أيامها</span>' : ''}</td>
+        <td data-label="الشكل">${esc(GREETING_STYLES[g.style] || g.style)}</td>
+        <td data-label="التهنئة"><b>${esc(g.title)}</b><div class="muted">${esc(g.text)}</div></td>
+        <td class="occ-actions"><button type="button" class="btn btn-outline btn-sm" onclick="window.open('/?greeting=preview&slot=${i}', '_blank', 'noopener')"><i class="fas fa-eye"></i> معاينة</button>
+            <button type="button" class="btn btn-outline btn-sm" title="حذف" aria-label="حذف" onclick="removeScheduledGreeting(${i})"><i class="fas fa-xmark"></i></button></td></tr>`).join('')
+        || '<tr><td colspan="4" class="muted">لا توجد تهانٍ مجدولة — املأ التهنئة أعلاه بأول وآخر يوم ثم اضغط «جدولة».</td></tr>';
+}
+/* The accession day's picture and sound (uploaded as the raw file) */
+function fillGreetingMedia(m) {
+    const kb = (x) => `${Math.round(x.bytes / 1024)} ك.ب`;
+    setStatus('greetingMediaStatus', [m.image ? `الصورة ✓ (${kb(m.image)})` : 'لا صورة', m.audio ? `الصوت ✓ (${kb(m.audio)})` : 'لا صوت'].join(' · '), m.image || m.audio ? 'ok' : '');
+    $id('greetingImageDel').hidden = !m.image;
+    $id('greetingAudioDel').hidden = !m.audio;
+}
+async function loadGreetingMedia() { try { fillGreetingMedia(await api('GET', '/api/admin/greeting-media')); } catch { /* not a manager */ } }
+async function uploadGreetingMedia(kind, input) {
+    const file = input.files[0];
+    input.value = '';
+    if (!file) return;
+    setStatus('greetingMediaStatus', 'جاري الرفع...');
+    try { fillGreetingMedia(await (await authFetch('PUT', '/api/admin/greeting-media/' + kind, file, { 'Content-Type': 'application/octet-stream' })).json()); }
+    catch (err) { setStatus('greetingMediaStatus', err.message, 'err'); }
+}
+async function deleteGreetingMedia(kind) {
+    try { fillGreetingMedia(await api('DELETE', '/api/admin/greeting-media/' + kind)); } catch (err) { setStatus('greetingMediaStatus', err.message, 'err'); }
+}
+async function saveGreetingSchedule(list) {
+    try { fillGreeting(await api('PUT', '/api/admin/settings', { greeting_schedule: list })); setStatus('greetingStatus', 'تم حفظ الجدول ✓', 'ok'); } catch (err) { setStatus('greetingStatus', err.message, 'err'); }
+}
+/* «جدولة»: the card's greeting joins the schedule (the main greeting stays as it is) */
+async function scheduleGreeting() {
+    const g = { title: $id('greetingTitle').value.trim(), text: $id('greetingText').value.trim(), from: $id('greetingFrom').value,
+        until: $id('greetingUntil').value, style: $id('greetingStyle').value };
+    if (!g.title) return setStatus('greetingStatus', 'اكتب عنوان التهنئة', 'err');
+    if (!g.from || !g.until) return setStatus('greetingStatus', 'حدّد أول وآخر يوم للتهنئة المجدولة', 'err');
+    if (badDays(g.from, g.until)) return setStatus('greetingStatus', 'أول يوم بعد آخر يوم — صحّح التاريخين', 'err');
+    await saveGreetingSchedule([...greetingSchedule, g]);
+}
+async function removeScheduledGreeting(i) { await saveGreetingSchedule(greetingSchedule.filter((_, k) => k !== i)); }
 /* The first day must not come after the last one */
 const badDays = (from, until) => Boolean(from && until && from > until);
 async function saveGreeting() {
