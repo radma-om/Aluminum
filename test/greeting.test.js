@@ -24,6 +24,14 @@ test('the greeting: off, on, ended, a new wording, the preview, and the limits',
     const on = await get();
     assert.deepEqual([on.title, on.text], ['كل عام وعُمان بخير', 'ردما للبوابات الإلكترونية تهنئكم باليوم الوطني المجيد']);
     assert.match(on.id, /^[0-9a-f]{12}$/);
+    assert.equal(on.style, 'national', 'national by default: the flag and fireworks');
+    saveSettings(db, { greeting_style: 'religious' });
+    const rel = await get();
+    assert.equal(rel.style, 'religious', 'a religious greeting (Isra & Mi\'raj): a crescent and calm stars');
+    assert.notEqual(rel.id, on.id, 'a new style: shown again');
+    assert.throws(() => saveSettings(db, { greeting_style: 'party' }), /شكل التهنئة/);
+    saveSettings(db, { greeting_style: 'national' });
+    assert.equal((await get()).id, on.id, 'national keeps the ids of the greetings already seen');
     saveSettings(db, { greeting_text: 'نص آخر' });
     assert.notEqual((await get()).id, on.id, 'a new wording: shown again');
 
@@ -38,4 +46,8 @@ test('the greeting: off, on, ended, a new wording, the preview, and the limits',
     const js = await (await fetch(`${base}/calc-common.js`)).text();
     assert.match(js, /\/api\/public\/greeting/);
     assert.match(js, /prefers-reduced-motion/);
+    assert.match(js, /religious/);
+    // The calendar's «تهنئة» picks the religious style and wording for Isra & Mi'raj
+    const admin = await (await fetch(`${base}/admin.js`)).text();
+    assert.match(admin, /الإسراء\|الاسراء\|المعراج[\s\S]*?style: 'religious'/);
 });
