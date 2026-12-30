@@ -6,6 +6,13 @@
    ============================================================= */
 module.exports = [
     {
+        version: '3.93.0', date: '2026-12-30',
+        ar: ['«تهنئة العملاء في الحاسبات»: «شكل التهنئة» وطنية (علم عُمان وألعاب نارية) أو دينية (هلال 🌙 ونجوم ذهبية هادئة دون ألعاب نارية) — تناسب الإسراء والمعراج ورمضان والعيدين',
+            'زر «تهنئة» في تقويم المناسبات يختار الشكل والنص المناسبين: للإسراء والمعراج «ردما للبوابات الإلكترونية تهنئكم بذكرى الإسراء والمعراج، أعادها الله علينا وعليكم بالخير واليُمن والبركات»'],
+        en: ['«Greeting customers in the calculators»: a «Greeting style», national (Oman\'s flag and fireworks) or religious (a crescent 🌙 and calm gold stars, no fireworks) — for Isra & Mi\'raj, Ramadan and the Eids',
+            'The «Greeting» button in the occasions calendar picks the matching style and wording: for Isra & Mi\'raj «Radma Electronic Gates congratulates you on the anniversary of Isra & Mi\'raj»']
+    },
+    {
         version: '3.92.1', date: '2026-12-21',
         ar: ['«المبيعات» في أعلى لوحة المؤشرات: تحت مربعات الاختصار مباشرة وفوق «مباشر» (كانت في أسفل الصفحة)'],
         en: ['«Sales» at the top of the dashboard: right under the quick tiles and above «Live» (it was at the bottom of the page)']
