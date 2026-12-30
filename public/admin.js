@@ -841,7 +841,7 @@ function prepareOccasionOffer(btn) {
    the Prophet's birthday, Dhu al-Hijjah) get a crescent and calm stars and their own wording; the others the flag and fireworks */
 function occasionGreeting(name) {
     const n = String(name || '');
-    if (/الإسراء|الاسراء|المعراج/.test(n)) return { style: 'religious', title: 'كل عام وأنتم بخير', text: 'ردما للبوابات الإلكترونية تهنئكم بذكرى الإسراء والمعراج، أعادها الله علينا وعليكم بالخير واليُمن والبركات' };
+    if (/الإسراء|الاسراء|المعراج/.test(n)) return { style: 'isra', title: 'كل عام وأنتم بخير', text: 'ردما للبوابات الإلكترونية تهنئكم بذكرى الإسراء والمعراج، أعادها الله علينا وعليكم بالخير واليُمن والبركات' };
     if (/رمضان/.test(n)) return { style: 'religious', title: 'رمضان كريم', text: 'ردما للبوابات الإلكترونية تهنئكم بحلول شهر رمضان المبارك، أعاده الله علينا وعليكم بالخير واليُمن والبركات' };
     if (/عيد|الهجرية|المولد|ذي الحجة|ذو الحجة/.test(n)) return { style: 'religious', title: /عيد/.test(n) ? 'عيدكم مبارك' : 'كل عام وأنتم بخير', text: `ردما للبوابات الإلكترونية تهنئكم بمناسبة ${n}، أعاده الله علينا وعليكم بالخير واليُمن والبركات` };
     return { style: 'national', title: /الوطني/.test(n) ? 'كل عام وعُمان بخير' : 'كل عام وأنتم بخير', text: `ردما للبوابات الإلكترونية تهنئكم بمناسبة ${n}` };
@@ -868,7 +868,7 @@ function fillGreeting(st) {
     $id('greetingText').value = st.greeting_text || '';
     $id('greetingFrom').value = st.greeting_from || '';
     $id('greetingUntil').value = st.greeting_until || '';
-    $id('greetingStyle').value = st.greeting_style === 'religious' ? 'religious' : 'national';
+    $id('greetingStyle').value = ['religious', 'isra'].includes(st.greeting_style) ? st.greeting_style : 'national';
     const state = offerState(st.greeting_enabled, st.greeting_from, st.greeting_until);
     setStatus('greetingStatus', {
         off: 'متوقفة', ended: 'انتهت (مرّ آخر يوم)',
