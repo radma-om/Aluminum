@@ -50,6 +50,8 @@ test('the greeting: off, on, ended, a new wording, the preview, and the limits',
     assert.match(js, /prefers-reduced-motion/);
     assert.match(js, /religious/);
     assert.match(js, /israScene/);
+    assert.match(js, /gTwinkle/);
+    assert.match(js, /g-bird/);
     // The calendar's «تهنئة» picks the religious style and wording for Isra & Mi'raj
     const admin = await (await fetch(`${base}/admin.js`)).text();
     assert.match(admin, /الإسراء\|الاسراء\|المعراج[\s\S]*?style: 'isra'/);

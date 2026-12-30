@@ -316,7 +316,25 @@ async function calcSendQuote(url, body) {
         const scene = document.createElement('div');
         scene.setAttribute('aria-hidden', 'true');
         scene.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none';
+        // Sparkling four-pointed stars (they grow and fade) and a few birds gliding across the sky with flapping wings
+        const sparkles = [[8, 9, 1.2], [22, 4, .8], [31, 16, 1], [70, 5, 1.1], [83, 13, .9], [93, 4, .7], [14, 30, .8], [88, 32, 1],
+            [6, 52, .9], [36, 48, .7], [64, 50, .8], [95, 56, .9], [48, 3, .6], [58, 22, .7]]
+            .map(([x, y, k], i) => `<svg class="g-spark" viewBox="0 0 20 20" style="left:${x}%;top:${y}%;width:${Math.round(18 * k)}px;animation-delay:-${(i * 0.37) % 2.6}s;animation-duration:${2 + (i % 4) * 0.5}s">
+                <path d="M10 0 Q11 9 20 10 Q11 11 10 20 Q9 11 0 10 Q9 9 10 0 Z" fill="${i % 3 ? '#fff6d6' : '#ffffff'}"/></svg>`).join('');
+        const birds = [[55, -7, 1.1], [58, -8.5, .9], [57, -10.2, .8], [61, -7.6, .75], [53, -16, 1], [56, -17.6, .8]]
+            .map(([y, d, k], i) => `<div class="g-bird" style="top:${y}%;animation-delay:${d}s;animation-duration:${22 + i * 1.3}s"><svg viewBox="0 0 40 16" style="width:${Math.round(34 * k)}px">
+                <path class="g-wing" d="M0 6 Q10 -2 20 9 Q30 -2 40 6 Q30 3 20 13 Q10 3 0 6 Z" fill="rgba(240,246,250,.82)" style="animation-delay:-${i * 0.21}s"/></svg></div>`).join('');
         scene.innerHTML = `
+            <style>
+                #greetingOverlay .g-spark{position:absolute;height:auto;filter:drop-shadow(0 0 4px rgba(255,240,190,.9));animation:gTwinkle 2.4s ease-in-out infinite}
+                #greetingOverlay .g-bird{position:absolute;right:-60px;animation:gFly 24s linear infinite}
+                #greetingOverlay .g-wing{transform-origin:20px 9px;animation:gFlap .9s ease-in-out infinite}
+                @keyframes gTwinkle{0%,100%{opacity:.15;transform:scale(.45) rotate(0)}50%{opacity:1;transform:scale(1) rotate(20deg)}}
+                @keyframes gFly{0%{transform:translateX(0) translateY(0)}50%{transform:translateX(calc(-50vw - 30px)) translateY(-14px)}100%{transform:translateX(calc(-100vw - 120px)) translateY(0)}}
+                @keyframes gFlap{0%,100%{transform:scaleY(1)}50%{transform:scaleY(-.55)}}
+                @media (prefers-reduced-motion: reduce){#greetingOverlay .g-spark,#greetingOverlay .g-wing{animation:none}#greetingOverlay .g-bird{animation:none;right:auto;left:62%}}
+            </style>
+            ${sparkles}${birds}
             <div style="position:absolute;top:7%;left:50%;width:clamp(64px,13vw,110px);height:clamp(64px,13vw,110px);transform:translateX(-50%);border-radius:50%;
                 background:radial-gradient(circle at 42% 40%,#ffffff,#f4f1e4 70%);box-shadow:0 0 0 18px rgba(255,255,255,.08),0 0 0 38px rgba(255,255,255,.05),0 0 60px 20px rgba(255,248,220,.25)"></div>
             <svg viewBox="0 0 200 250" style="position:absolute;left:0;bottom:15%;width:clamp(130px,30vw,300px);height:auto">
