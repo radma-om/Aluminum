@@ -217,7 +217,7 @@ async function calcSendQuote(url, body) {
    A «religious» greeting (Isra & Mi'raj, Ramadan, the Eids…) has a crescent instead of the flag and calm,
    slowly twinkling gold stars instead of the fireworks; an «isra» one (Isra & Mi'raj) adds a night scene with the
    Kaaba, the Dome of the Rock and a path of light over the clouds; an «accession» one (the Sultan's accession day,
-   11 January) a festive night over an Omani fort with the flag waving on its tower, the Hajar mountains, palms and
+   11 January) a festive night over an Omani fort with the flag waving on its tower, the Sultan Qaboos Grand Mosque, the Hajar mountains, palms and
    strings of lights, under red, green, white and gold fireworks.
    ?greeting=preview always shows it (and ?greeting=preview&slot=N a scheduled greeting). */
 (function greeting() {
@@ -346,18 +346,6 @@ async function calcSendQuote(url, body) {
                 img.style.cssText = 'display:block;height:clamp(120px,22vh,250px);width:auto;max-width:76vw;object-fit:contain;border-radius:999px 999px 10px 10px;background:radial-gradient(ellipse at 50% 38%,#33477f 0%,#16224a 60%,#0d1730 100%)';
                 frame.append(img);
                 card.prepend(frame);
-                // On a wide screen the portrait stands beside the text, so the fort and the landmarks stay clear below
-                if (window.matchMedia('(min-width: 900px)').matches) {
-                    card.style.maxWidth = '1000px';
-                    card.style.display = 'grid';
-                    card.style.gridTemplateColumns = 'auto 1fr';
-                    card.style.alignItems = 'center';
-                    card.style.columnGap = '44px';
-                    card.style.justifyItems = 'center';
-                    frame.style.gridRow = '1 / span 9';
-                    frame.style.margin = '0';
-                    img.style.height = 'clamp(200px,40vh,340px)';
-                }
             }
             if (g.audio) {
                 // Browsers play sound only after a tap: the visitor starts it with this button
@@ -366,21 +354,33 @@ async function calcSendQuote(url, body) {
                 const btn = document.createElement('button');
                 btn.type = 'button';
                 btn.className = 'g-sound';
-                btn.textContent = '🔊 تشغيل السلام السلطاني';
+                // On a phone the shorter label keeps both buttons on one line
+                const PLAY = window.matchMedia('(max-width: 480px)').matches ? '🔊 السلام الوطني العماني' : '🔊 تشغيل السلام الوطني العماني';
+                btn.textContent = PLAY;
                 btn.style.cssText = 'all:unset;display:inline-block;margin:14px 6px 0;padding:8px 18px;border-radius:999px;cursor:pointer;color:#1a1206;font-weight:700;font-size:.95rem;'
                     + 'background:linear-gradient(180deg,#fff1c2,#e2b04a)';
                 btn.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    if (audio.paused) { audio.play().catch(() => {}); btn.textContent = '⏸ إيقاف'; } else { audio.pause(); btn.textContent = '🔊 تشغيل السلام السلطاني'; }
+                    if (audio.paused) { audio.play().catch(() => {}); btn.textContent = '⏸ إيقاف'; } else { audio.pause(); btn.textContent = PLAY; }
                 });
-                audio.addEventListener('ended', () => { btn.textContent = '🔊 تشغيل السلام السلطاني'; });
+                audio.addEventListener('ended', () => { btn.textContent = PLAY; });
                 const closeBtn = card.querySelector('button:not(.g-sound)');
                 const row = document.createElement('div');
                 closeBtn.before(row);
                 row.append(btn, closeBtn);
                 box.gAudio = audio;
             }
-            box.append(accessionScene(), canvas, card);
+            // On a wide screen the portrait goes in the middle, under the buttons (the owner's choice): the title
+            // takes one line, the portrait a little smaller and the fort lower, so the two never overlap
+            const wide = Boolean(g.image) && window.matchMedia('(min-width: 900px)').matches;
+            if (wide) {
+                big.innerHTML = 'ذكرى تولّي جلالة السلطان مقاليد الحكم';
+                const frame = card.querySelector('.g-portrait');
+                frame.style.margin = '16px auto 0';
+                frame.querySelector('img').style.height = 'clamp(140px,21vh,240px)';
+                card.append(frame);
+            }
+            box.append(accessionScene(wide), canvas, card);
         } else box.append(canvas, card);
         document.body.appendChild(box);
         requestAnimationFrame(() => {
@@ -574,7 +574,7 @@ async function calcSendQuote(url, body) {
     /* «يوم تولّي السلطان مقاليد الحكم»: an original festive night — an Omani fort (a great round tower and crenellated
        walls with its wooden door and lit windows) with the flag of Oman waving on its tower, the Hajar mountains behind,
        palms on both sides and strings of red, green and white lights that twinkle. Pure SVG and CSS, like the Isra scene. */
-    function accessionScene() {
+    function accessionScene(compact) {
         const scene = document.createElement('div');
         scene.setAttribute('aria-hidden', 'true');
         scene.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none';
@@ -586,10 +586,10 @@ async function calcSendQuote(url, body) {
                 <g fill="#0f2418">${[-15, 25, 65, 115, 155, 195].map((a) => `<path d="M34 42 Q18 28 2 38 Q18 35 34 45 Z" transform="rotate(${a} 34 42)"/>`).join('')}</g>
                 <g fill="#8a5a1e"><circle cx="31" cy="46" r="2.4"/><circle cx="36" cy="47" r="2.4"/></g></svg>`;
         const at = (left, bottom, html, z = 3) => `<div style="position:absolute;left:${left};bottom:${bottom};z-index:${z};line-height:0">${html}</div>`;
+        const fortW = compact ? 'clamp(240px,min(44vw,42vh),460px)' : 'clamp(260px,min(50vw,58vh),520px)';
         const palms = at('1vw', '2%', palm('clamp(40px,8vw,90px)')) + at('21vw', '1%', palm('clamp(32px,6vw,66px)', true))
             + at('88vw', '2%', palm('clamp(40px,8vw,90px)', true)) + at('72vw', '1%', palm('clamp(30px,5.5vw,62px)'));
-        // Famous landmarks of Oman, original drawings, fading in one after another from the sides:
-        // the Sultan Qaboos Grand Mosque (left) and Al Alam Palace with its blue and gold columns (right)
+        // A famous landmark of Oman, an original drawing, fading in from the side: the Sultan Qaboos Grand Mosque (left)
         const mosque = `<svg viewBox="0 0 300 220" style="width:clamp(130px,27vw,300px);height:auto">
                 <defs><linearGradient id="aStone" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4ecdb"/><stop offset="1" stop-color="#cbbd9f"/></linearGradient>
                     <radialGradient id="aMDome" cx=".4" cy=".3" r=".8"><stop offset="0" stop-color="#fff7df"/><stop offset=".6" stop-color="#e6d8b8"/><stop offset="1" stop-color="#b9a57c"/></radialGradient></defs>
@@ -608,22 +608,6 @@ async function calcSendQuote(url, body) {
                 <rect x="70" y="138" width="200" height="72" fill="url(#aStone)"/>
                 <g fill="#ffd27a" class="g-glow">${[82, 106, 130, 154, 178, 202, 226, 250].map((x) => `<path d="M${x} 204 v-34 a8 8 0 0 1 16 0 v34 z"/>`).join('')}</g>
                 <path d="M66 138 h208" stroke="#e8b84a" stroke-width="2"/>
-            </svg>`;
-        const palace = `<svg viewBox="0 0 300 170" style="width:clamp(140px,29vw,320px);height:auto">
-                <defs><linearGradient id="aCol" x1="0" x2="1"><stop offset="0" stop-color="#174a8c"/><stop offset=".5" stop-color="#3a86d4"/><stop offset="1" stop-color="#174a8c"/></linearGradient>
-                    <linearGradient id="aGold" x1="0" x2="1"><stop offset="0" stop-color="#b8861f"/><stop offset=".5" stop-color="#f7d57a"/><stop offset="1" stop-color="#b8861f"/></linearGradient></defs>
-                <!-- the wings -->
-                <rect x="0" y="90" width="300" height="80" fill="#efe7d6"/>
-                <g fill="#ffd27a" class="g-glow">${[12, 36, 246, 270].map((x) => `<rect x="${x}" y="112" width="14" height="24" rx="2"/>`).join('')}</g>
-                <!-- the wide flat roof over the central hall -->
-                <path d="M54 44 h192 l10 10 h-212 z" fill="url(#aGold)"/>
-                <rect x="60" y="54" width="180" height="10" fill="#1f5fae"/>
-                <!-- the slender blue columns flaring into gold capitals -->
-                <g>${[70, 92, 114, 136, 158, 180, 202, 224].map((x) => `<path d="M${x - 9} 64 h18 l-5 12 h-8 z" fill="url(#aGold)"/><rect x="${x - 4}" y="76" width="8" height="84" fill="url(#aCol)"/><rect x="${x - 6}" y="156" width="12" height="6" fill="url(#aGold)"/>`).join('')}</g>
-                <!-- the hall behind the columns -->
-                <rect x="66" y="76" width="168" height="84" fill="#f6efe0" opacity=".35"/>
-                <rect x="138" y="104" width="24" height="56" rx="12" fill="#ffd27a" class="g-glow"/>
-                <path d="M0 166 h300" stroke="#c9b993" stroke-width="4"/>
             </svg>`;
         // Strings of lights: little bulbs hanging in an arc, red, green and white in turn
         const COLORS = ['#ff4d3d', '#46d160', '#ffffff', '#ffd76a'];
@@ -666,8 +650,7 @@ async function calcSendQuote(url, body) {
                 <path d="M0 238 Q250 222 500 232 Q760 242 1000 226 V300 H0 Z" fill="url(#aGround)"/>
             </svg>
             <div class="g-in g-from-l" style="position:absolute;left:0;bottom:9%;z-index:1;line-height:0;animation-delay:1.2s">${mosque}</div>
-            <div class="g-in g-from-r" style="position:absolute;right:0;bottom:8%;z-index:1;line-height:0;animation-delay:2.2s">${palace}</div>
-            <div class="g-in g-from-b" style="position:absolute;left:50%;bottom:4%;width:clamp(260px,min(50vw,58vh),520px);margin-left:calc(clamp(260px,min(50vw,58vh),520px) / -2);z-index:2;line-height:0;animation-delay:.2s">
+            <div class="g-in g-from-b" style="position:absolute;left:50%;bottom:4%;width:${fortW};margin-left:calc(${fortW} / -2);z-index:2;line-height:0;animation-delay:.2s">
             <svg viewBox="0 0 460 300" style="width:100%;height:auto;overflow:visible">
                 <defs>
                     <linearGradient id="aWall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9a86a"/><stop offset="1" stop-color="#a8743f"/></linearGradient>

@@ -706,7 +706,7 @@ window.I18N_EN = {
     "جدولة": "Schedule",
     "تُضاف إلى «تهاني مجدولة» وتظهر في أيامها، وتبقى التهنئة الحالية كما هي": "Added to «Scheduled greetings» to show on its days; the current greeting stays as it is",
     "صورة وصوت تهنئة يوم تولّي السلطان": "Picture and sound of the accession day greeting",
-    "تظهر في شكل «يوم تولّي السلطان» فقط: الصورة في إطار ذهبي فوق النص (JPG أو PNG أو WebP حتى 3 ميجابايت)، والصوت بزر «تشغيل السلام السلطاني» يضغطه الزائر (MP3 أو OGG أو M4A حتى 2 ميجابايت). استخدم صورة وتسجيلاً مرخّصين لكم.": "Shown in the «Accession day» style only: the picture in a gold frame above the text (JPG, PNG or WebP up to 3 MB), and the sound behind a «Play the Royal Anthem» button the visitor taps (MP3, OGG or M4A up to 2 MB). Use a picture and a recording you are licensed to use.",
+    "تظهر في شكل «يوم تولّي السلطان» فقط: الصورة في إطار ذهبي فوق النص (JPG أو PNG أو WebP حتى 3 ميجابايت)، والصوت بزر «تشغيل السلام الوطني العماني» يضغطه الزائر (MP3 أو OGG أو M4A حتى 2 ميجابايت). استخدم صورة وتسجيلاً مرخّصين لكم.": "Shown in the «Accession day» style only: the picture in a gold frame above the text (JPG, PNG or WebP up to 3 MB), and the sound behind a «Play the Omani National Anthem» button the visitor taps (MP3, OGG or M4A up to 2 MB). Use a picture and a recording you are licensed to use.",
     "رفع الصورة": "Upload picture",
     "حذف الصورة": "Delete picture",
     "رفع الصوت": "Upload sound",
