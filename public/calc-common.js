@@ -214,6 +214,8 @@ async function calcSendQuote(url, body) {
    once per visitor per greeting (a new wording is a new greeting), closed by a tap, Escape or after a few
    seconds; a small round flag button in the corner shows it again while the greeting runs. Not inside the
    company site's frame; no fireworks for visitors who asked their device for less motion.
+   A «religious» greeting (Isra & Mi'raj, Ramadan, the Eids…) has a crescent instead of the flag and calm,
+   slowly twinkling gold stars instead of the fireworks.
    ?greeting=preview always shows it. */
 (function greeting() {
     const preview = new URLSearchParams(location.search).get('greeting') === 'preview';
@@ -222,6 +224,9 @@ async function calcSendQuote(url, body) {
     const seen = (id) => { try { return localStorage.getItem(KEY) === id; } catch { return false; } };
     const remember = (id) => { try { localStorage.setItem(KEY, id); } catch { /* private mode */ } };
     const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const religious = (g) => g.style === 'religious';
+    const mark = (g) => religious(g) ? '🌙' : '🇴🇲';
 
     async function start() {
         let g;
@@ -241,7 +246,7 @@ async function calcSendQuote(url, body) {
         b.type = 'button';
         b.title = g.title;
         b.setAttribute('aria-label', g.title);
-        b.textContent = '🇴🇲';
+        b.textContent = mark(g);
         b.style.cssText = 'all:unset;position:fixed;left:14px;bottom:14px;z-index:9998;width:52px;height:52px;border-radius:50%;display:flex;'
             + 'align-items:center;justify-content:center;font-size:26px;cursor:pointer;background:rgba(17,24,39,.88);'
             + 'box-shadow:0 0 0 3px rgba(232,184,74,.55),0 6px 18px rgba(0,0,0,.3)';
@@ -270,10 +275,11 @@ async function calcSendQuote(url, body) {
                 filter:drop-shadow(0 2px 10px rgba(232,184,74,.35))"></div>
             <div style="width:68%;height:1px;margin:16px auto;background:linear-gradient(90deg,transparent,#d9b25a,transparent)"></div>
             <div class="g-text" style="font-size:clamp(1.05rem,4.6vw,1.35rem);line-height:1.8;color:#f6f2e6;text-shadow:0 1px 8px rgba(0,0,0,.6)"></div>
-            <div style="margin-top:20px;font-size:2.4rem" aria-hidden="true">🇴🇲</div>
+            <div class="g-mark" style="margin-top:20px;font-size:2.4rem" aria-hidden="true"></div>
             <button type="button" style="all:unset;margin-top:18px;padding:8px 24px;border:1px solid rgba(217,178,90,.6);border-radius:999px;color:#f6f2e6;font-size:.95rem;cursor:pointer">إغلاق</button>`;
         card.querySelector('.g-title').textContent = g.title;
         card.querySelector('.g-text').textContent = g.text;
+        card.querySelector('.g-mark').textContent = mark(g);
         box.append(canvas, card);
         document.body.appendChild(box);
         requestAnimationFrame(() => {
@@ -282,7 +288,7 @@ async function calcSendQuote(url, body) {
             card.style.transform = 'none';
         });
 
-        const stop = still ? () => {} : fireworks(canvas);
+        const stop = still ? () => {} : religious(g) ? stars(canvas) : fireworks(canvas);
         let closed = false;
         const close = () => {
             if (closed) return;
@@ -293,6 +299,35 @@ async function calcSendQuote(url, body) {
         box.addEventListener('click', close);
         document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); }, { once: true });
         setTimeout(close, 10000);
+    }
+
+    /* Calm gold and white stars that twinkle slowly over the whole screen (no bursts, no falling sparks) —
+       for a religious occasion; returns a stop function */
+    function stars(canvas) {
+        const ctx = canvas.getContext('2d');
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const fit = () => { canvas.width = canvas.clientWidth * dpr; canvas.height = canvas.clientHeight * dpr; };
+        fit();
+        window.addEventListener('resize', fit);
+        const COLORS = ['#f5d06b', '#ffe9a8', '#ffffff', '#f7dd8f'];
+        const list = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), r: (0.6 + Math.random() * 1.6) * dpr,
+            phase: Math.random() * Math.PI * 2, speed: 0.01 + Math.random() * 0.02, color: COLORS[Math.floor(Math.random() * COLORS.length)] }));
+        let raf;
+        const tick = () => {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            for (const s of list) {
+                s.phase += s.speed;
+                ctx.globalAlpha = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(s.phase));
+                ctx.fillStyle = s.color;
+                ctx.beginPath();
+                ctx.arc(s.x * canvas.width, s.y * canvas.height, s.r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+            raf = requestAnimationFrame(tick);
+        };
+        raf = requestAnimationFrame(tick);
+        return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', fit); };
     }
 
     /* Gold and white bursts over the top of the screen; each spark leaves a long trail and falls slowly
