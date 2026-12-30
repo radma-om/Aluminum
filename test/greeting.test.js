@@ -52,6 +52,8 @@ test('the greeting: off, on, ended, a new wording, the preview, and the limits',
     assert.match(js, /israScene/);
     assert.match(js, /gTwinkle/);
     assert.match(js, /g-bird/);
+    assert.match(js, /aref-ruqaa-arabic-700\.woff2/);
+    assert.equal((await fetch(`${base}/fonts/aref-ruqaa-arabic-700.woff2`)).status, 200, 'the calligraphy font is served with the app');
     // The calendar's «تهنئة» picks the religious style and wording for Isra & Mi'raj
     const admin = await (await fetch(`${base}/admin.js`)).text();
     assert.match(admin, /الإسراء\|الاسراء\|المعراج[\s\S]*?style: 'isra'/);

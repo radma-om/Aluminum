@@ -229,6 +229,16 @@ async function calcSendQuote(url, body) {
     const religious = (g) => g.style === 'religious' || g.style === 'isra';
     const mark = (g) => religious(g) ? '🌙' : '🇴🇲';
 
+    let fontLoad = null;
+    const calligraphy = () => fontLoad || (fontLoad = (async () => {
+        if (!window.FontFace || !document.fonts) return;
+        try {
+            const f = new FontFace('Aref Ruqaa', "url('/fonts/aref-ruqaa-arabic-700.woff2') format('woff2')", { weight: '700', display: 'swap' });
+            document.fonts.add(f);
+            await f.load();
+        } catch { /* the default font then */ }
+    })());
+
     async function start() {
         let g;
         try { g = (await (await fetch('/api/public/greeting' + (preview ? '?preview=1' : ''))).json()).greeting; } catch { return; }
@@ -236,6 +246,8 @@ async function calcSendQuote(url, body) {
         badge(g);
         if (!preview && seen(g.id)) return;
         remember(g.id);
+        // The calligraphy font of the Isra & Mi'raj scene (waits at most 1.5 s for it)
+        if (g.style === 'isra') await Promise.race([calligraphy(), new Promise((r) => setTimeout(r, 1500))]);
         show(g);
     }
 
@@ -287,6 +299,17 @@ async function calcSendQuote(url, body) {
             box.style.justifyContent = 'flex-start';
             box.style.paddingTop = 'max(24px, calc(7vh + clamp(64px,13vw,110px) + 18px))';
             card.querySelector('.g-mark').remove();
+            // «الإسراء والمعراج» in Aref Ruqaa calligraphy (gold), under the greeting's title
+            calligraphy();
+            const head = card.querySelector('.g-title');
+            head.style.fontFamily = "'Aref Ruqaa', serif";
+            head.style.fontSize = 'clamp(1.5rem,6.5vw,2.3rem)';
+            const big = document.createElement('div');
+            big.textContent = 'الإسراء والمعراج';
+            big.style.cssText = "font-family:'Aref Ruqaa',serif;font-weight:700;font-size:clamp(2.6rem,13vw,4.8rem);line-height:1.5;margin-top:-6px;"
+                + 'background:linear-gradient(180deg,#fff6d6 0%,#f0c75e 45%,#c9952e 75%,#f3d27a 100%);-webkit-background-clip:text;background-clip:text;color:transparent;'
+                + 'filter:drop-shadow(0 2px 10px rgba(232,184,74,.45))';
+            head.after(big);
             box.append(israScene(), canvas, card);
         } else box.append(canvas, card);
         document.body.appendChild(box);
@@ -358,35 +381,108 @@ async function calcSendQuote(url, body) {
                 @media (prefers-reduced-motion: reduce){#greetingOverlay .g-spark,#greetingOverlay .g-wing,#greetingOverlay .g-cloud{animation:none}#greetingOverlay .g-bird{animation:none;right:auto;left:62%}}
             </style>
             ${sparkles}${clouds}${birds}
-            <div style="position:absolute;top:7%;left:50%;width:clamp(64px,13vw,110px);height:clamp(64px,13vw,110px);transform:translateX(-50%);border-radius:50%;
-                background:radial-gradient(circle at 42% 40%,#ffffff,#f4f1e4 70%);box-shadow:0 0 0 18px rgba(255,255,255,.08),0 0 0 38px rgba(255,255,255,.05),0 0 60px 20px rgba(255,248,220,.25)"></div>
-            <svg viewBox="0 0 200 250" style="position:absolute;left:0;bottom:13%;width:clamp(130px,30vw,300px);height:auto">
-                <path d="M54 4 l3 10 h-6 z M46 16 q8-10 16 0 v8 h-16 z M44 26 h20 l-2 8 h-16 z M48 34 h12 v12 l6 4 v8 h-24 v-8 l6-4 z M46 58 h16 v34 h-16 z" fill="#c9ccd3" stroke="#e8b84a" stroke-width="1.2"/>
-                <polygon points="0,96 60,84 196,96 136,110" fill="#1f1f22" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>
-                <polygon points="136,110 196,96 196,238 136,250" fill="#141416"/>
-                <polygon points="0,96 136,110 136,250 0,250" fill="#050506" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>
-                <polygon points="0,132 136,142 136,160 0,150" fill="#d6a83f"/>
-                <polygon points="136,142 196,130 196,147 136,160" fill="#b88a2c"/>
-                <g fill="#050506"><circle cx="22" cy="142" r="3"/><circle cx="58" cy="145" r="3"/><circle cx="94" cy="148" r="3"/><circle cx="122" cy="150" r="3"/></g>
-                <path d="M0 200 q12-14 24 0 q12-14 24 0 q12-14 24 0 q12-14 24 0 q12-14 24 0 q8-10 16 0 v50 h-136 z" fill="#f2f2f2"/>
-                <path d="M0 214 h136 M0 228 h136 M0 242 h136 M20 200 v50 M56 214 v36 M92 200 v50 M120 214 v36" stroke="#9aa3ad" stroke-width="1"/>
-                <rect x="98" y="168" width="22" height="34" rx="2" fill="#d6a83f"/>
+            <svg viewBox="0 0 120 120" style="position:absolute;top:5%;left:50%;width:clamp(80px,15vw,130px);height:auto;transform:translateX(-50%) rotate(-25deg);overflow:visible">
+                <defs><radialGradient id="gMoonGlow"><stop offset="0" stop-color="rgba(255,244,200,.3)"/><stop offset="1" stop-color="rgba(255,244,200,0)"/></radialGradient></defs>
+                <circle cx="60" cy="60" r="60" fill="url(#gMoonGlow)"/>
+                <path d="M52.6 18.7 A42 42 0 1 0 100 72.8 A36 36 0 0 1 52.6 18.7 Z" fill="#fff6d8" style="filter:drop-shadow(0 0 8px rgba(255,236,170,.85))"/>
             </svg>
-            <svg viewBox="0 0 240 200" style="position:absolute;right:0;bottom:15%;width:clamp(140px,32vw,320px);height:auto">
-                <defs><linearGradient id="gDome" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd76a"/><stop offset=".55" stop-color="#f2b52c"/><stop offset="1" stop-color="#c98b14"/></linearGradient></defs>
-                <path d="M120 6 v22" stroke="#e8b84a" stroke-width="2"/>
-                <path d="M126 8 a7 7 0 1 1 -10 -4 a5.5 5.5 0 1 0 10 4 z" fill="#f2b52c"/>
-                <path d="M68 86 a52 56 0 0 1 104 0 z" fill="url(#gDome)" stroke="#fff" stroke-width="2"/>
-                <rect x="62" y="86" width="116" height="34" fill="#2a8ca0" stroke="#fff" stroke-width="2"/>
-                <g fill="#7cc9a6"><rect x="78" y="94" width="10" height="18" rx="4"/><rect x="152" y="94" width="10" height="18" rx="4"/></g>
-                <rect x="112" y="92" width="16" height="22" rx="7" fill="#f2b52c"/>
-                <rect x="10" y="120" width="230" height="18" fill="#3e7fc4" stroke="#fff" stroke-width="2"/>
-                <rect x="10" y="138" width="230" height="62" fill="#eef3f8" stroke="#fff" stroke-width="2"/>
-                <g fill="#f2c14e">${[24, 54, 84, 114, 144, 174, 204].map((x, i) => `<path d="M${x} 196 v-34 a10 10 0 0 1 20 0 v34 z" fill="${i % 2 ? '#7cc9a6' : '#f2c14e'}"/>`).join('')}</g>
+            <svg viewBox="0 0 260 270" style="position:absolute;left:0;bottom:18%;width:clamp(150px,33vw,330px);height:auto">
+                <defs>
+                    <pattern id="gKiswa" width="16" height="16" patternUnits="userSpaceOnUse">
+                        <path d="M0 8 Q4 2 8 8 T16 8" stroke="#1c1c1f" stroke-width="1.4" fill="none"/>
+                        <path d="M2 14 h4 M10 3 h4" stroke="#18181b" stroke-width="1.2"/>
+                    </pattern>
+                    <linearGradient id="gFront" x1="0" x2="1"><stop offset="0" stop-color="#0d0d0f"/><stop offset=".5" stop-color="#050506"/><stop offset="1" stop-color="#101012"/></linearGradient>
+                    <linearGradient id="gBelt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3d27a"/><stop offset=".5" stop-color="#d4a43a"/><stop offset="1" stop-color="#a9791f"/></linearGradient>
+                </defs>
+                <!-- minaret behind -->
+                <g fill="#cfd3da" stroke="#e8b84a" stroke-width="1"><path d="M58 2 l3 9 h-6 z"/><path d="M50 13 q8-9 16 0 v6 h-16 z"/><rect x="47" y="19" width="22" height="5"/><rect x="51" y="24" width="14" height="14"/><rect x="47" y="38" width="22" height="5"/><rect x="52" y="43" width="12" height="40"/></g>
+                <!-- roof -->
+                <polygon points="0,86 70,72 214,84 150,100" fill="#26262a" stroke="#f5f5f5" stroke-width="2.2" stroke-linejoin="round"/>
+                <!-- side face -->
+                <polygon points="150,100 214,84 214,236 150,252" fill="#151517"/>
+                <polygon points="150,100 214,84 214,236 150,252" fill="url(#gKiswa)" opacity=".9"/>
+                <!-- front face -->
+                <polygon points="0,86 150,100 150,252 0,252" fill="url(#gFront)"/>
+                <polygon points="0,86 150,100 150,252 0,252" fill="url(#gKiswa)"/>
+                <path d="M30 92 v150 M70 95 v150 M110 99 v150" stroke="#000" stroke-width="5" opacity=".35"/>
+                <!-- the gold belt (hizam) with its panels -->
+                <polygon points="0,116 150,128 150,150 0,138" fill="url(#gBelt)"/>
+                <polygon points="150,128 214,114 214,136 150,150" fill="#b98a2a"/>
+                <path d="M0 119 L150 131 M0 135 L150 147 M150 131 L214 117 M150 147 L214 133" stroke="#7a5512" stroke-width=".9"/>
+                <g stroke="#6b4a10" stroke-width="1.3" fill="none" stroke-linecap="round">
+                    <path d="M6 128 q4-4 8 0 t8 0 M26 129 q3-5 7 0 q4-5 8 1 M48 131 q4-4 8 0 t8 0 M70 133 q3-5 7 0 q4-5 8 1 M92 135 q4-4 8 0 t8 0 M114 137 q3-5 7 0 q4-5 8 1 M134 138 q4-4 8 0"/>
+                    <path d="M156 138 q3-4 6 -1 t6 -1 M172 134 q3-4 6 -1 t6 -1 M190 130 q3-4 6 -1 t6 -1"/>
+                </g>
+                <g stroke="#7a5512" stroke-width="1"><path d="M22 120 v20 M44 122 v20 M66 124 v20 M88 126 v20 M110 128 v20 M132 129 v20 M171 125 v20 M192 120 v20"/></g>
+                <!-- gold medallions under the belt -->
+                <g fill="#d6a83f">${[14, 46, 78, 110, 138].map((x, i) => `<path d="M${x} ${158 + i * 2.6} l5 7 l-5 7 l-5 -7 z"/><circle cx="${x}" cy="${173 + i * 2.6}" r="2"/>`).join('')}
+                    ${[166, 186, 204].map((x, i) => `<path d="M${x} ${151 - i * 4} l4 6 l-4 6 l-4 -6 z"/>`).join('')}</g>
+                <!-- the door and its embroidered curtain -->
+                <rect x="104" y="170" width="30" height="48" rx="2" fill="#c99a33" stroke="#f3d27a" stroke-width="1.5"/>
+                <path d="M107 174 h24 v40 h-24 z M119 174 v40 M107 188 h24 M107 202 h24" stroke="#8a6416" stroke-width="1" fill="none"/>
+                <g fill="#f3d27a"><circle cx="113" cy="181" r="2"/><circle cx="125" cy="181" r="2"/><circle cx="113" cy="195" r="2"/><circle cx="125" cy="195" r="2"/></g>
+                <!-- the stone base (shadharwan) -->
+                <polygon points="0,236 150,244 150,262 0,262" fill="#8b6a4a"/>
+                <polygon points="150,244 214,232 214,250 150,262" fill="#6f5338"/>
+                <path d="M0 244 L150 251 M0 253 L150 258 M150 251 L214 240 M150 258 L214 246 M20 237 v25 M50 239 v23 M80 240 v22 M110 242 v20 M140 243 v19 M172 241 v18 M196 237 v18" stroke="#5a412a" stroke-width="1"/>
+                <!-- the white cloth, raised and draped above the base -->
+                <path d="M0 214 C10 236 24 238 34 224 C42 238 58 240 68 226 C76 240 92 242 102 228 C104 230 104 234 104 240 L134 240 C136 236 138 232 140 230 C144 240 148 244 150 244 L150 252 L0 244 Z" fill="#f4f4f2"/>
+                <path d="M150 244 C158 240 164 236 170 228 C176 236 184 236 192 226 C198 232 206 232 214 222 L214 232 L150 252 Z" fill="#dcdcd8"/>
+                <path d="M10 226 q8 10 14 4 M44 228 q8 10 14 4 M78 230 q8 10 14 4 M160 236 q6 -2 8 -6 M184 232 q6 -2 8 -6" stroke="#b9bcc0" stroke-width="1" fill="none"/>
+                <path d="M0 214 C10 236 24 238 34 224 C42 238 58 240 68 226 C76 240 92 242 102 228" stroke="#d6a83f" stroke-width="1.2" fill="none" opacity=".7"/>
+                <!-- white edges, like the picture -->
+                <path d="M0 86 L150 100 L150 252 M150 100 L214 84" stroke="#f5f5f5" stroke-width="2.2" fill="none" stroke-linejoin="round"/>
+            </svg>
+            <svg viewBox="0 0 320 270" style="position:absolute;right:0;bottom:18%;width:clamp(160px,36vw,360px);height:auto">
+                <defs>
+                    <radialGradient id="gDome" cx=".38" cy=".3" r=".8"><stop offset="0" stop-color="#fff1b0"/><stop offset=".35" stop-color="#f7c843"/><stop offset=".75" stop-color="#d99a1c"/><stop offset="1" stop-color="#a86f0c"/></radialGradient>
+                    <pattern id="gTiles" width="12" height="12" patternUnits="userSpaceOnUse">
+                        <rect width="12" height="12" fill="#2f6fb5"/><path d="M6 0 L12 6 L6 12 L0 6 Z" fill="#3f86cf"/><path d="M6 3 L9 6 L6 9 L3 6 Z" fill="#9fd0ef"/>
+                    </pattern>
+                    <pattern id="gTilesSide" width="12" height="12" patternUnits="userSpaceOnUse">
+                        <rect width="12" height="12" fill="#255b96"/><path d="M6 0 L12 6 L6 12 L0 6 Z" fill="#2f6fb5"/><path d="M6 3 L9 6 L6 9 L3 6 Z" fill="#7fb6dc"/>
+                    </pattern>
+                </defs>
+                <!-- finial: rod, balls and crescent -->
+                <path d="M176 6 v30" stroke="#e8b84a" stroke-width="2.2"/>
+                <circle cx="176" cy="30" r="3.2" fill="#f2b52c"/><circle cx="176" cy="22" r="2.4" fill="#f2b52c"/>
+                <path d="M183 8 a8 8 0 1 1 -12 -5 a6.2 6.2 0 1 0 12 5 z" fill="#f2b52c"/>
+                <!-- the golden dome with its ribs -->
+                <path d="M118 96 C118 48 150 34 176 34 C202 34 234 48 234 96 Z" fill="url(#gDome)" stroke="#fff3c4" stroke-width="1.5"/>
+                <path d="M138 96 C136 66 150 44 176 36 M158 96 C156 66 164 44 176 36 M194 96 C196 66 188 44 176 36 M214 96 C216 66 202 44 176 36" stroke="#b27812" stroke-width="1" fill="none" opacity=".5"/>
+                <rect x="114" y="94" width="124" height="6" rx="2" fill="#c9891a"/>
+                <!-- the drum: an inscription band and tiled windows -->
+                <rect x="112" y="100" width="128" height="10" fill="#1d3f78"/>
+                <path d="M116 105 q3-3 6 0 t6 0 M132 105 q3-3 6 0 t6 0 M148 105 q3-3 6 0 t6 0 M164 105 q3-3 6 0 t6 0 M180 105 q3-3 6 0 t6 0 M196 105 q3-3 6 0 t6 0 M212 105 q3-3 6 0 t6 0 M226 105 q3-3 6 0" stroke="#f0f4fa" stroke-width="1.1" fill="none"/>
+                <rect x="112" y="110" width="128" height="36" fill="url(#gTiles)" stroke="#fff" stroke-width="1"/>
+                <g>${[122, 146, 170, 194, 218].map((x) => `<rect x="${x}" y="115" width="14" height="26" rx="7" fill="#f8f3e2" stroke="#e8b84a" stroke-width="1"/><path d="M${x + 7} 119 l5 9 l-5 9 l-5 -9 z" fill="#2a8ca0"/><path d="M${x + 7} 124 l2.4 4 l-2.4 4 l-2.4 -4 z" fill="#f2c14e"/>`).join('')}</g>
+                <!-- the parapet over the octagon -->
+                <polygon points="22,146 300,146 314,156 8,156" fill="#dfe7ef" stroke="#fff" stroke-width="1.2"/>
+                <!-- the octagon: two side faces and the front face -->
+                <polygon points="8,156 70,156 70,262 8,252" fill="url(#gTilesSide)"/>
+                <polygon points="252,156 314,156 314,252 252,262" fill="url(#gTilesSide)"/>
+                <rect x="70" y="156" width="182" height="106" fill="url(#gTiles)"/>
+                <!-- the inscription band on the octagon -->
+                <polygon points="8,156 314,156 314,166 8,166" fill="#163a70"/>
+                <path d="M14 161 q4-4 8 0 t8 0 M36 161 q4-4 8 0 t8 0 M58 161 q4-4 8 0 t8 0 M80 161 q4-4 8 0 t8 0 M102 161 q4-4 8 0 t8 0 M124 161 q4-4 8 0 t8 0 M146 161 q4-4 8 0 t8 0 M168 161 q4-4 8 0 t8 0 M190 161 q4-4 8 0 t8 0 M212 161 q4-4 8 0 t8 0 M234 161 q4-4 8 0 t8 0 M256 161 q4-4 8 0 t8 0 M278 161 q4-4 8 0 t8 0 M298 161 q4-4 8 0" stroke="#f0f4fa" stroke-width="1.1" fill="none"/>
+                <!-- arched windows with grilles -->
+                <g>${[82, 106, 130, 176, 200, 224].map((x) => `<path d="M${x} 206 v-24 a9 9 0 0 1 18 0 v24 z" fill="#f6f1df" stroke="#e8b84a" stroke-width="1.2"/><path d="M${x + 9} 176 v30 M${x} 190 h18 M${x} 198 h18" stroke="#2a8ca0" stroke-width="1"/>`).join('')}
+                    ${[20, 44, 264, 288].map((x) => `<path d="M${x} 206 v-22 a7 7 0 0 1 14 0 v22 z" fill="#e8e2cf" stroke="#d4a43a" stroke-width="1"/><path d="M${x + 7} 180 v26" stroke="#2a8ca0" stroke-width="1"/>`).join('')}</g>
+                <!-- the entrance porch -->
+                <rect x="150" y="190" width="22" height="72" fill="#f8f5ec" stroke="#d4a43a" stroke-width="1"/>
+                <path d="M152 262 v-50 a9 9 0 0 1 18 0 v50 z" fill="#2b4f7a"/><path d="M146 190 h30 l-4 -8 h-22 z" fill="#d4a43a"/>
+                <!-- the marble lower part -->
+                <polygon points="8,222 70,224 70,262 8,252" fill="#eef2f6" opacity=".92"/>
+                <polygon points="252,224 314,222 314,252 252,262" fill="#eef2f6" opacity=".92"/>
+                <path d="M70 224 h80 M172 224 h80" stroke="#c9d3de" stroke-width="1"/>
+                <rect x="70" y="224" width="80" height="38" fill="#f3f6f9"/><rect x="172" y="224" width="80" height="38" fill="#f3f6f9"/>
+                <g fill="#d9e1ea">${[78, 100, 122, 180, 202, 224].map((x) => `<path d="M${x} 258 v-20 a8 8 0 0 1 16 0 v20 z"/>`).join('')}</g>
+                <path d="M70 156 V262 M252 156 V262" stroke="#fff" stroke-width="1.5"/>
             </svg>
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%">
-                <path d="M14 70 Q50 52 87 64" stroke="#fff" stroke-width="16" fill="none" opacity=".16" vector-effect="non-scaling-stroke" stroke-linecap="round"/>
-                <path d="M14 70 Q50 52 87 64" stroke="#fffdf2" stroke-width="4" fill="none" opacity=".9" vector-effect="non-scaling-stroke" stroke-linecap="round"/>
+                <path d="M17 66 Q58 67 86 58" stroke="#fff" stroke-width="16" fill="none" opacity=".16" vector-effect="non-scaling-stroke" stroke-linecap="round"/>
+                <path d="M17 66 Q58 67 86 58" stroke="#fffdf2" stroke-width="4" fill="none" opacity=".9" vector-effect="non-scaling-stroke" stroke-linecap="round"/>
             </svg>
             <svg viewBox="0 0 1000 260" preserveAspectRatio="none" style="position:absolute;left:0;right:0;bottom:0;width:100%;height:24%">
                 <defs>
