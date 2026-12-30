@@ -2000,6 +2000,7 @@ npm start
   - `GET /api/public/overhead` و `POST /api/public/overhead-price` و `POST /api/public/overhead-quotes` (حاسبة الأوفرهيد)
   - `GET /api/public/chat/config` و `POST /api/public/chat` (مساعد الموقع)
   - `GET /api/public/catalog` و `POST /api/public/quotes` (طلب المستلزمات)
+  - `GET /api/public/greeting` (تهنئة العملاء في الحاسبات: `style` = `national` أو `religious` أو `isra` أو `accession`، و`image`/`audio` لشكل يوم تولّي السلطان إن رُفعا) و `GET /api/public/greeting-media/image|audio` (الصورة والصوت). «تهاني مجدولة» (`greeting_schedule`) تظهر كل واحدة في أيامها حين لا تعمل التهنئة الرئيسية؛ ورفع الصورة والصوت للمديرين: `PUT`/`DELETE /api/admin/greeting-media/image|audio` (الملف خاماً، يُتحقق من نوعه من أول بايتات)
   - `GET /quotes/<رقم>.pdf?k=<مفتاح>`
 - إدارية (تحتاج `Authorization: Bearer <ADMIN_TOKEN>`):
   - `/api/admin/settings`

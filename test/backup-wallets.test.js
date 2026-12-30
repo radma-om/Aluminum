@@ -76,3 +76,25 @@ test('an older backup without wallet sheets keeps the current books', async () =
     await restoreWorkbook(db, oldFile);
     assert.equal(rows(db, 'wallet_entries').length, before);
 });
+
+test('the greeting\'s uploaded picture and sound are backed up and restored byte for byte', async () => {
+    const media = require('../src/greeting-media');
+    const src = openDatabase(':memory:');
+    // A picture bigger than one Excel cell after Base64
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(70_000)]);
+    const mp3 = Buffer.concat([Buffer.from('ID3'), crypto.randomBytes(500)]);
+    media.save(src, 'image', png);
+    media.save(src, 'audio', mp3);
+    const dst = openDatabase(':memory:');
+    const counts = await restoreWorkbook(dst, await exportWorkbook(src));
+    assert.equal(counts.greeting_media, 2);
+    assert.ok(Buffer.from(media.get(dst, 'image').data).equals(png));
+    assert.equal(media.get(dst, 'image').mime, 'image/png');
+    assert.ok(Buffer.from(media.get(dst, 'audio').data).equals(mp3));
+    assert.equal(media.info(dst).image.url, media.info(src).image.url, 'the same file: the same address');
+    // A copy without the files (the emailed one) keeps the current ones
+    const keep = openDatabase(':memory:');
+    media.save(keep, 'image', png);
+    await restoreWorkbook(keep, await exportWorkbook(src, { receipts: false }));
+    assert.ok(media.get(keep, 'image'));
+});

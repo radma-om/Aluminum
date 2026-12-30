@@ -401,7 +401,7 @@ const SETTING_SECTIONS = {
     follow_up_stale_days: 'manager', follow_up_emails: 'manager', quote_validity_days: 'manager', staff_max_discount_percent: 'manager', min_margin_percent: 'manager', staff_free_lines: 'manager', wallet_min_default: 'manager', wallet_categories: 'manager',
     promo_enabled: 'manager', promo_percent: 'manager', promo_label: 'manager', promo_from: 'manager', promo_until: 'manager', promo_scope: 'manager', promo_parts: 'manager',
     gift_enabled: 'manager', gift_name: 'manager', gift_price: 'manager', gift_from: 'manager', gift_until: 'manager', gift_scope: 'manager',
-    greeting_enabled: 'manager', greeting_title: 'manager', greeting_text: 'manager', greeting_from: 'manager', greeting_until: 'manager', greeting_style: 'manager', occasions: 'manager'
+    greeting_enabled: 'manager', greeting_title: 'manager', greeting_text: 'manager', greeting_from: 'manager', greeting_until: 'manager', greeting_style: 'manager', greeting_schedule: 'manager', occasions: 'manager'
 };
 function allowedSettings(user, body) {
     const out = {};

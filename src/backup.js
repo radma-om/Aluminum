@@ -169,6 +169,8 @@ const INFO_SHEET = 'معلومات';
 /* Receipt photos (wallet_receipts) are images: each one is written as Base64 text in pieces of
    at most 30,000 characters (an Excel cell holds 32,767), one piece per row, joined on restore. */
 const RECEIPTS_SHEET = 'صور الإيصالات';
+/* The greeting's uploaded picture and sound (greeting_media), in the same Base64 pieces */
+const GREETING_MEDIA_SHEET = 'صورة وصوت التهنئة';
 const PIECE = 30000;
 const err400 = (message) => Object.assign(new Error(message), { status: 400 });
 
@@ -228,8 +230,20 @@ async function exportWorkbook(db, { receipts = true, passwords = true } = {}) {
             const b64 = Buffer.from(p.data).toString('base64');
             for (let i = 0, part = 1; i < b64.length; i += PIECE, part++) ws.addRow([p.entry_id, p.mime, part, b64.slice(i, i + PIECE)]);
         }
+        const media = db.prepare('SELECT kind, mime, data FROM greeting_media ORDER BY kind').all();
+        info.addRow([GREETING_MEDIA_SHEET, `${media.length} ملف`]);
+        const wm = wb.addWorksheet(GREETING_MEDIA_SHEET, { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
+        wm.columns = [{ header: 'kind', key: 'kind', width: 10 }, { header: 'mime', key: 'mime', width: 14 },
+            { header: 'part', key: 'part', width: 8 }, { header: 'data', key: 'data', width: 60 }];
+        wm.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+        wm.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E40AF' } };
+        for (const m of media) {
+            const b64 = Buffer.from(m.data).toString('base64');
+            for (let i = 0, part = 1; i < b64.length; i += PIECE, part++) wm.addRow([m.kind, m.mime, part, b64.slice(i, i + PIECE)]);
+        }
     } else {
         info.addRow([RECEIPTS_SHEET, 'غير مضمّنة في هذه النسخة (الحجم) — تبقى الصور الحالية عند الاستعادة']);
+        info.addRow([GREETING_MEDIA_SHEET, 'غير مضمّنة في هذه النسخة (الحجم) — تبقى الحالية عند الاستعادة']);
     }
     return Buffer.from(await wb.xlsx.writeBuffer());
 }
@@ -284,6 +298,25 @@ async function readWorkbook(buffer) {
         data.wallet_receipts = [...byEntry].map(([entry_id, p]) => ({
             entry_id, mime: p.mime,
             data: Buffer.from(p.parts.sort((a, b) => a[0] - b[0]).map((x) => x[1]).join(''), 'base64')
+        }));
+    }
+    const media = wb.getWorksheet(GREETING_MEDIA_SHEET);
+    if (media) {
+        const KINDS = require('./greeting-media').KINDS;
+        const byKind = new Map();
+        media.eachRow({ includeEmpty: false }, (row, n) => {
+            if (n === 1) return;
+            const kind = String(cellValue(row.getCell(1).value) || '');
+            const mime = String(cellValue(row.getCell(2).value) || '');
+            const part = Number(cellValue(row.getCell(3).value));
+            const text = String(cellValue(row.getCell(4).value) || '');
+            if (!KINDS[kind] || !KINDS[kind].types.some(([t]) => t === mime) || !text) return;
+            if (!byKind.has(kind)) byKind.set(kind, { mime, parts: [] });
+            byKind.get(kind).parts.push([part, text]);
+        });
+        data.greeting_media = [...byKind].map(([kind, m]) => ({
+            kind, mime: m.mime,
+            data: Buffer.from(m.parts.sort((a, b) => a[0] - b[0]).map((x) => x[1]).join(''), 'base64')
         }));
     }
     return data;
@@ -384,6 +417,14 @@ async function restoreWorkbook(db, buffer) {
                 counts.wallet_receipts = data.wallet_receipts.length;
             }
             db.prepare('DELETE FROM wallet_receipts WHERE entry_id NOT IN (SELECT id FROM wallet_entries)').run();
+            // The greeting's picture and sound: replaced by the file's when it carries them, else the current ones stay
+            if (data.greeting_media) {
+                db.prepare('DELETE FROM greeting_media').run();
+                const crypto = require('node:crypto');
+                const put = db.prepare('INSERT INTO greeting_media (kind, mime, data, hash, updated_at) VALUES (?, ?, ?, ?, ?)');
+                for (const m of data.greeting_media) put.run(m.kind, m.mime, m.data, crypto.createHash('sha256').update(m.data).digest('hex').slice(0, 12), new Date().toISOString());
+                counts.greeting_media = data.greeting_media.length;
+            }
             // HR: the files and alerts stay only on the very same document (same ID, employee, type, number, dates) —
             // a restored document that reuses an ID of another one never shows that one's files
             if (hrDocsBefore) {
