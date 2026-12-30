@@ -701,6 +701,7 @@ window.I18N_EN = {
     "وطنية: علم عُمان وألعاب نارية": "National: Oman's flag and fireworks",
     "دينية: هلال ونجوم هادئة دون ألعاب نارية": "Religious: a crescent and calm stars, no fireworks",
     "شكل التهنئة غير صالح": "Invalid greeting style",
+    "الإسراء والمعراج: الكعبة والأقصى في ليلة مقمرة": "Isra & Mi'raj: the Kaaba and Al-Aqsa on a moonlit night",
     "تهنئة العملاء في الحاسبات": "Greeting customers in the calculators",
     "وقت الموافقة": "Accepted at",
     "عملاء ضغطوا «أوافق على العرض» من صفحة عرضهم (آخر 30 يوماً). من يُصدر الفاتورة تُحتسب له العمولة.": "Customers who pressed «I accept the quote» on their quote page (last 30 days). Whoever issues the invoice gets the commission.",

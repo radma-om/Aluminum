@@ -215,7 +215,8 @@ async function calcSendQuote(url, body) {
    seconds; a small round flag button in the corner shows it again while the greeting runs. Not inside the
    company site's frame; no fireworks for visitors who asked their device for less motion.
    A «religious» greeting (Isra & Mi'raj, Ramadan, the Eids…) has a crescent instead of the flag and calm,
-   slowly twinkling gold stars instead of the fireworks.
+   slowly twinkling gold stars instead of the fireworks; an «isra» one (Isra & Mi'raj) adds a night scene with the
+   Kaaba, the Dome of the Rock and a path of light over the clouds.
    ?greeting=preview always shows it. */
 (function greeting() {
     const preview = new URLSearchParams(location.search).get('greeting') === 'preview';
@@ -225,7 +226,7 @@ async function calcSendQuote(url, body) {
     const remember = (id) => { try { localStorage.setItem(KEY, id); } catch { /* private mode */ } };
     const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const religious = (g) => g.style === 'religious';
+    const religious = (g) => g.style === 'religious' || g.style === 'isra';
     const mark = (g) => religious(g) ? '🌙' : '🇴🇲';
 
     async function start() {
@@ -280,7 +281,14 @@ async function calcSendQuote(url, body) {
         card.querySelector('.g-title').textContent = g.title;
         card.querySelector('.g-text').textContent = g.text;
         card.querySelector('.g-mark').textContent = mark(g);
-        box.append(canvas, card);
+        if (g.style === 'isra') {
+            // The scene fills the screen; the text sits in the sky above the clouds
+            box.style.background = 'linear-gradient(180deg,#0e2433 0%,#143a4a 45%,#2d7b77 100%)';
+            box.style.justifyContent = 'flex-start';
+            box.style.paddingTop = 'max(24px, calc(7vh + clamp(64px,13vw,110px) + 18px))';
+            card.querySelector('.g-mark').remove();
+            box.append(israScene(), canvas, card);
+        } else box.append(canvas, card);
         document.body.appendChild(box);
         requestAnimationFrame(() => {
             box.style.opacity = '1';
@@ -299,6 +307,50 @@ async function calcSendQuote(url, body) {
         box.addEventListener('click', close);
         document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); }, { once: true });
         setTimeout(close, 10000);
+    }
+
+    /* «الإسراء والمعراج»: an original night scene behind the text — a teal night sky with the moon, the Kaaba on one
+       side and the Dome of the Rock on the other, a white path of light between them over layered clouds. Pure
+       SVG and CSS (no image file), so it loads with the page and stays sharp on any screen. */
+    function israScene() {
+        const scene = document.createElement('div');
+        scene.setAttribute('aria-hidden', 'true');
+        scene.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none';
+        scene.innerHTML = `
+            <div style="position:absolute;top:7%;left:50%;width:clamp(64px,13vw,110px);height:clamp(64px,13vw,110px);transform:translateX(-50%);border-radius:50%;
+                background:radial-gradient(circle at 42% 40%,#ffffff,#f4f1e4 70%);box-shadow:0 0 0 18px rgba(255,255,255,.08),0 0 0 38px rgba(255,255,255,.05),0 0 60px 20px rgba(255,248,220,.25)"></div>
+            <svg viewBox="0 0 200 250" style="position:absolute;left:0;bottom:15%;width:clamp(130px,30vw,300px);height:auto">
+                <path d="M54 4 l3 10 h-6 z M46 16 q8-10 16 0 v8 h-16 z M44 26 h20 l-2 8 h-16 z M48 34 h12 v12 l6 4 v8 h-24 v-8 l6-4 z M46 58 h16 v34 h-16 z" fill="#c9ccd3" stroke="#e8b84a" stroke-width="1.2"/>
+                <polygon points="0,96 60,84 196,96 136,110" fill="#1f1f22" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>
+                <polygon points="136,110 196,96 196,238 136,250" fill="#141416"/>
+                <polygon points="0,96 136,110 136,250 0,250" fill="#050506" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>
+                <polygon points="0,132 136,142 136,160 0,150" fill="#d6a83f"/>
+                <polygon points="136,142 196,130 196,147 136,160" fill="#b88a2c"/>
+                <g fill="#050506"><circle cx="22" cy="142" r="3"/><circle cx="58" cy="145" r="3"/><circle cx="94" cy="148" r="3"/><circle cx="122" cy="150" r="3"/></g>
+                <path d="M0 200 q12-14 24 0 q12-14 24 0 q12-14 24 0 q12-14 24 0 q12-14 24 0 q8-10 16 0 v50 h-136 z" fill="#f2f2f2"/>
+                <path d="M0 214 h136 M0 228 h136 M0 242 h136 M20 200 v50 M56 214 v36 M92 200 v50 M120 214 v36" stroke="#9aa3ad" stroke-width="1"/>
+                <rect x="98" y="168" width="22" height="34" rx="2" fill="#d6a83f"/>
+            </svg>
+            <svg viewBox="0 0 240 200" style="position:absolute;right:0;bottom:17%;width:clamp(140px,32vw,320px);height:auto">
+                <defs><linearGradient id="gDome" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd76a"/><stop offset=".55" stop-color="#f2b52c"/><stop offset="1" stop-color="#c98b14"/></linearGradient></defs>
+                <path d="M120 6 v22" stroke="#e8b84a" stroke-width="2"/>
+                <path d="M126 8 a7 7 0 1 1 -10 -4 a5.5 5.5 0 1 0 10 4 z" fill="#f2b52c"/>
+                <path d="M68 86 a52 56 0 0 1 104 0 z" fill="url(#gDome)" stroke="#fff" stroke-width="2"/>
+                <rect x="62" y="86" width="116" height="34" fill="#2a8ca0" stroke="#fff" stroke-width="2"/>
+                <g fill="#7cc9a6"><rect x="78" y="94" width="10" height="18" rx="4"/><rect x="152" y="94" width="10" height="18" rx="4"/></g>
+                <rect x="112" y="92" width="16" height="22" rx="7" fill="#f2b52c"/>
+                <rect x="10" y="120" width="230" height="18" fill="#3e7fc4" stroke="#fff" stroke-width="2"/>
+                <rect x="10" y="138" width="230" height="62" fill="#eef3f8" stroke="#fff" stroke-width="2"/>
+                <g fill="#f2c14e">${[24, 54, 84, 114, 144, 174, 204].map((x, i) => `<path d="M${x} 196 v-34 a10 10 0 0 1 20 0 v34 z" fill="${i % 2 ? '#7cc9a6' : '#f2c14e'}"/>`).join('')}</g>
+            </svg>
+            <svg viewBox="0 0 1000 260" preserveAspectRatio="none" style="position:absolute;left:0;right:0;bottom:0;width:100%;height:28%">
+                <path d="M0 120 q60-60 120 0 q60-60 120 0 q60-60 120 0 q60-60 120 0 q60-60 120 0 q60-60 120 0 q60-60 120 0 q60-60 120 0 q40-40 80 0 V260 H0 z" fill="#2c5378"/>
+                <path d="M-20 140 C 250 210, 620 200, 1020 40" stroke="#fff" stroke-width="16" fill="none" stroke-linecap="round" opacity=".95"/>
+                <path d="M-20 140 C 250 210, 620 200, 1020 40" stroke="#fff" stroke-width="40" fill="none" opacity=".18"/>
+                <path d="M0 175 q70-62 140 0 q70-62 140 0 q70-62 140 0 q70-62 140 0 q70-62 140 0 q70-62 140 0 q70-62 140 0 q30-26 60 0 V260 H0 z" fill="#1d3f62"/>
+                <path d="M0 222 q80-58 160 0 q80-58 160 0 q80-58 160 0 q80-58 160 0 q80-58 160 0 q80-58 160 0 q20-14 40 0 V260 H0 z" fill="#16324f"/>
+            </svg>`;
+        return scene;
     }
 
     /* Calm gold and white stars that twinkle slowly over the whole screen (no bursts, no falling sparks) —

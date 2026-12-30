@@ -594,8 +594,8 @@ function createApp(db, { agentClient } = {}) {
         if (!on || !title) return res.json({ greeting: null });
         const text = String(s.greeting_text || '').trim();
         // Each wording is shown once per visitor: a new wording (or last day) is a new greeting
-        // «style»: national (the flag and fireworks) or religious (a crescent and calm stars); a new style is a new greeting
-        const style = s.greeting_style === 'religious' ? 'religious' : 'national';
+        // «style»: national (the flag and fireworks) religious (a crescent and calm stars) or isra (the Kaaba and the Dome of the Rock at night); a new style is a new greeting
+        const style = ['religious', 'isra'].includes(s.greeting_style) ? s.greeting_style : 'national';
         const id = crypto.createHash('sha256').update(`${title}|${text}|${s.greeting_until || ''}${style === 'national' ? '' : '|' + style}`).digest('hex').slice(0, 12);
         res.json({ greeting: { id, title, text, company: s.company_name || '', style } });
     });

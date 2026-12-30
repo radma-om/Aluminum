@@ -39,7 +39,7 @@ const DEFAULT_SETTINGS = {
     greeting_text: 'ردما للبوابات الإلكترونية تهنئكم باليوم الوطني المجيد',
     greeting_from: '',              // أول يوم تظهر فيه (فارغ: من الآن)
     greeting_until: '',             // آخر يوم تظهر فيه (فارغ: حتى تُوقف)
-    greeting_style: 'national',     // national: علم عُمان وألعاب نارية · religious: هلال ونجوم هادئة دون ألعاب نارية (الإسراء والمعراج، رمضان، العيدان…)
+    greeting_style: 'national',     // national: علم عُمان وألعاب نارية · religious: هلال ونجوم هادئة دون ألعاب نارية (رمضان، العيدان…) · isra: مشهد الكعبة والأقصى للإسراء والمعراج
     occasions: require('./occasions').DEFAULT_OCCASIONS, // تقويم المناسبات: تنبيه في لوحة المؤشرات قبل كل مناسبة بأسبوع
     follow_up_stale_days: 3,     // عميل مفتوح بلا متابعة من موظف لهذه المدة يظهر في «بحاجة متابعة»
     follow_up_emails: true,      // بريد يومي لكل موظف بعملائه المستحقين + تقرير أسبوعي للمديرين
@@ -1067,7 +1067,7 @@ function saveSettings(db, patch) {
         if (key === 'promo_label' && String(value).length > 60) throw badValue('اسم العرض طويل (60 حرفاً كحد أقصى)');
         if (key === 'greeting_title' && String(value).trim().length > 60) throw badValue('عنوان التهنئة طويل (60 حرفاً كحد أقصى)');
         if (key === 'greeting_text' && String(value).trim().length > 160) throw badValue('نص التهنئة طويل (160 حرفاً كحد أقصى)');
-        if (key === 'greeting_style' && !['national', 'religious'].includes(value)) throw badValue('شكل التهنئة غير صالح');
+        if (key === 'greeting_style' && !['national', 'religious', 'isra'].includes(value)) throw badValue('شكل التهنئة غير صالح');
         if (key === 'greeting_until' && value && !(/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z')))) {
             throw badValue('تاريخ نهاية التهنئة غير صالح');
         }
