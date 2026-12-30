@@ -2183,11 +2183,25 @@
                     <div class="form-group"><label>شكل التهنئة</label><select id="greetingStyle">
                         <option value="national">وطنية: علم عُمان وألعاب نارية</option>
                         <option value="religious">دينية: هلال ونجوم هادئة دون ألعاب نارية</option>
-                        <option value="isra">الإسراء والمعراج: الكعبة والأقصى في ليلة مقمرة</option></select></div>
+                        <option value="isra">الإسراء والمعراج: الكعبة والأقصى في ليلة مقمرة</option>
+                        <option value="accession">يوم تولّي السلطان: حصن عُماني وعلم وألعاب نارية</option></select></div>
                 </div>
                 <div class="form-buttons"><button class="btn btn-primary btn-sm" onclick="saveGreeting()">حفظ</button>
                     <button class="btn btn-outline btn-sm" onclick="window.open('/?greeting=preview', '_blank', 'noopener')"><i class="fas fa-eye"></i> معاينة</button>
+                    <button class="btn btn-outline btn-sm" onclick="scheduleGreeting()" title="تُضاف إلى «تهاني مجدولة» وتظهر في أيامها، وتبقى التهنئة الحالية كما هي"><i class="fas fa-calendar-plus"></i> جدولة</button>
                     <span id="greetingStatus" class="status-text"></span></div>
+                <div style="margin-top:14px;font-weight:600">صورة وصوت تهنئة يوم تولّي السلطان</div>
+                <p class="status-text" style="margin:4px 0 8px">تظهر في شكل «يوم تولّي السلطان» فقط: الصورة في إطار ذهبي فوق النص (JPG أو PNG أو WebP حتى 3 ميجابايت)، والصوت بزر «تشغيل السلام الوطني العماني» يضغطه الزائر (MP3 أو OGG أو M4A حتى 2 ميجابايت). استخدم صورة وتسجيلاً مرخّصين لكم.</p>
+                <div class="form-buttons">
+                    <label class="btn btn-outline btn-sm"><i class="fas fa-image"></i> رفع الصورة<input type="file" accept="image/jpeg,image/png,image/webp" hidden onchange="uploadGreetingMedia('image', this)"></label>
+                    <button class="btn btn-outline btn-sm" id="greetingImageDel" onclick="deleteGreetingMedia('image')"><i class="fas fa-xmark"></i> حذف الصورة</button>
+                    <label class="btn btn-outline btn-sm"><i class="fas fa-play"></i> رفع الصوت<input type="file" accept="audio/mpeg,audio/ogg,audio/mp4,.mp3,.ogg,.m4a" hidden onchange="uploadGreetingMedia('audio', this)"></label>
+                    <button class="btn btn-outline btn-sm" id="greetingAudioDel" onclick="deleteGreetingMedia('audio')"><i class="fas fa-xmark"></i> حذف الصوت</button>
+                    <span id="greetingMediaStatus" class="status-text"></span></div>
+                <div style="margin-top:14px;font-weight:600">تهاني مجدولة</div>
+                <p class="status-text" style="margin:4px 0 8px">لمناسبتين متقاربتين (مثل الإسراء والمعراج ثم يوم تولّي السلطان): كل تهنئة هنا تظهر وحدها في أيامها حين لا تعمل التهنئة أعلاه.</p>
+                <div class="table-wrapper"><table class="stack-table"><thead><tr><th>الأيام</th><th>الشكل</th><th>التهنئة</th><th></th></tr></thead>
+                    <tbody id="greetingScheduleRows"></tbody></table></div>
             </div>
             <div class="card">
                 <div class="card-title"><span class="icon"><i class="fas fa-bell"></i></span> تذكير العملاء بانتهاء العرض</div>

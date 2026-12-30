@@ -39,7 +39,8 @@ const DEFAULT_SETTINGS = {
     greeting_text: 'ردما للبوابات الإلكترونية تهنئكم باليوم الوطني المجيد',
     greeting_from: '',              // أول يوم تظهر فيه (فارغ: من الآن)
     greeting_until: '',             // آخر يوم تظهر فيه (فارغ: حتى تُوقف)
-    greeting_style: 'national',     // national: علم عُمان وألعاب نارية · religious: هلال ونجوم هادئة دون ألعاب نارية (رمضان، العيدان…) · isra: مشهد الكعبة والأقصى للإسراء والمعراج
+    greeting_style: 'national',     // national: علم عُمان وألعاب نارية · religious: هلال ونجوم هادئة دون ألعاب نارية (رمضان، العيدان…) · isra: مشهد الكعبة والأقصى للإسراء والمعراج · accession: حصن عُماني وعلم وألعاب نارية ليوم تولّي السلطان مقاليد الحكم
+    greeting_schedule: [],          // تهاني مجدولة: [{ title, text, from, until, style }] — تظهر كل واحدة في أيامها حين لا تعمل التهنئة الرئيسية
     occasions: require('./occasions').DEFAULT_OCCASIONS, // تقويم المناسبات: تنبيه في لوحة المؤشرات قبل كل مناسبة بأسبوع
     follow_up_stale_days: 3,     // عميل مفتوح بلا متابعة من موظف لهذه المدة يظهر في «بحاجة متابعة»
     follow_up_emails: true,      // بريد يومي لكل موظف بعملائه المستحقين + تقرير أسبوعي للمديرين
@@ -873,6 +874,14 @@ function migrate(db) {
         approved_by TEXT,
         approved_at TEXT NOT NULL
     )`);
+    // The greeting's own picture and sound (3.95.0), uploaded by a manager: kept in the database, not in the code
+    db.exec(`CREATE TABLE IF NOT EXISTS greeting_media (
+        kind        TEXT PRIMARY KEY,
+        mime        TEXT NOT NULL,
+        data        BLOB NOT NULL,
+        hash        TEXT NOT NULL,
+        updated_at  TEXT NOT NULL
+    )`);
     db.exec(`CREATE TABLE IF NOT EXISTS overhead_types (
         name        TEXT PRIMARY KEY,
         description TEXT
@@ -1016,6 +1025,12 @@ function saveSettings(db, patch) {
             upsert.run(key, JSON.stringify(list));
             continue;
         }
+        if (key === 'greeting_schedule') {
+            let list;
+            try { list = require('./occasions').cleanGreetings(patch[key]); } catch (e) { throw badValue(e.message); }
+            upsert.run(key, JSON.stringify(list));
+            continue;
+        }
         if (key === 'promo_scope' || key === 'gift_scope') {
             const allowed = ['rolling_shutter', 'overhead', 'motors'];
             if (!Array.isArray(patch[key]) || patch[key].some((k) => !allowed.includes(k))) throw badValue(key === 'gift_scope' ? 'اختيار الحاسبات للهدية غير صالح' : 'اختيار الحاسبات للعرض غير صالح');
@@ -1067,7 +1082,7 @@ function saveSettings(db, patch) {
         if (key === 'promo_label' && String(value).length > 60) throw badValue('اسم العرض طويل (60 حرفاً كحد أقصى)');
         if (key === 'greeting_title' && String(value).trim().length > 60) throw badValue('عنوان التهنئة طويل (60 حرفاً كحد أقصى)');
         if (key === 'greeting_text' && String(value).trim().length > 160) throw badValue('نص التهنئة طويل (160 حرفاً كحد أقصى)');
-        if (key === 'greeting_style' && !['national', 'religious', 'isra'].includes(value)) throw badValue('شكل التهنئة غير صالح');
+        if (key === 'greeting_style' && !require('./occasions').GREETING_STYLES.includes(value)) throw badValue('شكل التهنئة غير صالح');
         if (key === 'greeting_until' && value && !(/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z')))) {
             throw badValue('تاريخ نهاية التهنئة غير صالح');
         }

@@ -48,6 +48,41 @@ function clean(list) {
 /* Whether an offer (on, with its first and last day) runs on a given day */
 const runsOn = (enabled, from, until, day) => Boolean(enabled) && !(from && from > day) && !(until && until < day);
 
+/* The greeting's looks: national (the flag and fireworks), religious (a crescent and calm stars), isra (the Kaaba and
+   the Dome of the Rock at night) or accession (the Sultan's accession day: an Omani fort under fireworks with the flag) */
+const GREETING_STYLES = ['national', 'religious', 'isra', 'accession'];
+const MAX_SCHEDULED = 20;
+
+/* «تهاني مجدولة»: greetings saved ahead, each with its own first and last day (both required), so that two
+   occasions close together (Isra & Mi'raj on 5 January, the accession day on 11 January) each show on their day
+   without changing the greeting by hand in between; throws a message for a bad one */
+function cleanGreetings(list) {
+    if (!Array.isArray(list) || list.length > MAX_SCHEDULED) throw new Error(`قائمة التهاني المجدولة غير صالحة (${MAX_SCHEDULED} تهنئة كحد أقصى)`);
+    return list.map((g) => {
+        const title = String((g && g.title) || '').trim();
+        const text = String((g && g.text) || '').trim();
+        const from = String((g && g.from) || '').trim();
+        const until = String((g && g.until) || '').trim();
+        const style = GREETING_STYLES.includes(g && g.style) ? g.style : 'national';
+        if (!title) throw new Error('اكتب عنوان كل تهنئة مجدولة');
+        if (title.length > 60) throw new Error('عنوان التهنئة طويل (60 حرفاً كحد أقصى)');
+        if (text.length > 160) throw new Error('نص التهنئة طويل (160 حرفاً كحد أقصى)');
+        if (!validDate(from) || !validDate(until)) throw new Error(`حدّد أول وآخر يوم للتهنئة المجدولة: ${title}`);
+        if (from > until) throw new Error(`أول يوم بعد آخر يوم في التهنئة: ${title}`);
+        return { title, text, from, until, style };
+    }).sort((a, b) => a.from.localeCompare(b.from) || a.until.localeCompare(b.until));
+}
+
+/* The greeting shown on a day: the main one when it runs, otherwise the first scheduled one whose days cover it */
+function greetingOn(settings, day) {
+    const s = settings || {};
+    if (runsOn(s.greeting_enabled, s.greeting_from, s.greeting_until, day)) {
+        return { title: s.greeting_title, text: s.greeting_text, until: s.greeting_until, style: s.greeting_style };
+    }
+    const list = Array.isArray(s.greeting_schedule) ? s.greeting_schedule : [];
+    return list.find((g) => g && runsOn(true, g.from, g.until, day)) || null;
+}
+
 /* The occasions of the coming week (today included), each with the days left and what already covers it */
 function upcoming(settings, today = localToday(), within = WARN_DAYS) {
     const s = settings || {};
@@ -60,8 +95,8 @@ function upcoming(settings, today = localToday(), within = WARN_DAYS) {
             ...o,
             promo: runsOn(s.promo_enabled && Number(s.promo_percent) > 0, s.promo_from, s.promo_until, o.date) ? String(s.promo_label || '').trim() || 'خصم' : null,
             gift: runsOn(s.gift_enabled && String(s.gift_name || '').trim(), s.gift_from, s.gift_until, o.date) ? String(s.gift_name).trim() : null,
-            greeting: runsOn(s.greeting_enabled, s.greeting_from, s.greeting_until, o.date)
+            greeting: Boolean(greetingOn(s, o.date))
         }));
 }
 
-module.exports = { DEFAULT_OCCASIONS, WARN_DAYS, clean, upcoming, runsOn, validDate, localToday };
+module.exports = { DEFAULT_OCCASIONS, WARN_DAYS, GREETING_STYLES, clean, cleanGreetings, greetingOn, upcoming, runsOn, validDate, localToday };

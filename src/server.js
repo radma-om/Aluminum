@@ -24,6 +24,7 @@ const motors = require('./motors');
 const leads = require('./leads');
 const dashboard = require('./dashboard');
 const occasions = require('./occasions');
+const greetingMedia = require('./greeting-media');
 const fieldtrack = require('./fieldtrack');
 const internalApi = require('./internal-api');
 const agent = require('./agent');
@@ -589,15 +590,29 @@ function createApp(db, { agentClient } = {}) {
     app.get('/api/public/greeting', publicReadLimit, (req, res) => {
         const s = getSettings(db);
         const today = leads.localToday();
-        const title = String(s.greeting_title || '').trim();
-        const on = occasions.runsOn(s.greeting_enabled, s.greeting_from, s.greeting_until, today) || req.query.preview === '1';
-        if (!on || !title) return res.json({ greeting: null });
-        const text = String(s.greeting_text || '').trim();
+        // ?preview=1 the main greeting even when off; ?preview=1&slot=N the scheduled greeting N (its «معاينة» button)
+        const slot = req.query.preview === '1' && /^\d{1,2}$/.test(String(req.query.slot || '')) ? Number(req.query.slot) : null;
+        const scheduled = Array.isArray(s.greeting_schedule) ? s.greeting_schedule : [];
+        const g = slot !== null ? scheduled[slot] || null
+            : req.query.preview === '1' ? { title: s.greeting_title, text: s.greeting_text, until: s.greeting_until, style: s.greeting_style }
+                : occasions.greetingOn(s, today);
+        const title = String((g && g.title) || '').trim();
+        if (!g || !title) return res.json({ greeting: null });
+        const text = String(g.text || '').trim();
         // Each wording is shown once per visitor: a new wording (or last day) is a new greeting
-        // «style»: national (the flag and fireworks) religious (a crescent and calm stars) or isra (the Kaaba and the Dome of the Rock at night); a new style is a new greeting
-        const style = ['religious', 'isra'].includes(s.greeting_style) ? s.greeting_style : 'national';
-        const id = crypto.createHash('sha256').update(`${title}|${text}|${s.greeting_until || ''}${style === 'national' ? '' : '|' + style}`).digest('hex').slice(0, 12);
-        res.json({ greeting: { id, title, text, company: s.company_name || '', style } });
+        // «style»: national (the flag and fireworks), religious (a crescent and calm stars), isra (the Kaaba and the Dome of the Rock at night)
+        // or accession (an Omani fort, the flag and fireworks); a new style is a new greeting
+        const style = occasions.GREETING_STYLES.includes(g.style) ? g.style : 'national';
+        const id = crypto.createHash('sha256').update(`${title}|${text}|${g.until || ''}${style === 'national' ? '' : '|' + style}`).digest('hex').slice(0, 12);
+        // The accession day's picture and sound, when a manager uploaded them (added fields; the others unchanged)
+        const media = style === 'accession' ? greetingMedia.info(db) : { image: null, audio: null };
+        res.json({ greeting: { id, title, text, company: s.company_name || '', style, image: media.image && media.image.url, audio: media.audio && media.audio.url } });
+    });
+    app.get('/api/public/greeting-media/:kind', publicReadLimit, (req, res) => {
+        const m = greetingMedia.KINDS[req.params.kind] ? greetingMedia.get(db, req.params.kind) : null;
+        if (!m) return res.status(404).end();
+        res.set({ 'Content-Type': m.mime, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+        res.send(Buffer.from(m.data));
     });
 
     app.get('/api/public/catalog', publicReadLimit, (req, res) => {
@@ -3487,6 +3502,17 @@ function createApp(db, { agentClient } = {}) {
     admin.delete('/knowledge/:id', (req, res) => {
         db.prepare('DELETE FROM knowledge_items WHERE id = ?').run(Number(req.params.id));
         res.json(knowledgeInfo());
+    });
+
+    /* The greeting's picture and sound (managers): uploaded as the raw file, served at /api/public/greeting-media/<kind> */
+    admin.get('/greeting-media', (req, res) => res.json(greetingMedia.info(db)));
+    admin.put('/greeting-media/:kind', express.raw({ type: () => true, limit: '4mb' }), (req, res) => {
+        if (req.user.role !== 'manager') throw httpError(403, 'للمديرين');
+        res.json(greetingMedia.save(db, req.params.kind, req.body));
+    });
+    admin.delete('/greeting-media/:kind', (req, res) => {
+        if (req.user.role !== 'manager') throw httpError(403, 'للمديرين');
+        res.json(greetingMedia.remove(db, req.params.kind));
     });
 
     /* Upload a document (PDF, Word, text): its text becomes a knowledge item; the file itself is not kept */
