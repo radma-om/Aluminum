@@ -310,7 +310,7 @@ async function calcSendQuote(url, body) {
     }
 
     /* «الإسراء والمعراج»: an original night scene behind the text — a teal night sky with the moon, the Kaaba on one
-       side and the Dome of the Rock on the other, a white path of light between them over layered clouds. Pure
+       side and the Dome of the Rock on the other, a path of light between them, over a desert with palms (the Kaaba's side) and olive groves (Palestine's side), with a few clouds. Pure
        SVG and CSS (no image file), so it loads with the page and stays sharp on any screen. */
     function israScene() {
         const scene = document.createElement('div');
@@ -324,20 +324,43 @@ async function calcSendQuote(url, body) {
         const birds = [[55, -7, 1.1], [58, -8.5, .9], [57, -10.2, .8], [61, -7.6, .75], [53, -16, 1], [56, -17.6, .8]]
             .map(([y, d, k], i) => `<div class="g-bird" style="top:${y}%;animation-delay:${d}s;animation-duration:${22 + i * 1.3}s"><svg viewBox="0 0 40 16" style="width:${Math.round(34 * k)}px">
                 <path class="g-wing" d="M0 6 Q10 -2 20 9 Q30 -2 40 6 Q30 3 20 13 Q10 3 0 6 Z" fill="rgba(240,246,250,.82)" style="animation-delay:-${i * 0.21}s"/></svg></div>`).join('');
+        // A desert with palm trees beside the Kaaba, and the olive groves of Palestine around the Dome of the Rock
+        const palm = (k, flip) => `<svg viewBox="0 0 64 120" style="width:${k};height:auto${flip ? ';transform:scaleX(-1)' : ''}">
+                <path d="M33 120 Q27 84 34 42" stroke="#5e4428" stroke-width="5" fill="none" stroke-linecap="round"/>
+                <path d="M33 120 Q27 84 34 42" stroke="#7a5a35" stroke-width="5" fill="none" stroke-dasharray="2 5"/>
+                <g fill="#2b5a3a">${[-15, 25, 65, 115, 155, 195].map((a) => `<path d="M34 42 Q18 28 2 38 Q18 35 34 45 Z" transform="rotate(${a} 34 42)"/>`).join('')}</g>
+                <g fill="#c08a2e"><circle cx="31" cy="46" r="2.4"/><circle cx="36" cy="47" r="2.4"/></g></svg>`;
+        const olive = (k) => `<svg viewBox="0 0 64 100" style="width:${k};height:auto">
+                <path d="M31 100 Q25 82 32 68 Q37 60 30 50 M32 70 Q42 62 44 54" stroke="#4d3b29" stroke-width="5" fill="none" stroke-linecap="round"/>
+                <g fill="#6c8150"><circle cx="17" cy="44" r="13"/><circle cx="32" cy="33" r="16"/><circle cx="47" cy="43" r="13"/><circle cx="31" cy="49" r="13"/></g>
+                <g fill="#97ab78" opacity=".55"><circle cx="26" cy="28" r="6"/><circle cx="44" cy="37" r="5"/><circle cx="14" cy="40" r="4"/></g></svg>`;
+        const at = (left, bottom, html, z = 1) => `<div style="position:absolute;left:${left};bottom:${bottom};z-index:${z};line-height:0">${html}</div>`;
+        const palms = at('29vw', '9%', palm('clamp(46px,10vw,100px)')) + at('36vw', '12%', palm('clamp(36px,7.5vw,76px)', true))
+            + at('22vw', '4%', palm('clamp(30px,6vw,60px)', true), 2);
+        const olives = at('56vw', '9%', olive('clamp(40px,8vw,84px)')) + at('63vw', '5%', olive('clamp(48px,9.5vw,96px)'), 2)
+            + at('92vw', '5%', olive('clamp(36px,7vw,72px)'), 2) + at('76vw', '3%', olive('clamp(42px,8vw,86px)'), 2);
+        // A few soft clouds drifting slowly across the moonlit sky
+        const cloud = (top, left, w, o, dur, d) => `<svg class="g-cloud" viewBox="0 0 200 70" style="top:${top};left:${left};width:${w};opacity:${o};animation-duration:${dur}s;animation-delay:-${d}s">
+                <path d="M20 60 Q0 60 4 46 Q8 32 28 36 Q30 14 56 16 Q72 0 98 10 Q118 -2 136 16 Q160 10 168 30 Q196 30 196 48 Q196 62 176 60 Z" fill="#e8eef3"/>
+                <path d="M20 60 Q60 50 100 56 Q150 50 176 60 Z" fill="#b9c7d3" opacity=".6"/></svg>`;
+        const clouds = cloud('20%', '4%', 'clamp(110px,22vw,240px)', .35, 70, 10) + cloud('13%', '64%', 'clamp(90px,17vw,190px)', .28, 90, 40)
+            + cloud('47%', '70%', 'clamp(100px,20vw,220px)', .3, 80, 25) + cloud('58%', '-6%', 'clamp(120px,24vw,260px)', .32, 100, 60);
         scene.innerHTML = `
             <style>
                 #greetingOverlay .g-spark{position:absolute;height:auto;filter:drop-shadow(0 0 4px rgba(255,240,190,.9));animation:gTwinkle 2.4s ease-in-out infinite}
+                #greetingOverlay .g-cloud{position:absolute;height:auto;filter:blur(1.5px);animation:gDrift 80s ease-in-out infinite alternate}
                 #greetingOverlay .g-bird{position:absolute;right:-60px;animation:gFly 24s linear infinite}
                 #greetingOverlay .g-wing{transform-origin:20px 9px;animation:gFlap .9s ease-in-out infinite}
                 @keyframes gTwinkle{0%,100%{opacity:.15;transform:scale(.45) rotate(0)}50%{opacity:1;transform:scale(1) rotate(20deg)}}
                 @keyframes gFly{0%{transform:translateX(0) translateY(0)}50%{transform:translateX(calc(-50vw - 30px)) translateY(-14px)}100%{transform:translateX(calc(-100vw - 120px)) translateY(0)}}
+                @keyframes gDrift{from{transform:translateX(0)}to{transform:translateX(-14vw)}}
                 @keyframes gFlap{0%,100%{transform:scaleY(1)}50%{transform:scaleY(-.55)}}
-                @media (prefers-reduced-motion: reduce){#greetingOverlay .g-spark,#greetingOverlay .g-wing{animation:none}#greetingOverlay .g-bird{animation:none;right:auto;left:62%}}
+                @media (prefers-reduced-motion: reduce){#greetingOverlay .g-spark,#greetingOverlay .g-wing,#greetingOverlay .g-cloud{animation:none}#greetingOverlay .g-bird{animation:none;right:auto;left:62%}}
             </style>
-            ${sparkles}${birds}
+            ${sparkles}${clouds}${birds}
             <div style="position:absolute;top:7%;left:50%;width:clamp(64px,13vw,110px);height:clamp(64px,13vw,110px);transform:translateX(-50%);border-radius:50%;
                 background:radial-gradient(circle at 42% 40%,#ffffff,#f4f1e4 70%);box-shadow:0 0 0 18px rgba(255,255,255,.08),0 0 0 38px rgba(255,255,255,.05),0 0 60px 20px rgba(255,248,220,.25)"></div>
-            <svg viewBox="0 0 200 250" style="position:absolute;left:0;bottom:15%;width:clamp(130px,30vw,300px);height:auto">
+            <svg viewBox="0 0 200 250" style="position:absolute;left:0;bottom:13%;width:clamp(130px,30vw,300px);height:auto">
                 <path d="M54 4 l3 10 h-6 z M46 16 q8-10 16 0 v8 h-16 z M44 26 h20 l-2 8 h-16 z M48 34 h12 v12 l6 4 v8 h-24 v-8 l6-4 z M46 58 h16 v34 h-16 z" fill="#c9ccd3" stroke="#e8b84a" stroke-width="1.2"/>
                 <polygon points="0,96 60,84 196,96 136,110" fill="#1f1f22" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>
                 <polygon points="136,110 196,96 196,238 136,250" fill="#141416"/>
@@ -349,7 +372,7 @@ async function calcSendQuote(url, body) {
                 <path d="M0 214 h136 M0 228 h136 M0 242 h136 M20 200 v50 M56 214 v36 M92 200 v50 M120 214 v36" stroke="#9aa3ad" stroke-width="1"/>
                 <rect x="98" y="168" width="22" height="34" rx="2" fill="#d6a83f"/>
             </svg>
-            <svg viewBox="0 0 240 200" style="position:absolute;right:0;bottom:17%;width:clamp(140px,32vw,320px);height:auto">
+            <svg viewBox="0 0 240 200" style="position:absolute;right:0;bottom:15%;width:clamp(140px,32vw,320px);height:auto">
                 <defs><linearGradient id="gDome" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd76a"/><stop offset=".55" stop-color="#f2b52c"/><stop offset="1" stop-color="#c98b14"/></linearGradient></defs>
                 <path d="M120 6 v22" stroke="#e8b84a" stroke-width="2"/>
                 <path d="M126 8 a7 7 0 1 1 -10 -4 a5.5 5.5 0 1 0 10 4 z" fill="#f2b52c"/>
@@ -361,13 +384,20 @@ async function calcSendQuote(url, body) {
                 <rect x="10" y="138" width="230" height="62" fill="#eef3f8" stroke="#fff" stroke-width="2"/>
                 <g fill="#f2c14e">${[24, 54, 84, 114, 144, 174, 204].map((x, i) => `<path d="M${x} 196 v-34 a10 10 0 0 1 20 0 v34 z" fill="${i % 2 ? '#7cc9a6' : '#f2c14e'}"/>`).join('')}</g>
             </svg>
-            <svg viewBox="0 0 1000 260" preserveAspectRatio="none" style="position:absolute;left:0;right:0;bottom:0;width:100%;height:28%">
-                <path d="M0 120 q60-60 120 0 q60-60 120 0 q60-60 120 0 q60-60 120 0 q60-60 120 0 q60-60 120 0 q60-60 120 0 q60-60 120 0 q40-40 80 0 V260 H0 z" fill="#2c5378"/>
-                <path d="M-20 140 C 250 210, 620 200, 1020 40" stroke="#fff" stroke-width="16" fill="none" stroke-linecap="round" opacity=".95"/>
-                <path d="M-20 140 C 250 210, 620 200, 1020 40" stroke="#fff" stroke-width="40" fill="none" opacity=".18"/>
-                <path d="M0 175 q70-62 140 0 q70-62 140 0 q70-62 140 0 q70-62 140 0 q70-62 140 0 q70-62 140 0 q70-62 140 0 q30-26 60 0 V260 H0 z" fill="#1d3f62"/>
-                <path d="M0 222 q80-58 160 0 q80-58 160 0 q80-58 160 0 q80-58 160 0 q80-58 160 0 q80-58 160 0 q20-14 40 0 V260 H0 z" fill="#16324f"/>
-            </svg>`;
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%">
+                <path d="M14 70 Q50 52 87 64" stroke="#fff" stroke-width="16" fill="none" opacity=".16" vector-effect="non-scaling-stroke" stroke-linecap="round"/>
+                <path d="M14 70 Q50 52 87 64" stroke="#fffdf2" stroke-width="4" fill="none" opacity=".9" vector-effect="non-scaling-stroke" stroke-linecap="round"/>
+            </svg>
+            <svg viewBox="0 0 1000 260" preserveAspectRatio="none" style="position:absolute;left:0;right:0;bottom:0;width:100%;height:24%">
+                <defs>
+                    <linearGradient id="gLandBack" x1="0" x2="1"><stop offset="0" stop-color="#b48a55"/><stop offset=".42" stop-color="#a27a47"/><stop offset=".6" stop-color="#617a44"/><stop offset="1" stop-color="#4f6838"/></linearGradient>
+                    <linearGradient id="gLandFront" x1="0" x2="1"><stop offset="0" stop-color="#8e683a"/><stop offset=".44" stop-color="#7d5b31"/><stop offset=".6" stop-color="#46602f"/><stop offset="1" stop-color="#3a5228"/></linearGradient>
+                </defs>
+                <path d="M0 70 Q120 20 260 62 Q380 98 500 66 Q620 30 760 58 Q880 82 1000 48 V260 H0 Z" fill="url(#gLandBack)"/>
+                <path d="M0 150 Q160 92 330 140 Q460 176 560 140 Q700 96 840 128 Q930 148 1000 120 V260 H0 Z" fill="url(#gLandFront)"/>
+                <path d="M40 200 Q200 170 380 205 M600 210 Q760 180 960 200" stroke="rgba(255,240,210,.12)" stroke-width="3" fill="none"/>
+            </svg>
+            ${palms}${olives}`;
         return scene;
     }
 

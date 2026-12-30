@@ -7,8 +7,8 @@
 module.exports = [
     {
         version: '3.94.0', date: '2026-12-30',
-        ar: ['شكل جديد للتهنئة «الإسراء والمعراج»: مشهد ليلي مرسوم — القمر والنجوم، الكعبة المشرفة من جهة وقبة الصخرة من الجهة الأخرى، وطريق من نور فوق الغيوم — ونجوم تتلألأ وطيور تحلّق في السماء، والنص في السماء فوقه. زر «تهنئة» بجانب الإسراء والمعراج في التقويم يختاره تلقائياً'],
-        en: ['A new «Isra & Mi\'raj» greeting style: a drawn night scene — the moon and stars, the Kaaba on one side and the Dome of the Rock on the other, and a path of light over the clouds — twinkling stars and birds gliding in the sky, with the text in the sky above. The «Greeting» button next to Isra & Mi\'raj in the calendar picks it']
+        ar: ['شكل جديد للتهنئة «الإسراء والمعراج»: مشهد ليلي مرسوم — القمر والنجوم، الكعبة المشرفة من جهة وقبة الصخرة من الجهة الأخرى، وطريق من نور بينهما، فوق صحراء بنخيل حول الكعبة وأرض فلسطين بأشجار الزيتون حول الأقصى، مع غيوم خفيفة — ونجوم تتلألأ وطيور تحلّق في السماء، والنص في السماء فوقه. زر «تهنئة» بجانب الإسراء والمعراج في التقويم يختاره تلقائياً'],
+        en: ['A new «Isra & Mi\'raj» greeting style: a drawn night scene — the moon and stars, the Kaaba on one side and the Dome of the Rock on the other, and a path of light between them, over a desert with palm trees by the Kaaba and the olive groves of Palestine by Al-Aqsa, with a few soft clouds — twinkling stars and birds gliding in the sky, with the text in the sky above. The «Greeting» button next to Isra & Mi\'raj in the calendar picks it']
     },
     {
         version: '3.93.0', date: '2026-12-30',
